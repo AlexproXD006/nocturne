@@ -2,6 +2,14 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.2-beta.3 — 2026-11-29
+
+**Compartir canciones (beta)** · android, windows, linux, ios
+
+### Novedades
+
+- Compartir canción desde el menú de la canción o el reproductor: tarjeta con la portada (historia o cuadrada), historia de Instagram, guardar o compartir la imagen y enlace universal para abrirla en Spotify, Apple Music, YouTube Music y más.
+
 ## 1.1.2-beta.2 — 2026-11-28
 
 **Modo sin conexión y descargas (beta)** · android, windows, linux, ios
