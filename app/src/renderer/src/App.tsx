@@ -21,6 +21,7 @@ import { MiniPlayer, PlayerBar } from './components/PlayerBar'
 import { DevicesSheet } from './components/Devices'
 import { useNowTrack } from './hooks/useNowPlaying'
 import { PlaylistPickerHost } from './components/Playlists'
+import { SongShareHost } from './components/SongShare'
 import { SpotifyImportsHost } from './components/Spotify'
 import { usePlaylistUi } from './store/playlists'
 import { QueuePanel } from './components/QueuePanel'
@@ -185,6 +186,7 @@ function SignedInShell(): ReactNode {
       {fullscreen && <FullscreenPlayer />}
       <DevicesSheet />
       <PlaylistPickerHost />
+      <SongShareHost />
       <SpotifyImportsHost />
     </div>
   )

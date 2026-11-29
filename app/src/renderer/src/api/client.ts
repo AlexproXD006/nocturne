@@ -37,6 +37,7 @@ import type {
   SearchType,
   SetLyricsInput,
   SourceResult,
+  ShareLink,
   SpotifyImport,
   ListenBrainzStatus,
   SpotifyPlaylist,
@@ -517,6 +518,11 @@ export class ApiClient {
 
   stream(trackId: string, signal?: AbortSignal): Promise<StreamInfo> {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/stream`, { signal })
+  }
+
+  /** Universal public link for sharing a song; `{found:false}` when no catalogue match exists. */
+  trackShareLink(trackId: string, signal?: AbortSignal): Promise<ShareLink> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/share-link`, { signal })
   }
 
   offlineManifest(trackId: string, signal?: AbortSignal): Promise<OfflineManifest> {

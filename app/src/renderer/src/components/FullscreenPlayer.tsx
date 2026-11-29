@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ListMusic, Mic2, Sparkles, Waves, CircleDot, SlidersHorizontal } from 'lucide-react'
+import { Share2, ChevronDown, ListMusic, Mic2, Sparkles, Waves, CircleDot, SlidersHorizontal } from 'lucide-react'
 import { platform } from '../services'
 import { useIsRemote, useNowContext, useNowStatus, useNowTrack } from '../hooks/useNowPlaying'
 import { DevicesButton, ListeningBar, useDevicesUi } from './Devices'
@@ -11,6 +11,7 @@ import { FALLBACK_ACCENT, paletteAccent, rgbString } from '../lib/color'
 import { showFullscreenBackdrop } from '../lib/adaptive'
 import { AdaptiveBackdrop } from './AdaptiveBackdrop'
 import { useNav } from '../store/nav'
+import { useSongShare } from '../store/songShare'
 import { Artwork, IconButton, LikeButton, cx } from './common'
 import { SeekBar, TransportControls, VolumeControl } from './controls'
 import { LyricsView } from './LyricsView'
@@ -175,6 +176,9 @@ export function FullscreenPlayer(): ReactNode {
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              <IconButton label={tr('share.menu')} size="lg" onClick={() => useSongShare.getState().open(track)}>
+                <Share2 className="h-5 w-5" />
+              </IconButton>
               <AddToPlaylistButton tracks={[track]} size="lg" />
               <LikeButton trackId={track.id} serverValue={track.liked} size="md" />
             </div>

@@ -167,6 +167,8 @@ export interface ServerInfo {
     instagramStories?: boolean
     /** Server implements GET /v1/tracks/{id}/offline-manifest and POST /v1/offline/manifest. */
     offline?: boolean
+    /** Server implements GET /v1/tracks/{id}/share-link (universal public link for sharing a song). */
+    shareLink?: boolean
     /** Server can transcode downloads to a smaller format (otherwise downloads are the original files). */
     transcode?: boolean
   }
@@ -175,6 +177,17 @@ export interface ServerInfo {
     /** Public Facebook App ID (NOCTURNE_FACEBOOK_APP_ID): enables "share to Instagram story" in the mobile apps. */
     instagramStories?: { appId: string }
   }
+}
+
+/** GET /v1/tracks/{id}/share-link: a public link to the song (never audio / server links). */
+export interface ShareLink {
+  found: boolean
+  /** Best link to share: the song.link page when available, else the Spotify URL. */
+  url?: string
+  pageUrl?: string | null
+  spotifyUrl?: string
+  /** Per platform: spotify, appleMusic, youtubeMusic, youtube, deezer, tidal, amazonMusic. */
+  links?: Record<string, string>
 }
 
 /** GET /v1/listenbrainz/status */

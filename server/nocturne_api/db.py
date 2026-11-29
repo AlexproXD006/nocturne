@@ -415,6 +415,17 @@ _MIGRATIONS: list[tuple[int, str]] = [
         );
         CREATE INDEX IF NOT EXISTS idx_v1_diagnostics_created ON v1_diagnostics(created_at);
     """),
+    # 15: cached universal share links (nocturne_api/share_link.py)
+    (15, """
+        CREATE TABLE IF NOT EXISTS v1_share_links (
+            track_id   TEXT PRIMARY KEY,
+            spotify_id TEXT,
+            payload    TEXT,
+            odesli_ok  INTEGER NOT NULL DEFAULT 0,
+            checked_at REAL NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+    """),
 ]
 
 def migrate() -> None:

@@ -48,6 +48,7 @@ async def server_info():
             "mixes": True,
             "listenbrainz": True,
             "offline": True,
+            "shareLink": True,
             "transcode": False,
             "spotifyImport": has_spotify,
             "sources": sources,
