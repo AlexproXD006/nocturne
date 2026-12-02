@@ -2,6 +2,15 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.2-beta.4 — 2026-12-02
+
+**Arreglo de reproducción en Android (beta)** · android, windows, linux, ios
+
+### Correcciones
+
+- En Android la música vuelve a sonar: el modo sin conexión bloqueaba la reproducción por un fallo al conectar con su módulo nativo.
+- Importar desde Spotify ya muestra el creador de cada playlist en vez de «[object Object]».
+
 ## 1.1.2-beta.3 — 2026-11-29
 
 **Compartir canciones (beta)** · android, windows, linux, ios

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { AlertTriangle, AudioLines, ChevronDown, Import, ListMusic, RotateCw, Search, Unplug, X } from 'lucide-react'
 import { api, platform, useSession } from '../services'
 import { describeError } from '../api/errors'
-import type { SpotifyImport, SpotifyPlaylist, SpotifyStatus } from '../api/types'
+import { spotifyOwnerName, type SpotifyImport, type SpotifyPlaylist, type SpotifyStatus } from '../api/types'
 import { useNav } from '../store/nav'
 import { useUi } from '../store/ui'
 import {
@@ -189,7 +189,7 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
 function matches(p: SpotifyPlaylist, q: string): boolean {
   const needle = q.trim().toLocaleLowerCase()
   if (!needle) return true
-  return `${p.name} ${p.owner ?? ''}`.toLocaleLowerCase().includes(needle)
+  return `${p.name} ${spotifyOwnerName(p.owner)}`.toLocaleLowerCase().includes(needle)
 }
 
 function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: SpotifyImport) => void; onClose: () => void; status: SpotifyStatus }): ReactNode {
@@ -363,7 +363,7 @@ function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: Spot
                       <span className={cx('block truncate text-sm font-medium', on && 'text-accent')}>{p.name}</span>
                       <span className="block truncate text-xs text-fg-muted">
                         {plural(Number(p.trackCount) || 0)}
-                        {p.owner ? ` • ${p.owner}` : ''}
+                        {spotifyOwnerName(p.owner) ? ` • ${spotifyOwnerName(p.owner)}` : ''}
                       </span>
                     </span>
                     <span

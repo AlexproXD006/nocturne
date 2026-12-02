@@ -228,9 +228,16 @@ export interface SpotifyPlaylist {
   trackCount: number
   /** Cover image URL. */
   image?: string
-  /** Display name of the owner. */
-  owner?: string
+  /** Owner: the server sends `{ id, name }`; older servers sent the display name. */
+  owner?: string | { id?: string; name?: string } | null
   public?: boolean
+}
+
+/** Display name of a Spotify playlist owner, whatever shape the server sent. */
+export function spotifyOwnerName(owner: SpotifyPlaylist['owner']): string {
+  if (!owner) return ''
+  if (typeof owner === 'string') return owner
+  return owner.name || owner.id || ''
 }
 
 export type SpotifyImportStatus = 'queued' | 'reading' | 'matching' | 'downloading' | 'done' | 'failed' | 'cancelled'

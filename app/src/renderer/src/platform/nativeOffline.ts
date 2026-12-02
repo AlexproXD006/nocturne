@@ -54,7 +54,13 @@ export function parseOfflineEvent(raw: unknown): NativeOfflineEvent | null {
 
 export function createNativeOffline(box: Promise<{ plugin: NocturneOfflinePlugin }>): NativeOffline {
   box.catch(() => undefined)
-  const plugin = async (): Promise<NocturneOfflinePlugin> => (await box).plugin
+  // Never resolve a Promise with the Capacitor plugin proxy itself: the proxy answers every
+  // property (incl. `then`) and Android throws '"NocturneOffline.then()" is not implemented'.
+  // Always keep it wrapped in the box object and unwrap at the call site.
+  const withPlugin = async <T>(fn: (p: NocturneOfflinePlugin) => Promise<T>): Promise<T> => {
+    const b = await box
+    return fn(b.plugin)
+  }
   const listeners = new Set<(e: NativeOfflineEvent) => void>()
   let subscribed = false
   const subscribe = (): void => {
@@ -73,7 +79,7 @@ export function createNativeOffline(box: Promise<{ plugin: NocturneOfflinePlugin
   }
   const quiet = async (fn: (p: NocturneOfflinePlugin) => Promise<unknown>): Promise<void> => {
     try {
-      await fn(await plugin())
+      await withPlugin(fn)
     } catch {
       /* plugin missing or call failed: offline features degrade */
     }
@@ -82,7 +88,7 @@ export function createNativeOffline(box: Promise<{ plugin: NocturneOfflinePlugin
     configure: (opts) => quiet((p) => p.configure(opts)),
     async download(tracks) {
       try {
-        const r = await (await plugin()).download({ tracks })
+        const r = await withPlugin((p) => p.download({ tracks }))
         return { accepted: num(r.accepted), rejected: num(r.rejected) }
       } catch {
         return { accepted: 0, rejected: tracks.length }
@@ -95,14 +101,14 @@ export function createNativeOffline(box: Promise<{ plugin: NocturneOfflinePlugin
     clearCache: () => quiet((p) => p.clearCache()),
     async state() {
       try {
-        return parseState(await (await plugin()).state())
+        return parseState(await withPlugin((p) => p.state()))
       } catch {
         return parseState(null)
       }
     },
     async availability(ids) {
       try {
-        const r = await (await plugin()).availability({ ids })
+        const r = await withPlugin((p) => p.availability({ ids }))
         return { available: Array.isArray(r.available) ? r.available : [], pinned: Array.isArray(r.pinned) ? r.pinned : [] }
       } catch {
         return { available: [], pinned: [] }
@@ -110,7 +116,7 @@ export function createNativeOffline(box: Promise<{ plugin: NocturneOfflinePlugin
     },
     async network() {
       try {
-        const r = await (await plugin()).network()
+        const r = await withPlugin((p) => p.network())
         return { online: r.online !== false, unmetered: r.unmetered === true }
       } catch {
         return { online: true, unmetered: false }
