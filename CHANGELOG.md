@@ -2,6 +2,16 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.2-beta.5 — 2026-12-12
+
+**Contraseña propia para usuarios nuevos (beta)** · android, windows, linux, ios
+
+### Novedades
+
+- Los usuarios que crea un admin eligen su propia contraseña en el primer inicio de sesión.
+- Cambiar contraseña en Ajustes → Cuenta (cierra la sesión en los demás dispositivos).
+- Admin → Usuarios: casilla para obligar a cambiar la contraseña y etiqueta «Contraseña temporal».
+
 ## 1.1.2-beta.4 — 2026-12-02
 
 **Arreglo de reproducción en Android (beta)** · android, windows, linux, ios
