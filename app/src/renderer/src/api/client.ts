@@ -74,6 +74,8 @@ export interface ApiClientOptions {
   onResult?: (err: unknown | null) => void
   getSession: () => StoredSession | null
   setSession: (session: StoredSession | null) => void
+  /** Called when any request is refused with 403 `password_change_required` (route to the mandatory screen). */
+  onPasswordChangeRequired?: () => void
   fetch?: typeof fetch
   timeoutMs?: number
   now?: () => number
@@ -120,13 +122,13 @@ function retryAfterSeconds(res: Response): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined
 }
 
-async function readError(res: Response): Promise<string | undefined> {
+async function readError(res: Response): Promise<{ message?: string; code?: string }> {
   try {
-    const body = (await res.json()) as { message?: unknown; error?: unknown }
+    const body = (await res.json()) as { message?: unknown; error?: unknown; code?: unknown }
     const msg = body.message ?? body.error
-    return typeof msg === 'string' ? msg : undefined
+    return { message: typeof msg === 'string' ? msg : undefined, code: typeof body.code === 'string' ? body.code : undefined }
   } catch {
-    return undefined
+    return {}
   }
 }
 
@@ -149,7 +151,10 @@ async function rawRequest<T>(
     throw new ApiError('network', tl('err.network'), 0)
   }
   t.done()
-  if (!res.ok) throw ApiError.fromStatus(res.status, await readError(res), retryAfterSeconds(res))
+  if (!res.ok) {
+    const e = await readError(res)
+    throw ApiError.fromStatus(res.status, e.message, retryAfterSeconds(res), e.code)
+  }
   if (res.status === 204) return undefined as T
   const type = res.headers.get('Content-Type') ?? ''
   if (!type.includes('json')) throw new ApiError('bad_response', tl('err.badResponse'), res.status)
@@ -295,6 +300,7 @@ export class ApiClient {
       return res
     } catch (err) {
       // An answer from the server (even 4xx/5xx) proves it is reachable; only transport failures matter.
+      if (err instanceof ApiError && err.code === 'password_change_required') this.opts.onPasswordChangeRequired?.()
       if (err instanceof ApiError && err.code !== 'aborted') this.opts.onResult?.(err.code === 'network' || err.code === 'timeout' ? err : null)
       throw err
     }
@@ -342,6 +348,11 @@ export class ApiClient {
 
   me(signal?: AbortSignal): Promise<User> {
     return this.request('GET', '/v1/me', { signal })
+  }
+
+  /** Self-service password change. The server keeps this session alive and revokes the others. */
+  changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; user?: User }> {
+    return this.request('POST', '/v1/me/password', { body: { currentPassword, newPassword } })
   }
 
   async logout(): Promise<void> {

@@ -37,6 +37,7 @@ import { LibraryPage, LikedPage } from './pages/Library'
 import { DownloadsPage } from './pages/Downloads'
 import { OfflineBanner } from './components/OfflineBanner'
 import { Login } from './pages/Login'
+import { ForcePasswordChange } from './pages/ForcePasswordChange'
 import { MixPage } from './pages/Mix'
 import { PlaylistPage } from './pages/Playlist'
 import { SearchPage } from './pages/Search'
@@ -205,6 +206,7 @@ function Splash(): ReactNode {
 export function App(): ReactNode {
   useT() // re-render the whole tree on language change
   const status = useSession((s) => s.status)
+  const mustChange = useSession((s) => s.session?.user.mustChangePassword === true)
 
   useTheme()
   useAdaptiveRoot()
@@ -228,7 +230,8 @@ export function App(): ReactNode {
     <>
       {status === 'restoring' && <Splash />}
       {status === 'signedOut' && <Login />}
-      {status === 'signedIn' && (
+      {status === 'signedIn' && mustChange && <ForcePasswordChange />}
+      {status === 'signedIn' && !mustChange && (
         <div className="flex h-full flex-col">
           <OfflineBanner />
           <UpdateBanner />

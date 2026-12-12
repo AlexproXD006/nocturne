@@ -11,6 +11,10 @@ export type ApiErrorCode =
   | 'server'
   | 'bad_response'
   | 'bad_request'
+  | 'password_change_required'
+  | 'invalid_current_password'
+  | 'weak_password'
+  | 'same_password'
 
 export class ApiError extends Error {
   constructor(
@@ -23,9 +27,14 @@ export class ApiError extends Error {
     this.name = 'ApiError'
   }
 
-  static fromStatus(status: number, message?: string, retryAfter?: number): ApiError {
+  /** Machine codes the server may put in an error body that the UI reacts to specifically. */
+  static readonly SERVER_CODES: readonly ApiErrorCode[] = ['password_change_required', 'invalid_current_password', 'weak_password', 'same_password']
+
+  static fromStatus(status: number, message?: string, retryAfter?: number, serverCode?: string): ApiError {
+    const known = ApiError.SERVER_CODES.find((c) => c === serverCode)
     const code: ApiErrorCode =
-      status === 401 ? 'unauthorized'
+      known ? known
+      : status === 401 ? 'unauthorized'
       : status === 403 ? 'forbidden'
       : status === 404 ? 'not_found'
       : status === 429 ? 'rate_limited'

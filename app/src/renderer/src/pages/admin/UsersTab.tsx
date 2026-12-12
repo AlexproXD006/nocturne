@@ -76,6 +76,25 @@ function RoleField({ value, onChange }: { value: UserRole; onChange: (r: UserRol
   )
 }
 
+function MustChangeField({ id, checked, onChange }: { id: string; checked: boolean; onChange: (v: boolean) => void }): ReactNode {
+  const tr = useT()
+  return (
+    <div className="flex items-start gap-3">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-accent)]"
+      />
+      <label htmlFor={id} className="text-sm">
+        <span className="block font-medium">{tr('usr.mustChange')}</span>
+        <span className="block text-xs text-fg-muted">{tr('usr.mustChangeHint')}</span>
+      </label>
+    </div>
+  )
+}
+
 function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }): ReactNode {
   const tr = useT()
   const ids = useId()
@@ -83,6 +102,7 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<UserRole>('user')
+  const [mustChange, setMustChange] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const valid = username.trim().length > 0 && password.length >= MIN_PASSWORD
@@ -93,7 +113,7 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
     setBusy(true)
     setError(null)
     try {
-      const u = await api.adminCreateUser({ username: username.trim(), displayName: displayName.trim() || undefined, password, role })
+      const u = await api.adminCreateUser({ username: username.trim(), displayName: displayName.trim() || undefined, password, role, mustChangePassword: mustChange })
       useUi.getState().toast(tr('usr.created', { username: u.username }))
       onCreated()
       onClose()
@@ -125,6 +145,7 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         </Field>
         <PasswordField id={`${ids}-p`} label={tr('usr.password')} value={password} onChange={setPassword} />
         <RoleField value={role} onChange={setRole} />
+        <MustChangeField id={`${ids}-mc`} checked={mustChange} onChange={setMustChange} />
         <InlineError message={error} />
       </form>
     </Modal>
@@ -138,6 +159,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
   const [role, setRole] = useState<UserRole>(user.role)
   const [disabled, setDisabled] = useState(Boolean(user.disabled))
   const [password, setPassword] = useState('')
+  const [mustChange, setMustChange] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const passwordOk = password.length === 0 || password.length >= MIN_PASSWORD
@@ -149,7 +171,10 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
     if (displayName.trim() !== user.displayName) patch.displayName = displayName.trim()
     if (role !== user.role) patch.role = role
     if (disabled !== Boolean(user.disabled)) patch.disabled = disabled
-    if (password) patch.password = password
+    if (password) {
+      patch.password = password
+      patch.mustChangePassword = mustChange
+    }
     if (Object.keys(patch).length === 0) {
       onClose()
       return
@@ -205,6 +230,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
         </div>
         {self && <p className="text-xs text-fg-subtle">{selfNote}</p>}
         <PasswordField id={`${ids}-p`} label={tr('usr.reset')} value={password} onChange={setPassword} />
+        {password.length > 0 && <MustChangeField id={`${ids}-mc`} checked={mustChange} onChange={setMustChange} />}
         <InlineError message={error} />
       </form>
     </Modal>
@@ -245,6 +271,7 @@ export function UsersTab(): ReactNode {
                     <p className="min-w-0 truncate text-sm font-semibold">{u.displayName || u.username}</p>
                     <Chip tone={u.role === 'admin' ? 'accent' : 'neutral'}>{u.role === 'admin' ? tr('usr.roleAdmin') : tr('usr.roleUser')}</Chip>
                     {u.disabled && <Chip tone="bad">{tr('usr.disabled')}</Chip>}
+                    {u.mustChangePassword && <Chip tone="warn">{tr('usr.tempPassword')}</Chip>}
                     {self && <Chip tone="good">{tr('usr.you')}</Chip>}
                   </div>
                   <p className="truncate text-[13px] text-fg-muted">

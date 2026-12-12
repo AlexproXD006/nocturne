@@ -468,5 +468,16 @@ def migrate() -> None:
                     "UPDATE v1_accounts SET role='admin' WHERE is_admin=1 AND role='user'"
                 )
                 conn.commit()
+
+            # Mandatory password change for admin-created users (default 0:
+            # existing accounts are never forced).
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(v1_accounts)")}
+            if cols and "must_change_password" not in cols:
+                conn.execute(
+                    "ALTER TABLE v1_accounts ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0"
+                )
+            if cols and "password_changed_at" not in cols:
+                conn.execute("ALTER TABLE v1_accounts ADD COLUMN password_changed_at TEXT")
+            conn.commit()
         finally:
             conn.close()

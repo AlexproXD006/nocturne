@@ -11,7 +11,8 @@ import sys
 # NOVA backend modules (database, downloader, ...) live in <server root>/backend.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, Request
+from pydantic import BaseModel
 from typing import Optional
 
 from .auth import require_user, optional_user
@@ -197,3 +198,42 @@ async def search(
 @router.get("/users/me")
 async def get_me(account: dict = Depends(require_user)):
     return user_to_wire(account)
+
+
+class ChangePasswordBody(BaseModel):
+    currentPassword: str
+    newPassword: str
+
+
+@router.post("/me/password")
+async def change_my_password(body: ChangePasswordBody, request: Request, account: dict = Depends(require_user)):
+    """Self-service password change. Clears must_change_password and revokes
+    every other session; the caller's own session (token family) is kept."""
+    from datetime import datetime, timezone
+    from .db import connect
+    from .passwords import verify_password, hash_password, check_new_password, dummy_verify, CHANGE_MAX_LEN
+    from .ratelimit import check_password_change
+    from .tokens import revoke_other_user_families
+
+    check_password_change(request, account["id"])
+    if len(body.currentPassword) > 1024:
+        raise HTTPException(status_code=401, detail={"message": "Current password is incorrect.", "code": "invalid_current_password"})
+    ok, _ = verify_password(body.currentPassword, account.get("password_hash") or "")
+    if not ok:
+        raise HTTPException(status_code=401, detail={"message": "Current password is incorrect.", "code": "invalid_current_password"})
+
+    err = check_new_password(body.newPassword, body.currentPassword)
+    if err == "same_password":
+        raise HTTPException(status_code=400, detail={"message": "The new password must differ from the current one.", "code": "same_password"})
+    if err:
+        raise HTTPException(status_code=400, detail={"message": "Password is too weak (min 8 characters, not a common password).", "code": "weak_password"})
+
+    now = datetime.now(timezone.utc).isoformat()
+    with connect() as conn:
+        conn.execute(
+            "UPDATE v1_accounts SET password_hash=?, must_change_password=0, password_changed_at=? WHERE id=?",
+            (hash_password(body.newPassword), now, account["id"]),
+        )
+    revoke_other_user_families(account["id"], getattr(request.state, "token_fid", None))
+    from .auth import get_account_by_id
+    return {"ok": True, "user": user_to_wire(get_account_by_id(account["id"]))}

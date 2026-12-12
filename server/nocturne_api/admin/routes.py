@@ -781,6 +781,7 @@ class CreateUserBody(BaseModel):
     password: str
     displayName: Optional[str] = None
     role: str = "user"
+    mustChangePassword: bool = True
 
 
 class UpdateUserBody(BaseModel):
@@ -788,6 +789,7 @@ class UpdateUserBody(BaseModel):
     role: Optional[str] = None
     disabled: Optional[bool] = None
     password: Optional[str] = None
+    mustChangePassword: Optional[bool] = None  # on password reset; default true
 
 
 def _admin_user(r: dict) -> dict:
@@ -799,6 +801,7 @@ def _admin_user(r: dict) -> dict:
         "disabled": bool(r.get("disabled", 0)),
         "createdAt": r["created_at"],
         "lastLoginAt": r.get("last_login_at"),
+        "mustChangePassword": bool(r.get("must_change_password", 0)),
     }
 
 
@@ -823,6 +826,9 @@ async def create_user(body: CreateUserBody, account: dict = Depends(require_admi
             raise HTTPException(status_code=409, detail={"message": "Username already exists.", "code": "conflict"})
 
     user_id = create_account(username=body.username, password=body.password, display_name=body.displayName, role=body.role)
+    if body.mustChangePassword:
+        with connect() as conn:
+            conn.execute("UPDATE v1_accounts SET must_change_password=1 WHERE id=?", (user_id,))
     return _admin_user(dict(get_account_by_id(user_id)))
 
 
@@ -853,6 +859,8 @@ async def update_user(user_id: str, body: UpdateUserBody, account: dict = Depend
             raise HTTPException(status_code=400, detail={"message": f"Password must be at least {MIN_PASSWORD_LEN} characters.", "code": "bad_request"})
         updates.append("password_hash=?"); params.append(hash_password(body.password))
         updates.append("password_changed_at=?"); params.append(_now())
+        updates.append("must_change_password=?")
+        params.append(1 if body.mustChangePassword is not False else 0)
         from ..tokens import revoke_all_user_families
         revoke_all_user_families(user_id)
 

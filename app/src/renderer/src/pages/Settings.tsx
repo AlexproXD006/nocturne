@@ -3,6 +3,8 @@ import { Check, Download, LogOut, RotateCw, ShieldAlert, ShieldCheck, Smartphone
 import { platform, useSession } from '../services'
 import { isAdmin } from '../store/session'
 import { useNav } from '../store/nav'
+import { useUi } from '../store/ui'
+import { PasswordChangeForm } from '../components/PasswordChangeForm'
 import { ACCENTS, THEMES, accentRgb, useSettings, type AccentId, type AccentPresetId, type MotionPref, type ThemeId, type VisualizerStyle } from '../store/settings'
 import { useUpdates } from '../store/updates'
 import { sendDiagnosticLog } from '../lib/sendDiagnostics'
@@ -401,6 +403,12 @@ export function SettingsPage(): ReactNode {
               </>
             )}
           </dl>
+          <details className="group rounded-xl bg-white/[0.03] px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold marker:text-fg-subtle">{tr('pw.change')}</summary>
+            <div className="mt-4 max-w-sm">
+              <PasswordChangeForm onDone={() => useUi.getState().toast(tr('pw.changed'))} />
+            </div>
+          </details>
           <button
             type="button"
             disabled={signingOut}

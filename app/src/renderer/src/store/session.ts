@@ -23,6 +23,15 @@ export interface SessionState {
   login(serverUrl: string, username: string, password: string): Promise<void>
   logout(): Promise<void>
   setSession(session: StoredSession | null): void
+  /** Self-service change (mandatory or voluntary). Keeps the session; clears the "must change" flag. */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>
+  /** Marks the signed-in user as needing a new password (a 403 `password_change_required` was seen). */
+  requirePasswordChange(): void
+}
+
+/** True when the signed-in user must pick a new password before using the app. */
+export function mustChangePassword(state: Pick<SessionState, 'session'>): boolean {
+  return state.session?.user.mustChangePassword === true
 }
 
 const SECURE_KEY = 'session'
@@ -103,6 +112,11 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
       // menu disappears until the next sign-in.
       const [info, me] = await Promise.allSettled([ServerApi.info(stored.serverUrl, fetchImpl), api.me()])
       if (info.status === 'fulfilled') set({ server: info.value })
+      if (me.status === 'fulfilled') {
+        const cur = get().session
+        const flag = me.value.mustChangePassword === true
+        if (cur && (cur.user.mustChangePassword === true) !== flag) get().setSession({ ...cur, user: { ...cur.user, mustChangePassword: flag } })
+      }
       if (me.status === 'rejected' && me.reason instanceof ApiError && me.reason.code === 'unauthorized') get().setSession(null)
       // Offline etc.: keep the session, the UI will show errors where needed.
     },
@@ -127,6 +141,17 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
       if (!hostedOrigin) writeJson(SERVER_KEY, serverUrl)
       set({ server, lastServerUrl: serverUrl, restoreError: null })
       get().setSession(session)
+    },
+
+    async changePassword(currentPassword, newPassword) {
+      await api.changePassword(currentPassword, newPassword)
+      const cur = get().session
+      if (cur) get().setSession({ ...cur, user: { ...cur.user, mustChangePassword: false } })
+    },
+
+    requirePasswordChange() {
+      const cur = get().session
+      if (cur && cur.user.mustChangePassword !== true) get().setSession({ ...cur, user: { ...cur.user, mustChangePassword: true } })
     },
 
     async logout() {
@@ -173,6 +198,7 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
     cookieSession: cookie,
     getSession: () => useSession.getState().session,
     setSession: (s) => useSession.getState().setSession(s),
+    onPasswordChangeRequired: () => useSession.getState().requirePasswordChange(),
     fetch: fetchImpl,
     now,
     onResult: deps.onResult

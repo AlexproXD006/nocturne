@@ -129,6 +129,8 @@ export interface User {
   avatar?: Image[]
   /** Admins can open the Admin section. Missing = 'user'. */
   role?: UserRole
+  /** Admin-set temporary password: the user must choose their own before using the app. */
+  mustChangePassword?: boolean
 }
 
 export interface Session {
@@ -489,6 +491,8 @@ export interface CreateUserInput {
   displayName?: string
   password: string
   role: UserRole
+  /** Force a password change at first sign-in (server default: true). */
+  mustChangePassword?: boolean
 }
 
 export interface UpdateUserInput {
@@ -496,6 +500,8 @@ export interface UpdateUserInput {
   password?: string
   role?: UserRole
   disabled?: boolean
+  /** Only meaningful together with `password` (server default: true). */
+  mustChangePassword?: boolean
 }
 
 export interface DiagnosticReport {

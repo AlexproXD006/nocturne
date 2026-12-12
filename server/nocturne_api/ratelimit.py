@@ -98,3 +98,16 @@ def record_login_success(request: Request, username: str) -> None:
             )
     except Exception:
         pass
+
+
+def check_password_change(request: Request, user_id: str) -> None:
+    """Raises 429 after 5 attempts / 60 s per user (and 10 / 60 s per IP)."""
+    ip = _get_ip(request)
+    for key, limit in ((("pwchange_ip", ip), 10), (("pwchange_user", user_id), 5)):
+        wait = _check(key, limit, _LOGIN_WINDOW)
+        if wait:
+            raise HTTPException(
+                status_code=429,
+                detail={"message": "Too many attempts. Try again later.", "code": "rate_limited"},
+                headers={"Retry-After": str(wait)},
+            )

@@ -222,6 +222,23 @@ def revoke_all_user_families(user_id: str, reason: str = "password_change") -> N
         )
 
 
+def revoke_other_user_families(user_id: str, keep_family_id: Optional[str], reason: str = "password_change") -> None:
+    """Revoke every active session of the user except keep_family_id."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    keep = keep_family_id or ""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE v1_token_families SET revoked_at=?, revoked_reason=? "
+            "WHERE user_id=? AND revoked_at IS NULL AND id<>?",
+            (now_iso, reason, user_id, keep),
+        )
+        conn.execute(
+            "UPDATE v1_refresh_tokens SET revoked_at=? "
+            "WHERE user_id=? AND revoked_at IS NULL AND family_id<>?",
+            (now_iso, user_id, keep),
+        )
+
+
 def get_family_by_token_hash(raw_token: str) -> Optional[str]:
     """Returns the family_id for a raw token (without consuming it), or None."""
     h = _hash_token(raw_token)

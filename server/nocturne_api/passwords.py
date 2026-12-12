@@ -6,6 +6,32 @@ from __future__ import annotations
 MIN_PASSWORD_LEN = 10
 MAX_PASSWORD_LEN = 1024
 
+# Self-service change policy (POST /v1/me/password)
+CHANGE_MIN_LEN = 8
+CHANGE_MAX_LEN = 256
+COMMON_PASSWORDS = frozenset(p.lower() for p in (
+    "password", "password1", "password12", "password123", "passw0rd", "p@ssw0rd",
+    "12345678", "123456789", "1234567890", "12345678910", "11111111", "00000000",
+    "qwertyui", "qwerty123", "qwertyuiop", "1q2w3e4r", "1qaz2wsx", "abc12345",
+    "abcd1234", "iloveyou", "admin123", "administrator", "welcome1", "welcome123",
+    "letmein1", "letmein123", "changeme", "changeme123", "contrasena", "contrasena1",
+    "contraseña", "contraseña1", "contraseña123", "nocturne", "nocturne123",
+    "monkey123", "dragon123", "football1", "baseball1", "sunshine1", "princess1",
+    "trustno1", "superman1", "master123", "starwars1", "hola1234", "holamundo",
+    "123123123", "987654321", "asdfghjk", "asdf1234", "zxcvbnm123",
+))
+
+
+def check_new_password(new: str, current: str) -> str | None:
+    """Returns an error code (weak_password / same_password) or None if OK."""
+    if new == current:
+        return "same_password"
+    if len(new) < CHANGE_MIN_LEN or len(new) > CHANGE_MAX_LEN:
+        return "weak_password"
+    if new.lower() in COMMON_PASSWORDS or len(set(new)) < 3:
+        return "weak_password"
+    return None
+
 
 def _get_hasher():
     try:

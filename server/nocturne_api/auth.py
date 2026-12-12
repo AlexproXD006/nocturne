@@ -103,7 +103,35 @@ async def require_user(
             status_code=403,
             detail={"message": "Account is disabled.", "code": "forbidden"},
         )
+    request.state.token_fid = family_id
+
+    # Mandatory password change: only a small allow-list works until changed.
+    if account.get("must_change_password") and not _password_gate_allows(request):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "message": "You must change your password before continuing.",
+                "code": "password_change_required",
+            },
+        )
     return account
+
+
+# (method, path suffix) allowed while must_change_password is set. Suffix
+# matching keeps this independent of the mount prefix (/v1).
+_PASSWORD_GATE_ALLOW = (
+    ("GET", "/me"),
+    ("GET", "/users/me"),
+    ("POST", "/me/password"),
+    ("POST", "/auth/logout"),
+    ("POST", "/auth/refresh"),
+)
+
+
+def _password_gate_allows(request: Request) -> bool:
+    path = request.url.path.rstrip("/")
+    method = request.method.upper()
+    return any(method == m and path.endswith(suffix) for m, suffix in _PASSWORD_GATE_ALLOW)
 
 
 async def optional_user(
