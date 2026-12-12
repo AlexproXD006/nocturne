@@ -3,9 +3,77 @@ import { Eye, EyeOff, Lock, Server } from 'lucide-react'
 import { platform, useSession } from '../services'
 import { describeError } from '../api/errors'
 import { Spinner, cx } from '../components/common'
+import { Modal } from '../components/Modal'
+import { ServerApi } from '../api/client'
+import { ApiError } from '../api/errors'
+import { normalizeServerUrl } from '../lib/url'
 import { Logo, TitleBar } from '../components/Shell'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { useT } from '../i18n'
+
+function ForgotPasswordDialog({ serverUrl, onClose }: { serverUrl: string; onClose: () => void }): ReactNode {
+  const tr = useT()
+  const [login, setLogin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (busy || !login.trim()) return
+    setBusy(true)
+    setError(null)
+    try {
+      await ServerApi.forgotPassword(normalizeServerUrl(serverUrl), login)
+      setDone(true)
+    } catch (err) {
+      // The server answers the same for known and unknown accounts; only connectivity/limits surface here.
+      setError(err instanceof ApiError && err.code === 'rate_limited' ? tr('err.rateLimited') : describeError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={tr('forgot.title')}
+      description={done ? undefined : tr('forgot.intro')}
+      dismissible={!busy}
+      onClose={onClose}
+      footer={
+        done ? (
+          <button type="button" onClick={onClose} className="h-10 rounded-full bg-accent px-5 text-sm font-bold text-ink-950">{tr('forgot.close')}</button>
+        ) : (
+          <>
+            <button type="button" disabled={busy} onClick={onClose} className="h-10 rounded-full bg-white/[0.08] px-5 text-sm font-semibold hover:bg-white/[0.14]">{tr('common.cancel')}</button>
+            <button type="submit" form="forgot-form" disabled={busy || !login.trim()} className="flex h-10 items-center justify-center rounded-full bg-accent px-5 text-sm font-bold text-ink-950 disabled:opacity-50">
+              {busy ? <Spinner className="h-4 w-4 text-ink-950" /> : tr('forgot.send')}
+            </button>
+          </>
+        )
+      }
+    >
+      {done ? (
+        <p role="status" className="text-sm text-fg-muted">{tr('forgot.done')}</p>
+      ) : (
+        <form id="forgot-form" onSubmit={(e) => void submit(e)} noValidate>
+          <label className="mb-1.5 block text-xs font-semibold text-fg-muted" htmlFor="forgot-login">{tr('forgot.field')}</label>
+          <input
+            id="forgot-login"
+            data-autofocus
+            className="w-full rounded-xl border border-line bg-ink-850 px-4 py-3 text-[15px] outline-none focus:border-accent/70"
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            autoComplete="username"
+            spellCheck={false}
+            autoCapitalize="none"
+          />
+          <p role="alert" className={cx('mt-2 min-h-5 text-sm text-[#ff9b9b]', !error && 'invisible')}>{error ?? '.'}</p>
+        </form>
+      )}
+    </Modal>
+  )
+}
 
 export function Login(): ReactNode {
   const tr = useT()
@@ -19,6 +87,7 @@ export function Login(): ReactNode {
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [forgot, setForgot] = useState(false)
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
@@ -118,6 +187,10 @@ export function Login(): ReactNode {
             </button>
           </div>
 
+          <div className="mb-1 flex justify-end">
+            <button type="button" onClick={() => setForgot(true)} className="text-xs font-medium text-accent hover:underline">{tr('forgot.link')}</button>
+          </div>
+
           <p role="alert" className={cx('min-h-6 text-sm text-[#ff9b9b]', !(error ?? restoreError) && 'invisible')}>{error ?? restoreError ?? '.'}</p>
 
           <button
@@ -129,6 +202,7 @@ export function Login(): ReactNode {
           </button>
           <p className="mt-6 text-center text-xs text-fg-subtle">{tr('login.privacy')}</p>
         </form>
+        {forgot && <ForgotPasswordDialog serverUrl={hosted ?? server} onClose={() => setForgot(false)} />}
       </div>
     </div>
   )

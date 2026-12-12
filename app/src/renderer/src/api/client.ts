@@ -26,6 +26,7 @@ import type {
   AdminStats,
   AdminTrack,
   AdminUser,
+  AdminUserResult,
   Backup,
   DiagnosticReport,
   ConnectCommandKind,
@@ -211,6 +212,11 @@ export const ServerApi = {
     }
   },
 
+  /** Asks the server to e-mail a reset link. Always resolves the same way (no account enumeration). */
+  async forgotPassword(serverUrl: string, login: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+    await rawRequest<unknown>(fetchImpl, buildUrl(serverUrl, '/v1/auth/forgot-password'), { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ login: login.trim() }) }, 15000, undefined, 'omit')
+  },
+
   /**
    * Cookie mode: exchanges the HttpOnly `nocturne_rt` cookie for a fresh session (used on startup).
    * A missing/invalid cookie rejects with code `unauthorized`.
@@ -353,6 +359,11 @@ export class ApiClient {
   /** Self-service password change. The server keeps this session alive and revokes the others. */
   changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; user?: User }> {
     return this.request('POST', '/v1/me/password', { body: { currentPassword, newPassword } })
+  }
+
+  /** Edit own e-mail (needs the current password) and/or the language of e-mails. */
+  updateMe(input: { email?: string | null; currentPassword?: string; language?: 'es' | 'en' }): Promise<{ ok: boolean; user: User }> {
+    return this.request('PATCH', '/v1/me', { body: input })
   }
 
   async logout(): Promise<void> {
@@ -775,11 +786,11 @@ export class ApiClient {
     return this.request('GET', '/v1/admin/users', { signal })
   }
 
-  adminCreateUser(input: CreateUserInput): Promise<AdminUser> {
+  adminCreateUser(input: CreateUserInput): Promise<AdminUserResult> {
     return this.request('POST', '/v1/admin/users', { body: input })
   }
 
-  adminUpdateUser(id: string, input: UpdateUserInput): Promise<AdminUser> {
+  adminUpdateUser(id: string, input: UpdateUserInput): Promise<AdminUserResult> {
     return this.request('PATCH', `/v1/admin/users/${encodeURIComponent(id)}`, { body: input })
   }
 

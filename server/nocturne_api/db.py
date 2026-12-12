@@ -426,6 +426,18 @@ _MIGRATIONS: list[tuple[int, str]] = [
             updated_at TEXT NOT NULL
         );
     """),
+    # 16: single-use password-reset tokens (only the SHA-256 of the token is stored)
+    (16, """
+        CREATE TABLE IF NOT EXISTS v1_password_resets (
+            id          TEXT PRIMARY KEY,
+            user_id     TEXT NOT NULL,
+            token_hash  TEXT NOT NULL UNIQUE,
+            created_at  TEXT NOT NULL,
+            expires_at  TEXT NOT NULL,
+            used_at     TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_password_resets_user ON v1_password_resets(user_id);
+    """),
 ]
 
 def migrate() -> None:
@@ -478,6 +490,16 @@ def migrate() -> None:
                 )
             if cols and "password_changed_at" not in cols:
                 conn.execute("ALTER TABLE v1_accounts ADD COLUMN password_changed_at TEXT")
+            # Optional e-mail (welcome / password reset) and e-mail language.
+            if cols and "email" not in cols:
+                conn.execute("ALTER TABLE v1_accounts ADD COLUMN email TEXT")
+            if cols and "language" not in cols:
+                conn.execute("ALTER TABLE v1_accounts ADD COLUMN language TEXT")
+            if cols:
+                conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_v1_accounts_email "
+                    "ON v1_accounts(lower(email)) WHERE email IS NOT NULL"
+                )
             conn.commit()
         finally:
             conn.close()

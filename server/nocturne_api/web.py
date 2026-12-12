@@ -262,6 +262,45 @@ class _CanonicalGuard:
         return await self.inner(scope, receive, send)
 
 
+_SW_KILL_PATHS = ("/service-worker.js", "/sw.js", "/serviceWorker.js")
+
+
+def _sw_kill_script() -> str:
+    target = config.CANONICAL_WEB_URL
+    return (
+        "// Nocturne kill-switch: removes the old NOVA PWA service worker and caches,\n"
+        "// then sends open tabs to the canonical host. No fetch handler.\n"
+        "self.addEventListener('install', function () { self.skipWaiting(); });\n"
+        "self.addEventListener('activate', function (event) {\n"
+        "  event.waitUntil((async function () {\n"
+        "    try { var keys = await caches.keys(); await Promise.all(keys.map(function (k) { return caches.delete(k); })); } catch (e) {}\n"
+        "    try { await self.registration.unregister(); } catch (e) {}\n"
+        "    try {\n"
+        "      var list = await self.clients.matchAll({ type: 'window' });\n"
+        f"      list.forEach(function (client) {{ try {{ client.navigate({target!r} + new URL(client.url).pathname.replace(/^\\/$/, '/')); }} catch (e) {{}} }});\n"
+        "    } catch (e) {}\n"
+        "  })());\n"
+        "});\n"
+    )
+
+
+def mount_sw_killswitch(app) -> None:
+    """Serve a self-destructing service worker at the classic SW paths on ALL hosts.
+
+    Deliberately NOT behind _legacy_guard: a redirected service-worker script
+    fails the browser's update check and the old worker would stay forever.
+    """
+    async def _sw():
+        resp = Response(content=_sw_kill_script(), media_type="application/javascript")
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Service-Worker-Allowed"] = "/"
+        resp.headers["Clear-Site-Data"] = '"cache", "storage"'
+        return _add_security(resp)
+
+    for path in _SW_KILL_PATHS:
+        app.add_api_route(path, _sw, methods=["GET", "HEAD"], include_in_schema=False)
+
+
 def mount_landing(app, landing_dir: str | None = None) -> None:
     """Serve the static landing page at '/' and its assets under '/l/'.
 
@@ -271,6 +310,7 @@ def mount_landing(app, landing_dir: str | None = None) -> None:
     """
     root = Path(landing_dir or config.LANDING_DIR)
     index = root / "index.html"
+    mount_sw_killswitch(app)
 
     @app.api_route("/", methods=["GET", "HEAD"], dependencies=[Depends(_legacy_guard)], include_in_schema=False)
     async def _landing():
@@ -292,6 +332,22 @@ def mount_landing(app, landing_dir: str | None = None) -> None:
                 return _add_security(resp)
             return _file
         app.add_api_route(f"/{name}", _make(name, mt), methods=["GET", "HEAD"], dependencies=[Depends(_legacy_guard)], include_in_schema=False)
+
+    # Password-reset pages (standalone, no build step): /reset-password?token=...
+    # and /forgot-password. Files live in <landing>/reset/, their JS/CSS in
+    # <landing>/assets/reset/ (served at /l/reset/). Never cached: the URL carries a token.
+    for route, fname in (("/reset-password", "index.html"), ("/forgot-password", "forgot.html")):
+        def _make_page(fn: str):
+            async def _page():
+                p = root / "reset" / fn
+                if not p.is_file():
+                    return Response(content="Page not available.", status_code=404)
+                resp = FileResponse(str(p), media_type="text/html")
+                resp.headers["Cache-Control"] = "no-store"
+                return _add_security(resp)
+            return _page
+        app.add_api_route(route, _make_page(fname), methods=["GET", "HEAD"], dependencies=[Depends(_legacy_guard)], include_in_schema=False)
+        app.add_api_route(route + "/", _make_page(fname), methods=["GET", "HEAD"], dependencies=[Depends(_legacy_guard)], include_in_schema=False)
 
     @app.api_route("/assets/{rest:path}", methods=["GET", "HEAD"], dependencies=[Depends(_legacy_guard)], include_in_schema=False)
     async def _old_assets(rest: str):

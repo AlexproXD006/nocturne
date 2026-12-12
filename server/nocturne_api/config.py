@@ -132,6 +132,20 @@ def _facebook_app_id(raw: str) -> str:
 
 FACEBOOK_APP_ID: str = _facebook_app_id(_optional("NOCTURNE_FACEBOOK_APP_ID"))
 
+# ── Outgoing e-mail (SMTP, e.g. Brevo) ───────────────────────────────────────
+# Optional: when SMTP_HOST/USER/PASSWORD are empty, e-mail is simply disabled.
+# The password is never logged. NOCTURNE_SMTP_DAILY_LIMIT caps what this server
+# sends per day (the Brevo quota may be shared with other apps).
+SMTP_HOST: str = _optional("SMTP_HOST")
+SMTP_PORT: int = int(_optional("SMTP_PORT", "587") or "587")
+SMTP_USER: str = _optional("SMTP_USER")
+SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM: str = _optional("SMTP_FROM")
+SMTP_FROM_NAME: str = _optional("SMTP_FROM_NAME", "Nocturne")
+SMTP_STARTTLS: bool = _bool("SMTP_STARTTLS", True)
+SMTP_TIMEOUT: float = float(_optional("SMTP_TIMEOUT", "15") or "15")
+SMTP_DAILY_LIMIT: int = int(_optional("NOCTURNE_SMTP_DAILY_LIMIT", "100") or "100")
+
 # ── Spotify account connection + playlist import ──────────────────────────────
 # App credentials (https://developer.spotify.com/dashboard). Both spellings are
 # accepted: SPOTIPY_* is what spotipy/spotdl read, SPOTIFY_* is the older alias.

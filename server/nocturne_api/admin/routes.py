@@ -782,6 +782,9 @@ class CreateUserBody(BaseModel):
     displayName: Optional[str] = None
     role: str = "user"
     mustChangePassword: bool = True
+    email: Optional[str] = None
+    language: Optional[str] = None            # "es" (default) | "en": language of e-mails
+    sendWelcomeEmail: Optional[bool] = None   # default: true when email present and SMTP configured
 
 
 class UpdateUserBody(BaseModel):
@@ -790,6 +793,9 @@ class UpdateUserBody(BaseModel):
     disabled: Optional[bool] = None
     password: Optional[str] = None
     mustChangePassword: Optional[bool] = None  # on password reset; default true
+    email: Optional[str] = None                # "" / null clears it
+    language: Optional[str] = None
+    sendEmail: Optional[bool] = None           # with `password`: e-mail the new temporary password
 
 
 def _admin_user(r: dict) -> dict:
@@ -802,7 +808,33 @@ def _admin_user(r: dict) -> dict:
         "createdAt": r["created_at"],
         "lastLoginAt": r.get("last_login_at"),
         "mustChangePassword": bool(r.get("must_change_password", 0)),
+        "email": r.get("email") or None,
+        "language": r.get("language") or None,
     }
+
+
+def _valid_email(raw):
+    from ..auth import normalize_email, email_in_use  # noqa: F401
+    try:
+        return normalize_email(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail={"message": "Invalid e-mail address.", "code": "invalid_email"})
+
+
+async def _mail_result(to, builder, *args) -> dict:
+    """Send one account e-mail; failures never raise (returned as {sent:false, error:code})."""
+    from .. import mailer
+    if not to:
+        return {"sent": False, "error": "no_email"}
+    if not mailer.is_configured():
+        return {"sent": False, "error": "not_configured"}
+    try:
+        await mailer.send_mail_async(to, *builder(*args))
+        return {"sent": True}
+    except mailer.MailError as e:
+        return {"sent": False, "error": e.code}
+    except Exception:  # noqa: BLE001
+        return {"sent": False, "error": "smtp_error"}
 
 
 @router.get("/users")
@@ -821,15 +853,33 @@ async def create_user(body: CreateUserBody, account: dict = Depends(require_admi
     if body.role not in ("admin", "user"):
         raise HTTPException(status_code=400, detail={"message": "role must be admin or user.", "code": "bad_request"})
 
+    email = _valid_email(body.email)
+    if body.language not in (None, "es", "en"):
+        raise HTTPException(status_code=400, detail={"message": "language must be es or en.", "code": "bad_request"})
+    from ..auth import email_in_use
     with connect() as conn:
         if conn.execute("SELECT id FROM v1_accounts WHERE username=? COLLATE NOCASE", (body.username,)).fetchone():
             raise HTTPException(status_code=409, detail={"message": "Username already exists.", "code": "conflict"})
+    if email and email_in_use(email):
+        raise HTTPException(status_code=409, detail={"message": "E-mail already in use.", "code": "email_taken"})
 
     user_id = create_account(username=body.username, password=body.password, display_name=body.displayName, role=body.role)
-    if body.mustChangePassword:
-        with connect() as conn:
-            conn.execute("UPDATE v1_accounts SET must_change_password=1 WHERE id=?", (user_id,))
-    return _admin_user(dict(get_account_by_id(user_id)))
+    with connect() as conn:
+        conn.execute(
+            "UPDATE v1_accounts SET must_change_password=?, email=?, language=? WHERE id=?",
+            (1 if body.mustChangePassword else 0, email, body.language, user_id),
+        )
+    created = dict(get_account_by_id(user_id))
+    out = _admin_user(created)
+
+    # Welcome e-mail (after commit; never fails the creation). The temporary
+    # password only travels in this message: it is not stored or logged.
+    from .. import mailer, emails
+    want = body.sendWelcomeEmail if body.sendWelcomeEmail is not None else bool(email and mailer.is_configured())
+    if want:
+        out["welcomeEmail"] = await _mail_result(
+            email, emails.welcome_email, body.language, created.get("display_name") or "", created["username"], body.password)
+    return out
 
 
 @router.patch("/users/{user_id}")
@@ -846,6 +896,17 @@ async def update_user(user_id: str, body: UpdateUserBody, account: dict = Depend
                     raise HTTPException(status_code=409, detail={"message": "Cannot demote or disable the last admin.", "code": "conflict"})
 
     updates, params = [], []
+    new_email = None
+    if "email" in body.model_fields_set:
+        from ..auth import email_in_use
+        new_email = _valid_email(body.email)
+        if new_email and email_in_use(new_email, user_id):
+            raise HTTPException(status_code=409, detail={"message": "E-mail already in use.", "code": "email_taken"})
+        updates.append("email=?"); params.append(new_email)
+    if body.language is not None:
+        if body.language not in ("es", "en"):
+            raise HTTPException(status_code=400, detail={"message": "language must be es or en.", "code": "bad_request"})
+        updates.append("language=?"); params.append(body.language)
     if body.displayName is not None:
         updates.append("display_name=?"); params.append(body.displayName)
     if body.role is not None:
@@ -869,7 +930,14 @@ async def update_user(user_id: str, body: UpdateUserBody, account: dict = Depend
         with connect() as conn:
             conn.execute(f"UPDATE v1_accounts SET {', '.join(updates)} WHERE id=?", params)
 
-    return _admin_user(dict(get_account_by_id(user_id)))
+    updated = dict(get_account_by_id(user_id))
+    out = _admin_user(updated)
+    if body.password is not None and body.sendEmail:
+        from .. import emails
+        out["passwordEmail"] = await _mail_result(
+            updated.get("email"), emails.temp_password_email, updated.get("language"),
+            updated.get("display_name") or "", updated["username"], body.password)
+    return out
 
 
 @router.delete("/users/{user_id}", status_code=204)

@@ -147,3 +147,38 @@ async def test_altstore_json(tmp_path, monkeypatch):
             assert r.headers["content-type"].startswith("application/json")
             assert r.headers["access-control-allow-origin"] == "*"
             assert r.json() == {"name": "Nocturne"}
+
+
+async def test_reset_pages_served_and_not_cached(tmp_path):
+    land = tmp_path / "landing2"
+    (land / "reset").mkdir(parents=True)
+    (land / "reset" / "index.html").write_text("<html>RESET</html>")
+    (land / "reset" / "forgot.html").write_text("<html>FORGOT</html>")
+    app = _build(tmp_path)  # builds its own landing; mount ours on a fresh app
+    from fastapi import FastAPI
+    a = FastAPI()
+    mount_landing(a, str(land))
+    async with AsyncClient(transport=ASGITransport(app=a), base_url="http://t") as c:
+        r = await c.get("/reset-password?token=abc")
+        assert r.status_code == 200 and "RESET" in r.text and r.headers["cache-control"] == "no-store"
+        r = await c.get("/forgot-password")
+        assert r.status_code == 200 and "FORGOT" in r.text
+        assert (await c.get("/forgot-password/")).status_code == 200
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/reset-password")).status_code == 404  # no reset dir in that landing, no clash with SPA
+
+
+async def test_sw_killswitch_all_hosts_exempt_from_redirect(client):
+    for path in ("/service-worker.js", "/sw.js", "/serviceWorker.js"):
+        for host in ("t", "spotify.alexcloudweb.es"):
+            r = await client.get(path, headers={"Host": host}, follow_redirects=False)
+            assert r.status_code == 200, (path, host)
+            assert r.headers["content-type"].startswith("application/javascript")
+            assert r.headers["cache-control"] == "no-store"
+            assert r.headers["service-worker-allowed"] == "/"
+            assert r.headers["clear-site-data"] == '"cache", "storage"'
+            assert "skipWaiting" in r.text and "unregister()" in r.text and "caches.delete" in r.text
+            assert "https://nocturne.alexcloudweb.es" in r.text and "'fetch'" not in r.text
+    # sanity: page routes on the legacy host still redirect
+    r = await client.get("/", headers={"Host": "spotify.alexcloudweb.es"}, follow_redirects=False)
+    assert r.status_code == 301

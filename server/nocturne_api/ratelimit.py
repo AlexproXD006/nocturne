@@ -111,3 +111,30 @@ def check_password_change(request: Request, user_id: str) -> None:
                 detail={"message": "Too many attempts. Try again later.", "code": "rate_limited"},
                 headers={"Retry-After": str(wait)},
             )
+
+
+# ---- password reset by e-mail (protects the shared SMTP quota) --------------
+_FORGOT_WINDOW = 3600
+FORGOT_PER_IP = 10        # requests / hour / IP
+FORGOT_PER_ACCOUNT = 3    # e-mails / hour / login (existing or not: same behaviour)
+
+
+def allow_forgot(request: Request, login: str) -> bool:
+    """True if a reset e-mail may be sent. Never raises (the endpoint always answers 202)."""
+    ip = _get_ip(request)
+    if _check(("forgot_ip", ip), FORGOT_PER_IP, _FORGOT_WINDOW):
+        return False
+    if _check(("forgot_login", login.strip().lower()), FORGOT_PER_ACCOUNT, _FORGOT_WINDOW):
+        return False
+    return True
+
+
+def check_reset_attempt(request: Request) -> None:
+    """Raises 429 after 10 reset-password submissions / 15 min per IP."""
+    wait = _check(("reset_ip", _get_ip(request)), 10, 900)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail={"message": "Too many attempts. Try again later.", "code": "rate_limited"},
+            headers={"Retry-After": str(wait)},
+        )

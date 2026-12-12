@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Dices, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react'
-import type { AdminUser, UserRole } from '../../api/types'
+import type { AdminUser, MailResult, UserRole } from '../../api/types'
 import { describeError } from '../../api/errors'
 import { api, useSession } from '../../services'
 import { useUi } from '../../store/ui'
@@ -11,10 +11,37 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Modal } from '../../components/Modal'
 import { generatePassword, relativeTime } from './format'
 import { Button, Card, Chip, Field, InlineError, Segmented, inputClass, useTick } from './ui'
-import { useT } from '../../i18n'
+import { getLanguage, useT, type TFn } from '../../i18n'
 
 const MIN_PASSWORD = 10
 const KEY = 'admin:users'
+
+/** Toast text for the e-mail outcome the server reports (creation/reset never fail because of it). */
+function mailToast(tr: TFn, r: MailResult | undefined, okKey: 'usr.mailSent' | 'usr.mailSentTemp'): string | null {
+  if (!r) return null
+  return r.sent ? tr(okKey) : tr('usr.mailFailed', { reason: r.error ?? 'error' })
+}
+
+function EmailField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }): ReactNode {
+  const tr = useT()
+  return (
+    <Field label={tr('usr.email')} htmlFor={id} hint={tr('usr.emailHint')}>
+      <input id={id} type="email" className={inputClass} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+    </Field>
+  )
+}
+
+function CheckField({ id, checked, disabled, onChange, label, hint }: { id: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void; label: string; hint?: string }): ReactNode {
+  return (
+    <div className="flex items-start gap-3">
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-accent)] disabled:opacity-40" />
+      <label htmlFor={id} className="text-sm">
+        <span className="block font-medium">{label}</span>
+        {hint && <span className="block text-xs text-fg-muted">{hint}</span>}
+      </label>
+    </div>
+  )
+}
 
 function Avatar({ user }: { user: AdminUser }): ReactNode {
   return (
@@ -103,8 +130,12 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<UserRole>('user')
   const [mustChange, setMustChange] = useState(true)
+  const [email, setEmail] = useState('')
+  const [sendWelcome, setSendWelcome] = useState<boolean | null>(null) // null = follow the e-mail field
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const hasEmail = email.trim().length > 0
+  const welcome = hasEmail && (sendWelcome ?? true)
   const valid = username.trim().length > 0 && password.length >= MIN_PASSWORD
 
   const submit = async (e: FormEvent): Promise<void> => {
@@ -113,8 +144,13 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
     setBusy(true)
     setError(null)
     try {
-      const u = await api.adminCreateUser({ username: username.trim(), displayName: displayName.trim() || undefined, password, role, mustChangePassword: mustChange })
+      const u = await api.adminCreateUser({
+        username: username.trim(), displayName: displayName.trim() || undefined, password, role, mustChangePassword: mustChange,
+        ...(hasEmail ? { email: email.trim(), language: getLanguage(), sendWelcomeEmail: welcome } : {})
+      })
       useUi.getState().toast(tr('usr.created', { username: u.username }))
+      const mail = mailToast(tr, u.welcomeEmail, 'usr.mailSent')
+      if (mail) useUi.getState().toast(mail)
       onCreated()
       onClose()
     } catch (err) {
@@ -143,6 +179,8 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         <Field label={tr('usr.displayOptional')} htmlFor={`${ids}-d`}>
           <input id={`${ids}-d`} className={inputClass} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="off" />
         </Field>
+        <EmailField id={`${ids}-e`} value={email} onChange={setEmail} />
+        <CheckField id={`${ids}-sw`} checked={welcome} disabled={!hasEmail} onChange={setSendWelcome} label={tr('usr.sendWelcome')} hint={tr('usr.sendWelcomeHint')} />
         <PasswordField id={`${ids}-p`} label={tr('usr.password')} value={password} onChange={setPassword} />
         <RoleField value={role} onChange={setRole} />
         <MustChangeField id={`${ids}-mc`} checked={mustChange} onChange={setMustChange} />
@@ -160,8 +198,11 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
   const [disabled, setDisabled] = useState(Boolean(user.disabled))
   const [password, setPassword] = useState('')
   const [mustChange, setMustChange] = useState(true)
+  const [email, setEmail] = useState(user.email ?? '')
+  const [sendEmail, setSendEmail] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const canMail = email.trim().length > 0
   const passwordOk = password.length === 0 || password.length >= MIN_PASSWORD
 
   const submit = async (e: FormEvent): Promise<void> => {
@@ -170,10 +211,12 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
     const patch: Parameters<typeof api.adminUpdateUser>[1] = {}
     if (displayName.trim() !== user.displayName) patch.displayName = displayName.trim()
     if (role !== user.role) patch.role = role
+    if (email.trim() !== (user.email ?? '')) patch.email = email.trim()
     if (disabled !== Boolean(user.disabled)) patch.disabled = disabled
     if (password) {
       patch.password = password
       patch.mustChangePassword = mustChange
+      if (sendEmail && canMail) patch.sendEmail = true
     }
     if (Object.keys(patch).length === 0) {
       onClose()
@@ -182,8 +225,10 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
     setBusy(true)
     setError(null)
     try {
-      await api.adminUpdateUser(user.id, patch)
+      const res = await api.adminUpdateUser(user.id, patch)
       useUi.getState().toast(patch.password ? tr('usr.savedSignedOut', { username: user.username }) : tr('usr.saved', { username: user.username }))
+      const mail = mailToast(tr, res.passwordEmail, 'usr.mailSentTemp')
+      if (mail) useUi.getState().toast(mail)
       onSaved()
       onClose()
     } catch (err) {
@@ -210,6 +255,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
         <Field label={tr('usr.display')} htmlFor={`${ids}-d`}>
           <input id={`${ids}-d`} data-autofocus className={inputClass} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="off" />
         </Field>
+        <EmailField id={`${ids}-e`} value={email} onChange={setEmail} />
         <div title={self ? selfNote : undefined} className={self ? 'pointer-events-none opacity-50' : undefined} aria-disabled={self || undefined}>
           <RoleField value={role} onChange={self ? () => undefined : setRole} />
         </div>
@@ -231,6 +277,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
         {self && <p className="text-xs text-fg-subtle">{selfNote}</p>}
         <PasswordField id={`${ids}-p`} label={tr('usr.reset')} value={password} onChange={setPassword} />
         {password.length > 0 && <MustChangeField id={`${ids}-mc`} checked={mustChange} onChange={setMustChange} />}
+        {password.length > 0 && <CheckField id={`${ids}-se`} checked={sendEmail && canMail} disabled={!canMail} onChange={setSendEmail} label={tr('usr.sendNewPassword')} hint={canMail ? undefined : tr('usr.sendNewPasswordNoEmail')} />}
         <InlineError message={error} />
       </form>
     </Modal>
@@ -275,7 +322,7 @@ export function UsersTab(): ReactNode {
                     {self && <Chip tone="good">{tr('usr.you')}</Chip>}
                   </div>
                   <p className="truncate text-[13px] text-fg-muted">
-                    @{u.username}
+                    @{u.username}{u.email ? ` · ${u.email}` : ''}
                     <span className="text-fg-subtle"> · {u.lastLoginAt ? tr('usr.lastLogin', { when: relativeTime(u.lastLoginAt, now) }) : tr('usr.never')}</span>
                   </p>
                 </div>

@@ -3,6 +3,7 @@ FastAPI dependencies for authentication and account lookup.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -34,6 +35,38 @@ def get_account_by_username(username: str) -> Optional[dict]:
             "SELECT * FROM v1_accounts WHERE username=? COLLATE NOCASE", (username,)
         ).fetchone()
     return dict(row) if row else None
+
+
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
+
+
+def normalize_email(raw: Optional[str]) -> Optional[str]:
+    """Trim + lowercase. Empty -> None. Raises ValueError when invalid."""
+    if raw is None:
+        return None
+    e = raw.strip().lower()
+    if not e:
+        return None
+    if len(e) > 254 or not _EMAIL_RE.match(e):
+        raise ValueError("invalid_email")
+    return e
+
+
+def get_account_by_email(email: str) -> Optional[dict]:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM v1_accounts WHERE lower(email)=lower(?)", (email,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def email_in_use(email: str, exclude_user_id: Optional[str] = None) -> bool:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM v1_accounts WHERE lower(email)=lower(?) AND id<>?",
+            (email, exclude_user_id or ""),
+        ).fetchone()
+    return row is not None
 
 
 def update_last_login(user_id: str) -> None:

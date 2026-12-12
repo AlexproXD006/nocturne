@@ -152,6 +152,7 @@ def user_to_wire(row) -> dict:
         "displayName": row["display_name"] or row["username"] or "",
         "role": row["role"] if "role" in row.keys() else "user",
         "mustChangePassword": bool(row["must_change_password"]) if "must_change_password" in row.keys() else False,
+        "email": (row["email"] or None) if "email" in row.keys() else None,
     }
 
 

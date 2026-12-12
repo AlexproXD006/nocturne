@@ -237,3 +237,51 @@ async def change_my_password(body: ChangePasswordBody, request: Request, account
     revoke_other_user_families(account["id"], getattr(request.state, "token_fid", None))
     from .auth import get_account_by_id
     return {"ok": True, "user": user_to_wire(get_account_by_id(account["id"]))}
+
+
+class UpdateMeBody(BaseModel):
+    email: Optional[str] = None          # "" / null clears it
+    language: Optional[str] = None       # "es" | "en" (language of e-mails)
+    currentPassword: Optional[str] = None  # required when changing the e-mail
+
+
+@router.patch("/me")
+async def update_me(body: UpdateMeBody, request: Request, account: dict = Depends(require_user)):
+    """Edit own e-mail (needs the current password) and e-mail language."""
+    from .auth import normalize_email, email_in_use, get_account_by_id
+    from .db import connect
+    from .passwords import verify_password
+    from .ratelimit import check_password_change
+
+    updates, params = [], []
+    fields = body.model_fields_set
+    if "email" in fields:
+        try:
+            new_email = normalize_email(body.email)
+        except ValueError:
+            raise HTTPException(status_code=400, detail={"message": "Invalid e-mail address.", "code": "invalid_email"})
+        if new_email != ((account.get("email") or "").lower() or None):
+            check_password_change(request, account["id"])
+            pw = body.currentPassword or ""
+            ok = False
+            if pw and len(pw) <= 1024:
+                ok, _ = verify_password(pw, account.get("password_hash") or "")
+            if not ok:
+                raise HTTPException(status_code=401, detail={"message": "Current password is incorrect.", "code": "invalid_current_password"})
+            if new_email and email_in_use(new_email, account["id"]):
+                raise HTTPException(status_code=409, detail={"message": "E-mail already in use.", "code": "email_taken"})
+            updates.append("email=?"); params.append(new_email)
+    if body.language is not None:
+        if body.language not in ("es", "en"):
+            raise HTTPException(status_code=400, detail={"message": "language must be es or en.", "code": "bad_request"})
+        updates.append("language=?"); params.append(body.language)
+    if updates:
+        params.append(account["id"])
+        try:
+            with connect() as conn:
+                conn.execute(f"UPDATE v1_accounts SET {', '.join(updates)} WHERE id=?", params)
+        except Exception as e:  # unique index race
+            if "UNIQUE" in str(e).upper():
+                raise HTTPException(status_code=409, detail={"message": "E-mail already in use.", "code": "email_taken"})
+            raise
+    return {"ok": True, "user": user_to_wire(get_account_by_id(account["id"]))}

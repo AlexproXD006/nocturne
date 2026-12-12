@@ -5,7 +5,7 @@ import type { ServerInfo } from '../api/types'
 import { normalizeServerUrl } from '../lib/url'
 import { readJson, writeJson } from '../lib/storage'
 import type { SecureStorage } from '../platform'
-import { t } from '../i18n'
+import { getLanguage, t } from '../i18n'
 
 export type SessionStatus = 'restoring' | 'signedOut' | 'signedIn'
 
@@ -25,6 +25,8 @@ export interface SessionState {
   setSession(session: StoredSession | null): void
   /** Self-service change (mandatory or voluntary). Keeps the session; clears the "must change" flag. */
   changePassword(currentPassword: string, newPassword: string): Promise<void>
+  /** Sets (or clears with null) the account e-mail; needs the current password. */
+  updateEmail(email: string | null, currentPassword: string): Promise<void>
   /** Marks the signed-in user as needing a new password (a 403 `password_change_required` was seen). */
   requirePasswordChange(): void
 }
@@ -147,6 +149,12 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
       await api.changePassword(currentPassword, newPassword)
       const cur = get().session
       if (cur) get().setSession({ ...cur, user: { ...cur.user, mustChangePassword: false } })
+    },
+
+    async updateEmail(email, currentPassword) {
+      const res = await api.updateMe({ email, currentPassword, language: getLanguage() })
+      const cur = get().session
+      if (cur) get().setSession({ ...cur, user: { ...cur.user, email: res.user.email ?? null } })
     },
 
     requirePasswordChange() {

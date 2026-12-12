@@ -131,6 +131,8 @@ export interface User {
   role?: UserRole
   /** Admin-set temporary password: the user must choose their own before using the app. */
   mustChangePassword?: boolean
+  /** Optional account e-mail (welcome / password-reset messages). */
+  email?: string | null
 }
 
 export interface Session {
@@ -484,7 +486,18 @@ export interface AdminUser extends User {
   createdAt: string
   lastLoginAt?: string | null
   disabled?: boolean
+  language?: 'es' | 'en' | null
 }
+
+/** Outcome of an account e-mail the server tried to send (failures never fail the request). */
+export interface MailResult {
+  sent: boolean
+  /** Machine code when `sent` is false: not_configured, no_email, daily_limit, auth_failed... */
+  error?: string
+}
+
+/** Create/update responses carry the e-mail outcome when one was requested. */
+export type AdminUserResult = AdminUser & { welcomeEmail?: MailResult; passwordEmail?: MailResult }
 
 export interface CreateUserInput {
   username: string
@@ -493,6 +506,11 @@ export interface CreateUserInput {
   role: UserRole
   /** Force a password change at first sign-in (server default: true). */
   mustChangePassword?: boolean
+  email?: string
+  /** Language of e-mails sent to this account. */
+  language?: 'es' | 'en'
+  /** Server default: true when an e-mail is present and SMTP is configured. */
+  sendWelcomeEmail?: boolean
 }
 
 export interface UpdateUserInput {
@@ -502,6 +520,10 @@ export interface UpdateUserInput {
   disabled?: boolean
   /** Only meaningful together with `password` (server default: true). */
   mustChangePassword?: boolean
+  /** "" or null clears it. */
+  email?: string | null
+  /** Only with `password`: e-mail the new temporary password. */
+  sendEmail?: boolean
 }
 
 export interface DiagnosticReport {

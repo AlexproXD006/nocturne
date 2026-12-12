@@ -2,6 +2,21 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.3 — 2026-12-12
+
+**Correos de bienvenida y recuperar contraseña** · android, windows, linux, ios
+
+### Novedades
+
+- Correo de bienvenida al crear un usuario, con su usuario y contraseña temporal (casilla en Admin → Usuarios).
+- Enviar por correo una nueva contraseña temporal al restablecerla desde Admin.
+- «¿Has olvidado la contraseña?»: enlace por correo de un solo uso, válido 30 minutos (también en la web /forgot-password).
+- Correo de cada usuario en Admin y en Ajustes → Cuenta.
+
+### Correcciones
+
+- La antigua interfaz de NOVA que quedaba guardada en el navegador en spotify.alexcloudweb.es se borra sola y redirige a Nocturne.
+
 ## 1.1.2 — 2026-12-12
 
 **Modo sin conexión, compartir y contraseña propia** · android, windows, linux, ios
