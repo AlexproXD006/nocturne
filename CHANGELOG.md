@@ -2,6 +2,24 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.2 — 2026-12-12
+
+**Modo sin conexión, compartir y contraseña propia** · android, windows, linux, ios
+
+### Novedades
+
+- Modo sin conexión: las últimas 30 canciones que escuchas se guardan solas (ajustable en Ajustes).
+- Descargas al estilo Netflix de playlists, álbumes, mixes y canciones, con progreso, pausa y sincronización; pantalla «Descargas» en la Biblioteca y en Android Auto.
+- Aviso de «Sin conexión», canciones disponibles marcadas con ⬇ y filtro «Disponibles sin conexión»; escuchas y Me gusta se envían al volver la conexión.
+- Compartir canción: tarjeta con la portada, imagen y enlace universal para abrirla en Spotify, Apple Music, YouTube Music y más.
+- Historia de Instagram: comparte la tarjeta de letras, el resumen o una canción como pegatina en tus historias (Android e iPhone).
+- Los usuarios que crea un admin eligen su propia contraseña al entrar por primera vez; «Cambiar contraseña» en Ajustes → Cuenta.
+
+### Correcciones
+
+- En Android la música vuelve a sonar con el modo sin conexión.
+- Importar desde Spotify muestra el creador de cada playlist en vez de «[object Object]».
+
 ## 1.1.2-beta.5 — 2026-12-12
 
 **Contraseña propia para usuarios nuevos (beta)** · android, windows, linux, ios
