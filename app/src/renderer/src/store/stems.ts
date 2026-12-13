@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { isStreamed } from '../lib/streamed'
 import type { StemName, StemsInfo, Track } from '../api/types'
 import { ApiError } from '../api/errors'
 import {
@@ -159,6 +160,7 @@ export function createStemsStore(deps: StemsDeps) {
       error: {},
 
       openSheet: (track) => {
+        if (isStreamed(track)) return // streamed items have no stored audio to separate
         set({ sheetTrack: track })
         void get().refresh(track.id)
       },

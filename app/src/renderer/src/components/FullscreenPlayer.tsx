@@ -4,7 +4,8 @@ import { platform } from '../services'
 import { useIsRemote, useNowContext, useNowStatus, useNowTrack } from '../hooks/useNowPlaying'
 import { DevicesButton, ListeningBar, useDevicesUi } from './Devices'
 import { useUi } from '../store/ui'
-import { prefersReducedMotion, useSettings, type VisualizerStyle } from '../store/settings'
+import { accentRgb, prefersReducedMotion, useSettings, type VisualizerStyle } from '../store/settings'
+import { clearAccent } from '../lib/clearGlass'
 import { usePalette } from '../hooks/useAccent'
 import { pickImage } from '../lib/url'
 import { FALLBACK_ACCENT, paletteAccent, rgbString } from '../lib/color'
@@ -15,6 +16,9 @@ import { useSongShare } from '../store/songShare'
 import { useStems, useStemsEnabled } from '../stemsService'
 import { StemMixerPanel } from './StemMixerPanel'
 import { Artwork, IconButton, LikeButton, cx } from './common'
+import { SourceBadge } from './SourceBadge'
+import { isStreamed } from '../lib/streamed'
+import { shareStreamed } from '../lib/youtube'
 import { SeekBar, TransportControls, VolumeControl } from './controls'
 import { LyricsView } from './LyricsView'
 import { QueuePanel } from './QueuePanel'
@@ -48,7 +52,17 @@ export function FullscreenPlayer(): ReactNode {
   const adaptive = showFullscreenBackdrop(theme)
   const stemsOn = useStemsEnabled()
   // Always the artwork colour here; the Adaptive theme's accent source picks which one.
-  const accent = paletteAccent(usePalette(pickImage(track?.artwork, 120)), adaptive ? accentSource : 'dominant') ?? FALLBACK_ACCENT
+  const coverPalette = usePalette(pickImage(track?.artwork, 120))
+  const coverAccent = paletteAccent(coverPalette, adaptive ? accentSource : 'dominant')
+  // Clear Glass: the visualizer and beat effects use the theme's own accent (cover colour by default, lifted to
+  // stay visible on the always-dark fullscreen player), so the whole app pulses in one colour.
+  const preset = useSettings((s) => (s.theme === 'clear' ? accentRgb(s.accent) : null))
+  const clearFromCover = useSettings((s) => s.clear.accentFromCover)
+  const presetRgb = preset ? (([r, g, b]) => ({ r: r!, g: g!, b: b! }))(preset.split(' ').map(Number)) : null
+  const accent =
+    theme === 'clear'
+      ? clearAccent({ preset: presetRgb, cover: paletteAccent(coverPalette, accentSource), fromCover: clearFromCover, scheme: 'dark' })
+      : (coverAccent ?? FALLBACK_ACCENT)
   const reduced = prefersReducedMotion(motion)
   const [idle, setIdle] = useState(false)
   const [tab, setTab] = useState<MobileTab>('player')
@@ -77,6 +91,7 @@ export function FullscreenPlayer(): ReactNode {
 
   if (!track) return null
   const artist = track.artists[0]
+  const streamed = isStreamed(track)
 
   const close = (): void => setFullscreen(false)
 
@@ -166,7 +181,7 @@ export function FullscreenPlayer(): ReactNode {
           <div className="mt-8 flex w-full max-w-[520px] items-center justify-between gap-4">
             <div className="min-w-0">
               <h1 className="truncate text-2xl font-bold tracking-tight md:text-3xl">{track.title}</h1>
-              {artist && (
+              {artist && !streamed && (
                 <button
                   onClick={() => {
                     close()
@@ -177,12 +192,18 @@ export function FullscreenPlayer(): ReactNode {
                   {track.artists.map((a) => a.name).join(', ')}
                 </button>
               )}
+              {artist && streamed && (
+                <p className="mt-1 flex items-center gap-2 truncate text-base text-fg/70 md:text-lg">
+                  <SourceBadge track={track} />
+                  {track.artists.map((a) => a.name).join(', ')}
+                </p>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <IconButton label={tr('share.menu')} size="lg" onClick={() => useSongShare.getState().open(track)}>
+              <IconButton label={tr('share.menu')} size="lg" onClick={() => (streamed ? shareStreamed(track) : useSongShare.getState().open(track))}>
                 <Share2 className="h-5 w-5" />
               </IconButton>
-              {stemsOn && !remote && (
+              {stemsOn && !remote && !streamed && (
                 <IconButton label={tr('stems.menu')} size="lg" onClick={() => useStems.getState().openSheet(track)}>
                   <Layers className="h-5 w-5" />
                 </IconButton>

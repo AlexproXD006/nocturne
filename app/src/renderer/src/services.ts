@@ -26,6 +26,7 @@ import { createOfflineStore } from './store/offline'
 import { createLikeQueue } from './lib/offline/pendingLikes'
 import { isNetworkFailure } from './lib/offline/connectivity'
 import { t as tr } from './i18n'
+import { isStreamed } from './lib/streamed'
 import type { Track, ServerLyrics, PlaylistDetail, AlbumDetail } from './api/types'
 import type { CollectionKind } from './lib/offline/sync'
 
@@ -186,7 +187,7 @@ export const usePlayer = createPlayerStore({
   onTrackStarted: (track) => useOffline.getState().onPlay(track),
   onNothingPlayable: () => useUi.getState().toast(tr('offline.nothingToPlay'), 'error'),
   reportPlayed: (trackId, seconds, meta) => {
-    if (scrobbleOff()) return
+    if (scrobbleOff() || isStreamed({ id: trackId })) return // streamed YouTube items: no history / stats
     if (!meta) {
       void api.reportPlayed(trackId, seconds).catch(() => undefined)
       return
@@ -195,7 +196,7 @@ export const usePlayer = createPlayerStore({
     void playQueue.flush().catch(() => undefined)
   },
   persistListen: (listen) => {
-    if (!scrobbleOff()) playQueue.save(listen)
+    if (!scrobbleOff() && !isStreamed({ id: listen.trackId })) playQueue.save(listen)
   },
   dropListen: (playId) => playQueue.drop(playId),
   getCrossfade: () => useSettings.getState().crossfade,

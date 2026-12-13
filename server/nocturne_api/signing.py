@@ -76,3 +76,37 @@ def verify_media_url(path: str, sig: str, exp_str: str) -> bool:
         return False
     expected = _sign(config.MEDIA_SECRET, path, exp)
     return hmac.compare_digest(expected, sig)
+
+
+# ── YouTube streaming ────────────────────────────────────────────────────────
+# The stream URL carries the user id (`u`) so the proxy can re-check the permission
+# on every Range request without headers (native players / Chromecast / Android Auto).
+
+_YT_STREAM_TTL = 6 * 3600
+
+
+def _yt_path(video_id: str, user_id: str) -> str:
+    return f"/v1/youtube/{video_id}/stream|{user_id}"
+
+
+def sign_youtube_stream_url(video_id: str, user_id: str, fmt: str = "m4a") -> tuple[str, str]:
+    """Returns (absolute_url, expires_at_iso)."""
+    from datetime import datetime, timezone
+    exp = int(time.time()) + _YT_STREAM_TTL
+    sig = _sign(config.MEDIA_SECRET, _yt_path(video_id, user_id), exp)
+    url = f"{config.PUBLIC_URL}/v1/youtube/{video_id}/stream?u={user_id}&fmt={fmt}&sig={sig}&exp={exp}"
+    return url, datetime.fromtimestamp(exp, tz=timezone.utc).isoformat()
+
+
+def verify_youtube_stream(video_id: str, user_id: str, sig: str, exp: str) -> bool:
+    return verify_media_url(_yt_path(video_id, user_id), sig, exp)
+
+
+def sign_youtube_art_url(video_id: str, size: int = 640) -> str:
+    exp = _stable_art_exp()
+    sig = _sign(config.MEDIA_SECRET, f"/v1/youtube/{video_id}/art", exp)
+    return f"{config.PUBLIC_URL}/v1/youtube/{video_id}/art?s={size}&sig={sig}&exp={exp}"
+
+
+def verify_youtube_art(video_id: str, sig: str, exp: str) -> bool:
+    return verify_media_url(f"/v1/youtube/{video_id}/art", sig, exp)

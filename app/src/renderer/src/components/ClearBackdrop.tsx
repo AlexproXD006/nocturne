@@ -1,0 +1,141 @@
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { getEngine, usePlayer } from '../services'
+import { useFrame } from '../hooks/useClock'
+import { bandLevel, syntheticBands } from '../player/analysis'
+import { prefersReducedMotion } from '../store/settings'
+import { useNowTrack } from '../hooks/useNowPlaying'
+import { pickImage } from '../lib/url'
+import { CG_LOOK, resolveScheme, scrimFor, WALLPAPER_LUM, wallpaperCss, type WallpaperId } from '../lib/clearGlass'
+import { cachedPalette, extractPalette } from '../lib/color'
+import { useClearEnv } from '../hooks/useClearGlass'
+import { useSettings } from '../store/settings'
+import { cx } from './common'
+
+/** Keeps the previous layer underneath while the new one fades in (max two layers). */
+function useLayers(key: string | undefined): string[] {
+  const [layers, setLayers] = useState<string[]>(key ? [key] : [])
+  useEffect(() => {
+    if (!key) return
+    setLayers((prev) => (prev[prev.length - 1] === key ? prev : [...prev.slice(-1), key]))
+  }, [key])
+  return layers
+}
+
+/**
+ * Clear Glass wallpaper: ONE blurred layer behind the islands (no per-row blur anywhere).
+ *  - "cover": the current track's artwork, rendered from a tiny thumbnail and scaled up, so the blur is
+ *    cheap and the layer is composited once; a track change crossfades two layers.
+ *  - otherwise a built-in generated wallpaper (CSS gradients / inline SVG, no image files).
+ * A scheme-coloured scrim (CSS, `.cg-scrim`) sits on top to keep text readable over any wallpaper.
+ * Renders nothing when the OS draws the backdrop (Electron acrylic / mica / vibrancy) or in solid mode.
+ */
+export const ClearBackdrop = memo(function ClearBackdrop(): ReactNode {
+  const active = useSettings((s) => s.theme === 'clear')
+  const wallpaper = useSettings((s) => s.clear.wallpaper)
+  if (!active) return null
+  return <Layer wallpaper={wallpaper} />
+})
+
+function Layer({ wallpaper }: { wallpaper: string }): ReactNode {
+  const artwork = useNowTrack()?.artwork
+  const src = pickImage(artwork, 160)
+  const useCover = wallpaper === 'cover' && Boolean(src)
+  const layers = useLayers(useCover ? src : undefined)
+  // Without a cover (or a non-cover choice) the built-in wallpaper shows; "cover" falls back to the ribbons.
+  const css = wallpaperCss(wallpaper === 'cover' ? 'ribbon' : (wallpaper as Parameters<typeof wallpaperCss>[0]))
+  const veil = useVeil(useCover ? src : undefined, wallpaper === 'cover' ? 'ribbon' : (wallpaper as Exclude<WallpaperId, 'cover'>))
+  return (
+    <div aria-hidden data-testid="clear-backdrop" data-wallpaper={useCover ? 'cover' : wallpaper} className="cg-wp pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      {!useCover && <div className="cg-wp-fill absolute inset-0" style={{ background: css ?? undefined }} />}
+      {useCover &&
+        layers.map((url, i) => (
+          <img
+            key={url}
+            src={url}
+            alt=""
+            draggable={false}
+            decoding="async"
+            className={cx('cg-wp-cover', i === layers.length - 1 && layers.length > 1 && 'ambient-in')}
+          />
+        ))}
+      <BeatGlow />
+      <div className="cg-scrim absolute inset-0" style={veil} />
+    </div>
+  )
+}
+
+/** Wallpaper luminance: the cover's palette (75th percentile), or the built-in wallpaper's known value. */
+function useWallLum(src: string | undefined, builtin: Exclude<WallpaperId, 'cover'>): number {
+  const [lum, setLum] = useState<number | null>(() => (src ? (cachedPalette(src)?.luminance ?? null) : null))
+  useEffect(() => {
+    if (!src) return setLum(null)
+    const hit = cachedPalette(src)
+    if (hit !== undefined) return setLum(hit?.luminance ?? null)
+    let alive = true
+    extractPalette(src)
+      .then((p) => alive && setLum(p?.luminance ?? null))
+      .catch(() => alive && setLum(null))
+    return () => {
+      alive = false
+    }
+  }, [src])
+  // Unknown cover (loading / failed): assume a fairly bright one, so text is never at risk.
+  return src ? (lum ?? 0.45) : (WALLPAPER_LUM[builtin] ?? 0.45)
+}
+
+/** The veil over the wallpaper: the scheme's light tint, denser only when this wallpaper needs it for legible text. */
+function useVeil(src: string | undefined, builtin: Exclude<WallpaperId, 'cover'>): CSSProperties {
+  const schemePref = useSettings((s) => s.clear.scheme)
+  const transparency = useSettings((s) => s.clear.transparency)
+  const { systemDark } = useClearEnv()
+  const scheme = resolveScheme(schemePref, systemDark)
+  const beat = useSettings((s) => s.clear.beatGlow)
+  // The beat glow adds up to ~35 % of the accent's light behind the text: count it in the veil.
+  const lum = Math.min(1, useWallLum(src, builtin) + (beat ? 0.06 : 0))
+  const a = scrimFor(lum, scheme, transparency / 100)
+  const { r, g, b } = CG_LOOK[scheme].tint
+  return { background: `rgba(${r}, ${g}, ${b}, ${a})`, transition: 'background-color 600ms ease' }
+}
+
+/**
+ * A glow in the accent colour (which follows the cover by default) behind the veil, pulsing with the bass.
+ * Same analyser reading as the Adaptive theme's pulse; writes opacity / transform straight to the DOM.
+ * Off with reduced motion or when the setting is disabled; idles at a faint level while paused.
+ */
+function BeatGlow(): ReactNode {
+  const enabled = useSettings((s) => s.clear.beatGlow)
+  const motion = useSettings((s) => s.motion)
+  const playing = usePlayer((p) => p.status === 'playing')
+  const reduced = prefersReducedMotion(motion)
+  const ref = useRef<HTMLDivElement | null>(null)
+  const st = useRef({ level: 0, written: -1, t: 0, freq: new Uint8Array(1024) as Uint8Array<ArrayBuffer> })
+  const active = enabled && !reduced && playing
+  useEffect(() => {
+    if (active || !ref.current) return
+    st.current.level = 0
+    st.current.written = -1
+    ref.current.style.opacity = '0.35'
+    ref.current.style.transform = 'scale(1)'
+  }, [active])
+  useFrame((dt) => {
+    const s = st.current
+    s.t += dt
+    const engine = getEngine()
+    let bass: number
+    if (engine && engine.reactive && s.freq.length === engine.frequencyBinCount && engine.getFrequencyData(s.freq)) {
+      bass = bandLevel(s.freq, engine.sampleRate, 20, 160)
+    } else {
+      if (engine && s.freq.length !== engine.frequencyBinCount) s.freq = new Uint8Array(engine.frequencyBinCount)
+      bass = syntheticBands(s.t, true).bass
+    }
+    const rate = bass > s.level ? 14 : 3.5
+    s.level += (bass - s.level) * (1 - Math.exp(-rate * dt))
+    const p = Math.min(1, Math.max(0, (s.level - 0.12) / 0.55))
+    if (Math.abs(p - s.written) < 0.004 || !ref.current) return
+    s.written = p
+    ref.current.style.opacity = (0.35 + 0.65 * p).toFixed(3)
+    ref.current.style.transform = `scale(${(1 + 0.06 * p).toFixed(4)})`
+  }, active)
+  if (!enabled || reduced) return null
+  return <div ref={ref} data-testid="cg-beat-glow" className="cg-beat absolute inset-0" style={{ opacity: 0.35 }} />
+}

@@ -9,6 +9,7 @@ import {
   BrowserWindow,
   ipcMain,
   net,
+  nativeTheme,
   Notification,
   protocol,
   safeStorage,
@@ -33,6 +34,9 @@ import { SecureStore } from './secure-store'
 import { OfflineStore, fullLength, isSignedStreamUrl, isTeeableRange } from './offline'
 import { loadBounds, saveBounds } from './window-state'
 import { parseUpdateNotice } from './update-notice'
+import { release as osRelease } from 'node:os'
+import { applyBackdrop, buildWindowOptions } from './window-options'
+import { loadBackdrop, parseBackdropRequest, saveBackdrop } from './backdrop-pref'
 
 const DEV_SERVER = process.env['ELECTRON_RENDERER_URL']
 const isDev = !app.isPackaged && Boolean(DEV_SERVER)
@@ -225,32 +229,21 @@ function createWindow(): BrowserWindow {
         saved.x! >= a.x - 50 && saved.y! >= a.y - 50 && saved.x! < a.x + a.width && saved.y! < a.y + a.height)
     : false
 
-  const win = new BrowserWindow({
-    width: saved.width,
-    height: saved.height,
-    x: visible ? saved.x : undefined,
-    y: visible ? saved.y : undefined,
-    minWidth: 880,
-    minHeight: 600,
-    show: false,
-    frame: false,
-    backgroundColor: '#070a12',
-    title: 'Nocturne',
-    icon: join(__dirname, '../../build/icon.png'),
-    autoHideMenuBar: true,
-    webPreferences: {
+  // Clear Glass: the window is created with the material the renderer last asked for (see backdrop-pref.ts).
+  const backdropFile = join(app.getPath('userData'), 'window-backdrop.json')
+  const backdrop = loadBackdrop(backdropFile)
+  if (backdrop.enabled) nativeTheme.themeSource = backdrop.scheme
+  const win = new BrowserWindow(
+    buildWindowOptions({
+      platform: process.platform,
+      release: osRelease(),
+      backdrop,
+      bounds: { width: saved.width, height: saved.height, x: visible ? saved.x : undefined, y: visible ? saved.y : undefined },
+      icon: join(__dirname, '../../build/icon.png'),
       preload: join(__dirname, '../preload/index.cjs'),
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      nodeIntegrationInWorker: false,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
-      experimentalFeatures: false,
-      spellcheck: false,
       devTools: isDev
-    }
-  })
+    })
+  )
   win.removeMenu()
   if (saved.maximized) win.maximize()
 
@@ -300,6 +293,15 @@ function registerIpc(): void {
   })
   handle(IPC.windowClose, (e) => withWindow(e)?.close())
   handle(IPC.windowSetFullscreen, (e, on: unknown) => withWindow(e)?.setFullScreen(on === true))
+  handle(IPC.windowSetBackdrop, (e, raw: unknown) => {
+    const req = parseBackdropRequest(raw)
+    const win = withWindow(e)
+    // The OS material follows the *system* light/dark mode; make that the scheme chosen in the app.
+    nativeTheme.themeSource = req.enabled ? req.scheme : 'system'
+    saveBackdrop(join(app.getPath('userData'), 'window-backdrop.json'), req)
+    if (!win) return { material: 'none', needsRestart: false }
+    return applyBackdrop(win, process.platform, osRelease(), req)
+  })
 
   handle(IPC.appInfo, (): AppInfo => ({
     version: app.getVersion(),

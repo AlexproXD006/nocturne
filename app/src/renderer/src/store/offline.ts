@@ -9,6 +9,7 @@ import { collectionKey, diffCollection, idsKeptBy, type CollectionKind, type Dow
 import type { MetaStore, NativeOffline, NativeOfflineState, OfflineBackend } from '../platform/offline/types'
 import { QuotaError } from '../platform/offline/types'
 import { isNetworkFailure } from '../lib/offline/connectivity'
+import { isStreamed } from '../lib/streamed'
 
 export type DownloadQuality = 'original' | 'compressed'
 
@@ -431,7 +432,11 @@ export function createOfflineStore(deps: OfflineDeps): UseBoundStore<StoreApi<Of
         networkGate()
       },
 
-      async downloadTracks(tracks) {
+      async downloadTracks(all) {
+        // Streamed YouTube items are not library tracks: they cannot be stored (add them to the library instead).
+        const tracks = all.filter((x) => !isStreamed(x))
+        if (tracks.length < all.length) deps.notify(t('yt.noOffline'), 'info')
+        if (tracks.length === 0) return
         const unique = [...new Map(tracks.map((x) => [x.id, x])).values()]
         set((s) => ({ singles: [...new Set([...s.singles, ...unique.map((x) => x.id)])] }))
         persistCollections()
@@ -554,6 +559,7 @@ export function createOfflineStore(deps: OfflineDeps): UseBoundStore<StoreApi<Of
       },
 
       onPlay(track) {
+        if (isStreamed(track)) return
         const id = track.id
         const kind = get().available[id]
         if (kind) {
@@ -603,6 +609,7 @@ export function createOfflineStore(deps: OfflineDeps): UseBoundStore<StoreApi<Of
       },
 
       async playbackFor(trackId, resolve, force) {
+        if (isStreamed({ id: trackId })) return resolve() // streamed from YouTube: never cached/teed
         if (!force && !native && backend && get().available[trackId]) {
           try {
             const url = await backend.playbackUrl(trackId)

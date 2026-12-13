@@ -22,6 +22,9 @@ import type {
   CreatePlaylistInput,
   UpdatePlaylistInput,
   AdminJob,
+  AdminSettings,
+  YoutubeResult,
+  YoutubeSaveResponse,
   AdminSource,
   AdminStats,
   AdminTrack,
@@ -878,6 +881,27 @@ export class ApiClient {
 
   adminUsers(signal?: AbortSignal): Promise<{ users: AdminUser[] }> {
     return this.request('GET', '/v1/admin/users', { signal })
+  }
+
+  adminSettings(signal?: AbortSignal): Promise<AdminSettings> {
+    return this.request('GET', '/v1/admin/settings', { signal })
+  }
+
+  adminUpdateSettings(input: Partial<AdminSettings>): Promise<AdminSettings> {
+    return this.request('PUT', '/v1/admin/settings', { body: input })
+  }
+
+  youtubeSearch(q: string, opts: { limit?: number; signal?: AbortSignal } = {}): Promise<{ results: YoutubeResult[] }> {
+    return this.request('GET', '/v1/youtube/search', { query: { q, limit: opts.limit ?? 20 }, signal: opts.signal })
+  }
+
+  /** Adds a streamed item to the library (download pipeline); optionally into a playlist once it is there. */
+  youtubeSave(videoId: string, playlistId?: string): Promise<YoutubeSaveResponse> {
+    return this.request('POST', `/v1/youtube/${encodeURIComponent(videoId)}/save`, { body: playlistId ? { playlistId } : {} })
+  }
+
+  youtubeJob(jobId: string, signal?: AbortSignal): Promise<YoutubeSaveResponse> {
+    return this.request('GET', `/v1/youtube/jobs/${encodeURIComponent(jobId)}`, { signal })
   }
 
   adminCreateUser(input: CreateUserInput): Promise<AdminUserResult> {

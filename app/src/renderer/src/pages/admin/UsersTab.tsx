@@ -200,6 +200,8 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
   const [mustChange, setMustChange] = useState(true)
   const [email, setEmail] = useState(user.email ?? '')
   const [sendEmail, setSendEmail] = useState(false)
+  const [ytPerm, setYtPerm] = useState(Boolean(user.canStreamYoutube))
+  const ytSupported = useSession((s) => s.server?.capabilities?.youtubeStreaming !== undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const canMail = email.trim().length > 0
@@ -213,6 +215,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
     if (role !== user.role) patch.role = role
     if (email.trim() !== (user.email ?? '')) patch.email = email.trim()
     if (disabled !== Boolean(user.disabled)) patch.disabled = disabled
+    if (ytPerm !== Boolean(user.canStreamYoutube)) patch.canStreamYoutube = ytPerm
     if (password) {
       patch.password = password
       patch.mustChangePassword = mustChange
@@ -275,6 +278,23 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
           />
         </div>
         {self && <p className="text-xs text-fg-subtle">{selfNote}</p>}
+        {ytSupported && (
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <label htmlFor={`${ids}-yt`} className="block text-sm font-medium">{tr('yt.admin.userPerm')}</label>
+              <p className="text-xs text-fg-muted">{tr('yt.admin.userPermHint')}</p>
+            </div>
+            <input
+              id={`${ids}-yt`}
+              type="checkbox"
+              role="switch"
+              checked={ytPerm || role === 'admin'}
+              disabled={role === 'admin'}
+              onChange={(e) => setYtPerm(e.target.checked)}
+              className="h-5 w-5 shrink-0 accent-[var(--color-accent)] disabled:opacity-40"
+            />
+          </div>
+        )}
         <PasswordField id={`${ids}-p`} label={tr('usr.reset')} value={password} onChange={setPassword} />
         {password.length > 0 && <MustChangeField id={`${ids}-mc`} checked={mustChange} onChange={setMustChange} />}
         {password.length > 0 && <CheckField id={`${ids}-se`} checked={sendEmail && canMail} disabled={!canMail} onChange={setSendEmail} label={tr('usr.sendNewPassword')} hint={canMail ? undefined : tr('usr.sendNewPasswordNoEmail')} />}
@@ -318,6 +338,7 @@ export function UsersTab(): ReactNode {
                     <p className="min-w-0 truncate text-sm font-semibold">{u.displayName || u.username}</p>
                     <Chip tone={u.role === 'admin' ? 'accent' : 'neutral'}>{u.role === 'admin' ? tr('usr.roleAdmin') : tr('usr.roleUser')}</Chip>
                     {u.disabled && <Chip tone="bad">{tr('usr.disabled')}</Chip>}
+                    {u.canStreamYoutube && u.role !== 'admin' && <Chip tone="neutral">{tr('yt.badge')}</Chip>}
                     {u.mustChangePassword && <Chip tone="warn">{tr('usr.tempPassword')}</Chip>}
                     {self && <Chip tone="good">{tr('usr.you')}</Chip>}
                   </div>

@@ -13,6 +13,7 @@ const bridge: NocturneBridge = {
     toggleMaximize: () => ipcRenderer.invoke(IPC.windowToggleMaximize),
     close: () => ipcRenderer.invoke(IPC.windowClose),
     setFullscreen: (on) => ipcRenderer.invoke(IPC.windowSetFullscreen, on === true),
+    setBackdrop: (req) => ipcRenderer.invoke(IPC.windowSetBackdrop, req),
     onState: (listener) => {
       const wrapped = (_e: IpcRendererEvent, state: WindowState): void => listener(state)
       ipcRenderer.on(IPC.windowState, wrapped)

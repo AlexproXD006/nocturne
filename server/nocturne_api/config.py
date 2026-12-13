@@ -192,3 +192,11 @@ STEMS_MODELS_DIR: str = _optional("NOCTURNE_STEMS_MODELS_DIR", "/opt/music-serve
 STEMS_PYTHON: str = _optional("NOCTURNE_STEMS_PYTHON", "/opt/music-server/stems-venv/bin/python")
 STEMS_DAILY_LIMIT: int = int(_optional("NOCTURNE_STEMS_DAILY_LIMIT", "10") or 10)
 STEMS_TIMEOUT_S: int = int(_optional("NOCTURNE_STEMS_TIMEOUT_S", "1800") or 1800)
+
+# ── YouTube streaming (optional; off until an admin enables it) ─────────────
+# Audio cache of streamed videos (LRU by last access) and per-user limits.
+YT_CACHE_DIR: str = _optional("NOCTURNE_YT_CACHE_DIR", str(Path(MUSIC_ROOT) / ".ytcache"))
+YT_CACHE_GB: float = float(_optional("NOCTURNE_YT_CACHE_GB", "5") or 5)
+YT_SEARCHES_PER_HOUR: int = int(_optional("NOCTURNE_YT_SEARCHES_PER_HOUR", "60") or 60)
+YT_PLAYS_PER_DAY: int = int(_optional("NOCTURNE_YT_PLAYS_PER_DAY", "200") or 200)
+YT_JS_RUNTIME: str = _optional("YTDLP_JS_RUNTIME", "node")

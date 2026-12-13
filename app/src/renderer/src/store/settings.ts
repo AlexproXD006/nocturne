@@ -1,14 +1,17 @@
 import { create } from 'zustand'
 import { readJson, writeJson } from '../lib/storage'
 import { isLanguagePref, setLanguagePref, type LanguagePref, type MessageKey } from '../i18n'
+import { DEFAULT_CLEAR, sanitizeClear, type ClearGlassSettings } from '../lib/clearGlass'
 import { applyAdaptivePatch, DEFAULT_ADAPTIVE, sanitizeAdaptive, type AdaptiveSettings } from '../lib/adaptive'
 
 export type { AdaptiveSettings } from '../lib/adaptive'
+export type { ClearGlassSettings } from '../lib/clearGlass'
 
 export type VisualizerStyle = 'aurora' | 'spectrum' | 'minimal'
 export type MotionPref = 'system' | 'reduced' | 'full'
 export type ThemeId =
   | 'glass'
+  | 'clear'
   | 'dark'
   | 'adaptive'
   | 'oled'
@@ -27,6 +30,7 @@ export type AccentId = 'adaptive' | AccentPresetId
 /** Selectable interface themes, in display order. */
 export const THEMES: { id: ThemeId; labelKey: MessageKey }[] = [
   { id: 'glass', labelKey: 'theme.glass' },
+  { id: 'clear', labelKey: 'theme.clear' },
   { id: 'dark', labelKey: 'theme.dark' },
   { id: 'adaptive', labelKey: 'theme.adaptive' },
   { id: 'oled', labelKey: 'theme.oled' },
@@ -69,6 +73,8 @@ export interface Settings {
   accent: AccentId
   /** Adaptive theme background options (see lib/adaptive.ts). */
   adaptive: AdaptiveSettings
+  /** Clear Glass theme options (scheme, transparency, wallpaper; see lib/clearGlass.ts). */
+  clear: ClearGlassSettings
   /** UI language: 'system' follows the browser/OS language list. */
   language: LanguagePref
   /** Autoplay: when the queue ends, keep playing similar songs from the library. */
@@ -89,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'glass',
   accent: 'adaptive',
   adaptive: DEFAULT_ADAPTIVE,
+  clear: DEFAULT_CLEAR,
   language: 'system',
   autoplay: true,
   lyricsInCar: false,
@@ -134,6 +141,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     accent:
       r.accent === 'adaptive' || (typeof r.accent === 'string' && r.accent in ACCENTS) ? (r.accent as AccentId) : DEFAULT_SETTINGS.accent,
     adaptive: sanitizeAdaptive(r.adaptive),
+    // Settings saved before 1.1.6 have no `clear`: defaults apply and the theme stays whatever it was.
+    clear: sanitizeClear(r.clear),
     // Migration: settings saved before i18n have no language and default to following the system.
     language: isLanguagePref(r.language) ? r.language : DEFAULT_SETTINGS.language,
     autoplay: typeof r.autoplay === 'boolean' ? r.autoplay : DEFAULT_SETTINGS.autoplay,
@@ -146,6 +155,8 @@ interface SettingsStore extends Settings {
   update(patch: Partial<Settings>): void
   /** Edits the Adaptive background options; see applyAdaptivePatch for preset handling. */
   updateAdaptive(patch: Partial<AdaptiveSettings>): void
+  /** Edits the Clear Glass options (partial patch, re-sanitized). */
+  updateClear(patch: Partial<ClearGlassSettings>): void
   reset(): void
 }
 
@@ -159,6 +170,9 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   },
   updateAdaptive(patch) {
     get().update({ adaptive: applyAdaptivePatch(get().adaptive, patch) })
+  },
+  updateClear(patch) {
+    get().update({ clear: { ...get().clear, ...patch } })
   },
   reset() {
     set(DEFAULT_SETTINGS)
@@ -181,6 +195,7 @@ function pick(s: Settings): Settings {
     theme: s.theme,
     accent: s.accent,
     adaptive: s.adaptive,
+    clear: s.clear,
     language: s.language,
     autoplay: s.autoplay,
     lyricsInCar: s.lyricsInCar,

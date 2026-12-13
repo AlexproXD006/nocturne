@@ -7,7 +7,7 @@ const THEMES = [...settings.matchAll(/\{ id: '(\w+)', labelKey: 'theme\.\w+' \}/
 
 describe('native widget themes mirror the app themes', () => {
   it('found the app themes', () => {
-    expect(THEMES.length).toBe(12)
+    expect(THEMES.length).toBe(13)
   })
   const java = readFileSync('android/app/src/main/java/es/alexcloudweb/nocturne/widget/WidgetThemes.java', 'utf8')
   it('knows every selectable app theme (Adaptive is cover-driven natively)', () => {

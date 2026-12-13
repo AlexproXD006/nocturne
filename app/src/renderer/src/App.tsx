@@ -1,4 +1,4 @@
-import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react'
+import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react'
 import { RotateCw, X } from 'lucide-react'
 import { t, useT } from './i18n'
 import { useSession } from './services'
@@ -6,6 +6,7 @@ import { useNav, type Route } from './store/nav'
 import { useUi } from './store/ui'
 import { useLikes } from './store/likes'
 import { accentRgb, useSettings } from './store/settings'
+import { clearAccent, resolveScheme } from './lib/clearGlass'
 import { resources } from './lib/resource'
 import { pickImage } from './lib/url'
 import { usePalette } from './hooks/useAccent'
@@ -14,6 +15,7 @@ import { FALLBACK_ACCENT, paletteAccent, type Rgb } from './lib/color'
 import { useMediaSession } from './hooks/useMediaSession'
 import { useShortcuts } from './hooks/useShortcuts'
 import { useTheme } from './hooks/useTheme'
+import { useClearGlass } from './hooks/useClearGlass'
 import { ErrorState, IconButton, Spinner } from './components/common'
 import { FullscreenPlayer } from './components/FullscreenPlayer'
 import { LyricsView } from './components/LyricsView'
@@ -31,6 +33,7 @@ import { QueuePanel } from './components/QueuePanel'
 import { UpdateBanner } from './components/UpdateBanner'
 import { CrashReportPrompt } from './components/CrashReportPrompt'
 import { AdaptiveBackdrop } from './components/AdaptiveBackdrop'
+import { ClearBackdrop } from './components/ClearBackdrop'
 import { Logo, MobileNav, Sidebar, TitleBar, Toasts } from './components/Shell'
 import { AdminPage } from './pages/admin/AdminPage'
 import { AlbumPage } from './pages/Album'
@@ -140,6 +143,19 @@ function SidePanel(): ReactNode {
  * Settings → Adaptive background → Accent source (default: dominant, the
  * original behaviour).
  */
+function useSystemDark(): boolean {
+  const q = '(prefers-color-scheme: dark)'
+  const [dark, setDark] = useState(() => (typeof matchMedia === 'function' ? matchMedia(q).matches : true))
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return
+    const l = matchMedia(q)
+    const on = (): void => setDark(l.matches)
+    l.addEventListener?.('change', on)
+    return () => l.removeEventListener?.('change', on)
+  }, [])
+  return dark
+}
+
 function useGlobalAccent(): void {
   const artwork = useNowTrack()?.artwork
   const palette = usePalette(pickImage(artwork, 120))
@@ -149,10 +165,33 @@ function useGlobalAccent(): void {
   const accent = paletteAccent(palette, source) ?? (glass ? GLASS_ACCENT : FALLBACK_ACCENT)
   // The Adaptive theme always derives its accent from the cover.
   const fixed = useSettings((s) => (s.theme === 'adaptive' ? null : accentRgb(s.accent)))
-  const value = fixed ?? `${accent.r} ${accent.g} ${accent.b}`
+  // Clear Glass: the user's preset wins, else the cover colour (if enabled), else the lilac default, darkened in light mode for contrast.
+  const isClear = useSettings((s) => s.theme === 'clear')
+  const clear = useSettings((s) => s.clear)
+  const systemDark = useSystemDark()
+  const scheme = resolveScheme(clear.scheme, systemDark)
+  const presetRgb = fixed ? (fixed.split(' ').map(Number) as [number, number, number]) : null
+  const coverRgb = paletteAccent(palette, source)
+  const clearFor = (sc: 'light' | 'dark'): string => {
+    const c = clearAccent({
+      preset: presetRgb ? { r: presetRgb[0], g: presetRgb[1], b: presetRgb[2] } : null,
+      cover: coverRgb,
+      fromCover: clear.accentFromCover,
+      scheme: sc
+    })
+    return `${c.r} ${c.g} ${c.b}`
+  }
+  const value = isClear ? clearFor(scheme) : (fixed ?? `${accent.r} ${accent.g} ${accent.b}`)
+  // Clear Glass: the fullscreen player stays dark even in light mode, so it needs the undarkened accent.
+  const darkValue = isClear ? clearFor('dark') : null
   useEffect(() => {
     document.documentElement.style.setProperty('--accent-rgb', value)
   }, [value])
+  useEffect(() => {
+    const st = document.documentElement.style
+    if (darkValue) st.setProperty('--accent-dark-rgb', darkValue)
+    else st.removeProperty('--accent-dark-rgb')
+  }, [darkValue])
   useEffect(
     () => () => {
       document.documentElement.style.removeProperty('--accent-rgb')
@@ -172,6 +211,7 @@ function SignedInShell(): ReactNode {
   return (
     <div className="app-shell relative isolate flex h-full flex-col bg-ink-950">
       <AdaptiveBackdrop />
+      <ClearBackdrop />
       <TitleBar />
       <div className="relative z-[1] flex min-h-0 flex-1">
         <Sidebar />
@@ -215,6 +255,7 @@ export function App(): ReactNode {
   const mustChange = useSession((s) => s.session?.user.mustChangePassword === true)
 
   useTheme()
+  useClearGlass()
   useAdaptiveRoot()
 
   useEffect(() => {

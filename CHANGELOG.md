@@ -2,6 +2,21 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.1 — 2026-12-13
+
+**Clear Glass y streaming desde YouTube** · android, windows, linux, ios
+
+### Novedades
+
+- Nuevo tema Clear Glass (claro, oscuro o según el sistema): paneles de cristal casi transparentes, color de énfasis sacado de la carátula y brillo que late al ritmo. En Windows 11 se ve el escritorio a través de la ventana.
+- Streaming desde YouTube (opcional, lo activa el admin): busca en «En YouTube», escucha al momento y añádela a tu biblioteca si te gusta.
+- Ajustes de transparencia, fondo (carátula o fondos incluidos), «Reducir transparencia» y «Brillo al ritmo».
+
+### Correcciones
+
+- Los controles de las letras ya no se solapan en el panel lateral.
+- La barra de herramientas de las listas ya no es una franja opaca en Clear Glass.
+
 ## 1.1.5 — 2026-12-13
 
 **Stems, traducción con IA y reimportación de Spotify** · android, windows, linux, ios

@@ -1,0 +1,371 @@
+"""YouTube streaming: yt-dlp and googlevideo are mocked; nothing touches the network."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+
+import pytest
+
+from nocturne_api import config, settings_store, youtube as yt
+from nocturne_api.db import connect
+
+VID = "abcdefghijk"
+DATA = bytes(range(256)) * 4000          # ~1 MB of "audio"
+
+
+def H(tok):
+    return {"Authorization": f"Bearer {tok}"}
+
+
+def entry(i, title, channel, dur=200, verified=False, url=None):
+    return {"id": i, "title": title, "channel": channel, "uploader": channel, "duration": dur,
+            "channel_is_verified": verified, "url": url or f"https://www.youtube.com/watch?v={i}",
+            "thumbnails": [{"url": f"https://i.ytimg.com/vi/{i}/hq720.jpg", "width": 1280, "height": 720}]}
+
+
+@pytest.fixture(autouse=True)
+def yt_env(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "YT_CACHE_DIR", str(tmp_path / "ytcache"))
+    yt._search_cache.clear(); yt._resolved.clear(); yt._meta.clear(); yt._filling.clear()
+    with connect() as c:
+        c.execute("DELETE FROM v1_yt_usage"); c.execute("DELETE FROM v1_yt_map")
+        c.execute("DELETE FROM v1_settings"); c.execute("UPDATE v1_accounts SET can_stream_youtube=0")
+    yield
+
+
+@pytest.fixture
+def enabled():
+    settings_store.put_bool(settings_store.YOUTUBE_STREAMING, True)
+
+
+def fake_info(url="https://rr.googlevideo.com/videoplayback?clen=%d&expire=%d" % (len(DATA), time.time() + 20000), ext="m4a"):
+    return {"id": VID, "title": "Rauw Alejandro - Enchule (Official Video)", "channel": "Rauw Alejandro",
+            "channel_is_verified": True, "duration": 184, "url": url, "ext": ext, "http_headers": {"User-Agent": "x"}}
+
+
+# ── cleaning / parsing ───────────────────────────────────────────────────────
+
+def test_clean_title_keeps_feat_and_remix():
+    assert yt.clean_title("Enchule (Official Video) [4K]") == "Enchule"
+    assert yt.clean_title("Song [Lyrics] (HD)") == "Song"
+    assert yt.clean_title("Song (feat. Bad Bunny) (Official Audio)") == "Song (feat. Bad Bunny)"
+    assert yt.clean_title("Song (Remix) [Letra]") == "Song (Remix)"
+    assert yt.clean_title("Song (Video Oficial)") == "Song"
+    assert yt.clean_title("Song ft. X | Canal Z") == "Song ft. X"
+
+
+def test_parse_artist_title():
+    assert yt.parse_artist_title("Rauw Alejandro - Enchule (Official Video)", "Rauw Alejandro") == ("Rauw Alejandro", "Enchule")
+    assert yt.parse_artist_title("DtMF", "Bad Bunny - Topic") == ("Bad Bunny", "DtMF")
+    assert yt.parse_artist_title("Some Title", "ArtistVEVO") == ("Artist", "Some Title")
+
+
+def test_filters_and_ranking():
+    es = [
+        entry("lyricsvid01", "Rauw - Enchule (Letra/Lyrics)", "sunday", verified=True),
+        entry("longmixvid1", "Enchule 1 hour", "Mix", dur=3600),
+        entry("shortsvid01", "Enchule #shorts", "x", dur=30, url="https://www.youtube.com/shorts/shortsvid01"),
+        entry("topicvid001", "Enchule", "Rauw Alejandro - Topic"),
+        entry("officialvid", "Rauw Alejandro - Enchule (Official Video)", "Rauw Alejandro", verified=True),
+    ]
+    out = yt.rank(es, "Rauw Alejandro Enchule", 10)
+    ids = [r["id"] for r in out]
+    assert "longmixvid1" not in ids and "shortsvid01" not in ids
+    assert ids[0] == "topicvid001" and out[0]["isOfficial"] and out[0]["artist"] == "Rauw Alejandro"
+    assert ids[-1] == "lyricsvid01"
+    assert out[1]["title"] == "Enchule" and out[1]["isOfficial"]
+
+
+# ── gating ───────────────────────────────────────────────────────────────────
+
+async def test_info_capability_off_by_default(client):
+    assert (await client.get("/info")).json()["capabilities"]["youtubeStreaming"] is False
+
+
+async def test_disabled_blocks_everyone(client, admin_token):
+    r = await client.get("/youtube/search?q=x", headers=H(admin_token))
+    assert r.status_code == 403 and r.json()["code"] == "youtube_disabled"
+
+
+async def test_permission_flag(client, enabled, admin_token, user_token, monkeypatch):
+    monkeypatch.setattr(yt, "_search_raw", lambda q, n: [entry(VID, "A - B", "A")])
+    assert (await client.get("/info")).json()["capabilities"]["youtubeStreaming"] is True
+    r = await client.get("/youtube/search?q=x", headers=H(user_token))
+    assert r.status_code == 403 and r.json()["code"] == "youtube_forbidden"
+    assert (await client.get("/me", headers=H(user_token))).json()["canStreamYoutube"] is False
+    assert (await client.get("/youtube/search?q=x", headers=H(admin_token))).status_code == 200
+    users = (await client.get("/admin/users", headers=H(admin_token))).json()["users"]
+    uid = next(u["id"] for u in users if u["username"] == "testuser")
+    p = await client.patch(f"/admin/users/{uid}", json={"canStreamYoutube": True}, headers=H(admin_token))
+    assert p.json()["canStreamYoutube"] is True
+    assert (await client.get("/youtube/search?q=x", headers=H(user_token))).status_code == 200
+    assert (await client.get("/me", headers=H(user_token))).json()["canStreamYoutube"] is True
+
+
+async def test_admin_settings_toggle(client, admin_token, user_token):
+    assert (await client.get("/admin/settings", headers=H(admin_token))).json() == {"youtubeStreaming": False}
+    assert (await client.put("/admin/settings", json={"youtubeStreaming": True}, headers=H(user_token))).status_code == 403
+    r = await client.put("/admin/settings", json={"youtubeStreaming": True}, headers=H(admin_token))
+    assert r.json() == {"youtubeStreaming": True}
+    assert (await client.get("/info")).json()["capabilities"]["youtubeStreaming"] is True
+
+
+# ── search ───────────────────────────────────────────────────────────────────
+
+async def test_search_cache_library_and_limit(client, enabled, admin_token, monkeypatch):
+    calls = []
+    def raw(q, n):
+        calls.append(q)
+        return [entry(VID, "Test Artist - Test Track (Official Video)", "Test Artist", dur=180, verified=True)]
+    monkeypatch.setattr(yt, "_search_raw", raw)
+    r = await client.get("/youtube/search?q=test", headers=H(admin_token))
+    res = r.json()["results"][0]
+    assert res["id"] == VID and res["title"] == "Test Track" and res["artist"] == "Test Artist"
+    assert res["durationMs"] == 180000 and res["isOfficial"] and res["thumbnail"].startswith("https://i.ytimg.com")
+    assert res["inLibrary"] == "track001"      # same artist + title + duration as the library row
+    n = len(calls)
+    await client.get("/youtube/search?q=TEST", headers=H(admin_token))
+    assert len(calls) == n                       # 10-min cache
+    monkeypatch.setattr(config, "YT_SEARCHES_PER_HOUR", 2)
+    r = await client.get("/youtube/search?q=other", headers=H(admin_token))
+    assert r.status_code == 429
+
+
+async def test_search_unavailable(client, enabled, admin_token, monkeypatch):
+    def boom(q, n): raise RuntimeError("net")
+    monkeypatch.setattr(yt, "_search_raw", boom)
+    r = await client.get("/youtube/search?q=zzz", headers=H(admin_token))
+    assert r.status_code == 502 and r.json()["code"] == "youtube_unavailable"
+
+
+# ── wire + signed stream + Range proxy ───────────────────────────────────────
+
+@pytest.fixture
+def upstream(monkeypatch):
+    log = {"fetch": [], "resolve": 0, "expire_once": False}
+    def resolve(v, fmt):
+        log["resolve"] += 1
+        return fake_info()
+    async def fetch(url, headers, a, b):
+        if log["expire_once"]:
+            log["expire_once"] = False
+            raise yt.UpstreamExpired("403")
+        log["fetch"].append((a, b))
+        return DATA[a:b + 1]
+    monkeypatch.setattr(yt, "_resolve_raw", resolve)
+    monkeypatch.setattr(yt, "_fetch_chunk", fetch)
+    return log
+
+
+async def _wire(client, tok):
+    r = await client.get(f"/youtube/{VID}", headers=H(tok))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_item_wire_and_signed_stream(client, enabled, admin_token, upstream):
+    w = await _wire(client, admin_token)
+    assert w["id"] == f"yt:{VID}" and w["source"] == "youtube" and w["title"] == "Enchule"
+    assert w["artists"][0]["name"] == "Rauw Alejandro" and w["duration"] == 184
+    assert "/v1/youtube/" in w["streamUrl"] and "sig=" in w["streamUrl"]
+    path = w["streamUrl"].split("/v1", 1)[1]
+    # no Authorization header: the signature is enough
+    r = await client.get(path)
+    assert r.status_code == 200 and r.content == DATA and r.headers["accept-ranges"] == "bytes"
+    assert r.headers["content-type"].startswith("audio/mp4")
+    bad = await client.get(path.replace("sig=", "sig=0"))
+    assert bad.status_code == 403
+    expired = path.rsplit("exp=", 1)[0] + "exp=1"
+    assert (await client.get(expired)).status_code == 403
+
+
+async def test_range_proxy(client, enabled, admin_token, upstream):
+    path = (await _wire(client, admin_token))["streamUrl"].split("/v1", 1)[1]
+    r = await client.get(path, headers={"Range": "bytes=1000-1999"})
+    assert r.status_code == 206 and r.content == DATA[1000:2000]
+    assert r.headers["content-range"] == f"bytes 1000-1999/{len(DATA)}"
+    r = await client.get(path, headers={"Range": "bytes=-100"})
+    assert r.status_code == 206 and r.content == DATA[-100:]
+    r = await client.get(path, headers={"Range": f"bytes={len(DATA) + 5}-"})
+    assert r.status_code == 416
+    h = await client.head(path)
+    assert h.status_code == 200 and h.headers["content-length"] == str(len(DATA))
+
+
+async def test_reresolve_on_403(client, enabled, admin_token, upstream):
+    path = (await _wire(client, admin_token))["streamUrl"].split("/v1", 1)[1]
+    n = upstream["resolve"]
+    upstream["expire_once"] = True
+    r = await client.get(path, headers={"Range": "bytes=10-19"})
+    assert r.status_code == 206 and r.content == DATA[10:20]
+    assert upstream["resolve"] == n + 1
+
+
+async def test_stream_blocked_when_disabled_after_issue(client, enabled, admin_token, upstream):
+    path = (await _wire(client, admin_token))["streamUrl"].split("/v1", 1)[1]
+    settings_store.put_bool(settings_store.YOUTUBE_STREAMING, False)
+    assert (await client.get(path)).status_code == 403
+
+
+async def test_play_limit_counts_unique_videos(client, enabled, admin_token, upstream, monkeypatch):
+    monkeypatch.setattr(config, "YT_PLAYS_PER_DAY", 1)
+    assert (await client.get(f"/youtube/{VID}", headers=H(admin_token))).status_code == 200
+    assert (await client.get(f"/youtube/{VID}", headers=H(admin_token))).status_code == 200  # refresh is free
+    assert (await client.get("/youtube/bcdefghijkl", headers=H(admin_token))).status_code == 429
+
+
+async def test_disk_cache_serves_and_lru(client, enabled, admin_token, upstream):
+    path = (await _wire(client, admin_token))["streamUrl"].split("/v1", 1)[1]
+    await client.get(path)
+    for _ in range(50):
+        if yt.cached_file(VID):
+            break
+        await asyncio.sleep(0.05)
+    assert yt.cached_file(VID) is not None
+    upstream["fetch"].clear()
+    r = await client.get(path, headers={"Range": "bytes=5-14"})
+    assert r.status_code == 206 and r.content == DATA[5:15] and r.headers["x-yt-cache"] == "hit"
+    assert upstream["fetch"] == []
+
+
+def test_cache_lru_eviction(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "YT_CACHE_DIR", str(tmp_path))
+    now = time.time()
+    for i, name in enumerate(["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"]):
+        p = tmp_path / f"{name}.m4a"
+        p.write_bytes(b"x" * 1000)
+        os.utime(p, (now - 100 + i, now - 100 + i))
+    yt.cached_file("aaaaaaaaaaa")          # touch: the oldest becomes the newest
+    assert yt.evict(max_bytes=2000) == 1
+    assert not (tmp_path / "bbbbbbbbbbb.m4a").exists()
+    assert (tmp_path / "aaaaaaaaaaa.m4a").exists() and (tmp_path / "ccccccccccc.m4a").exists()
+
+
+def test_apple_ua_detection():
+    assert yt.is_apple("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit Safari")
+    assert not yt.is_apple("Mozilla/5.0 (Linux; Android 14) Chrome/120")
+    assert yt.choose_fmt(None, "") == "m4a" and yt.choose_fmt("opus", "") == "opus"
+
+
+# ── save to library ──────────────────────────────────────────────────────────
+
+class FakeDM:
+    def __init__(self, track_id="newtrack1", ok=True):
+        self.download_queue, self.track_id, self.ok, self.urls = {}, track_id, ok, []
+    async def download_youtube(self, url, title="", artist=""):
+        self.urls.append(url)
+        if self.ok:
+            import database as nova_db
+            c = nova_db.connect()
+            c.execute("INSERT OR REPLACE INTO tracks(id,title,artist,album,duration,file_path) VALUES(?,?,?,?,?,?)",
+                      (self.track_id, "Unique Song", "Nobody", "", 222, "/tmp/n.mp3"))
+            c.commit(); c.close()
+        self.download_queue["nj"] = {"id": "nj", "status": "done" if self.ok else "error", "progress": 100,
+                                     "track_id": self.track_id, "error": None if self.ok else "boom"}
+        return "nj"
+
+
+async def test_save_dedupes_when_in_library(client, enabled, admin_token, monkeypatch):
+    monkeypatch.setattr(yt, "_search_raw", lambda q, n: [entry(VID, "Test Artist - Test Track", "Test Artist", dur=180)])
+    await client.get("/youtube/search?q=test", headers=H(admin_token))
+    dm = FakeDM()
+    from nocturne_api import spotify_import as si
+    monkeypatch.setattr(si, "get_download_manager", lambda: dm)
+    r = await client.post(f"/youtube/{VID}/save", headers=H(admin_token))
+    body = r.json()
+    assert r.status_code == 202 and body["inLibrary"] == "track001" and body["job"]["status"] == "done"
+    assert dm.urls == []
+
+
+async def test_save_downloads_and_maps(client, enabled, admin_token, monkeypatch):
+    import database as nova_db
+    from nocturne_api import spotify_import as si
+    vid = "zzzzzzzzzzz"
+    monkeypatch.setattr(yt, "_search_raw", lambda q, n: [entry(vid, "Nobody - Unique Song", "Nobody", dur=222)])
+    await client.get("/youtube/search?q=unique", headers=H(admin_token))
+    dm = FakeDM("newtrack1")
+    monkeypatch.setattr(si, "get_download_manager", lambda: dm)
+    r = await client.post(f"/youtube/{vid}/save", headers=H(admin_token))
+    assert r.status_code == 202 and r.json()["job"]["status"] == "queued"
+    jid = r.json()["job"]["id"]
+    for _ in range(100):
+        j = (await client.get(f"/youtube/jobs/{jid}", headers=H(admin_token))).json()
+        if j["job"]["status"] in ("done", "failed"):
+            break
+        await asyncio.sleep(0.1)
+    assert j["job"]["status"] == "done" and j["inLibrary"] == "newtrack1"
+    assert dm.urls == [f"https://www.youtube.com/watch?v={vid}"]
+    assert yt.library_track_for(vid) == "newtrack1"
+    again = await client.post(f"/youtube/{vid}/save", headers=H(admin_token))
+    assert again.json()["inLibrary"] == "newtrack1" and len(dm.urls) == 1
+
+
+async def test_save_failure_reports_error(client, enabled, admin_token, monkeypatch):
+    from nocturne_api import spotify_import as si
+    vid = "yyyyyyyyyyy"
+    monkeypatch.setattr(yt, "_search_raw", lambda q, n: [entry(vid, "Nobody - Broken", "Nobody", dur=100)])
+    await client.get("/youtube/search?q=broken", headers=H(admin_token))
+    monkeypatch.setattr(si, "get_download_manager", lambda: FakeDM(ok=False))
+    jid = (await client.post(f"/youtube/{vid}/save", headers=H(admin_token))).json()["job"]["id"]
+    for _ in range(100):
+        j = (await client.get(f"/youtube/jobs/{jid}", headers=H(admin_token))).json()["job"]
+        if j["status"] in ("done", "failed"):
+            break
+        await asyncio.sleep(0.1)
+    assert j["status"] == "failed" and "boom" in j["error"]
+
+
+async def test_played_yt_is_noop(client, enabled, admin_token):
+    r = await client.post(f"/tracks/yt:{VID}/played", json={"playedSeconds": 30}, headers=H(admin_token))
+    assert r.status_code == 204
+    with connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM v1_plays WHERE track_id LIKE 'yt:%'").fetchone()[0] == 0
+
+
+async def test_art_square_crop(client, enabled, admin_token, upstream, monkeypatch):
+    import io
+    from PIL import Image
+    buf = io.BytesIO(); Image.new("RGB", (1280, 720), "red").save(buf, "JPEG")
+    class R:
+        status_code, content = 200, buf.getvalue()
+    import requests
+    monkeypatch.setattr(requests, "get", lambda *a, **k: R())
+    w = await _wire(client, admin_token)
+    url = w["artwork"][0]["url"].split("/v1", 1)[1]
+    r = await client.get(url)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert Image.open(io.BytesIO(r.content)).size == (300, 300)
+    assert (await client.get(url.replace("sig=", "sig=0"))).status_code == 403
+
+
+async def test_track_endpoints_delegate_for_yt_ids(client, enabled, admin_token, user_token, upstream):
+    """Native players / Android Auto resolve queue items through /tracks/{id}/stream."""
+    r = await client.get(f"/tracks/yt:{VID}/stream", headers=H(admin_token))
+    assert r.status_code == 200
+    info = r.json()
+    assert info["url"].split("/v1", 1)[0] and "/v1/youtube/" in info["url"] and info["mimeType"] == "audio/mp4"
+    assert (await client.get(info["url"].split("/v1", 1)[1])).status_code == 200
+    t = await client.get(f"/library/tracks/yt:{VID}", headers=H(admin_token))
+    assert t.status_code == 200 and t.json()["source"] == "youtube" and t.json()["id"] == f"yt:{VID}"
+    assert (await client.get(f"/tracks/yt:{VID}/stream", headers=H(user_token))).status_code == 403
+
+
+async def test_lyrics_for_yt_by_cleaned_metadata(client, enabled, admin_token, upstream, monkeypatch):
+    from nocturne_api import lyrics_auto
+    seen = {}
+    def fake_lookup(row, **kw):
+        seen.update(row)
+        return lyrics_auto.LookupResult(lyrics_auto.STATUS_FOUND, synced="[00:01.00] hola", plain="hola")
+    monkeypatch.setattr(lyrics_auto, "lookup", fake_lookup)
+    monkeypatch.setattr(lyrics_auto, "lookups_enabled", lambda: True)
+    r = await client.get(f"/tracks/yt:{VID}/lyrics", headers=H(admin_token))
+    assert r.status_code == 200 and r.json()["synced"].startswith("[00:01")
+    assert seen["title"] == "Enchule" and seen["artist"] == "Rauw Alejandro" and seen["duration"] == 184
+
+
+async def test_search_results_carry_square_artwork(client, enabled, admin_token, monkeypatch):
+    monkeypatch.setattr(yt, "_search_raw", lambda q, n: [entry(VID, "A - B", "A")])
+    res = (await client.get("/youtube/search?q=art", headers=H(admin_token))).json()["results"][0]
+    assert res["artwork"][0]["url"].startswith("http://testserver/v1/youtube/") and res["artwork"][1]["width"] == 640

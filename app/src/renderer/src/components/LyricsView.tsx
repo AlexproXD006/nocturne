@@ -369,9 +369,9 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   }
 
   return (
-    <div className={cx('relative flex h-full flex-col', reduced && 'lyrics-reduced')} data-controls={auto.visible ? 'shown' : 'hidden'} {...auto.rootProps}>
+    <div className={cx('@container relative flex h-full flex-col', reduced && 'lyrics-reduced')} data-controls={auto.visible ? 'shown' : 'hidden'} {...auto.rootProps}>
     {/* Reserved strip for the overlay controls (offset pill, share): lines never scroll under it. */}
-    <div className="h-14 shrink-0" aria-hidden data-testid="lyrics-controls-strip" />
+    <div className="h-14 shrink-0 @max-md:h-24" aria-hidden data-testid="lyrics-controls-strip" />
     <div
       ref={containerRef}
       onWheel={() => (userScrollUntil.current = Date.now() + 3500)}
@@ -421,13 +421,18 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
       </div>
     </div>
 
+
+      {/* Top toolbar: offset pill (left) and More / Edit / Share (right) in ONE flex row, so they can never overlap.
+          In a narrow container (the lyrics side panel) the buttons sit on the first row and the pill on a second one. */}
+      <div data-testid="lyrics-toolbar" className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2 @max-md:flex-col-reverse @max-md:items-stretch">
+        <div className="flex min-w-0 items-center @max-md:justify-start">
       {/* Timing offset (synced lyrics only): shared per track on the server. */}
       {synced && !selecting && (
         <div
           role="group"
           aria-label={tr('lyr.offsetGroup')}
           {...auto.controlProps}
-          className={cx(ctlCls, 'absolute left-3 top-3 z-20 inline-flex items-center gap-0.5 rounded-full bg-ink-800/95 px-1 py-1 text-xs text-fg-muted shadow-lg shadow-black/30 backdrop-blur')}
+          className={cx(ctlCls, 'pointer-events-auto inline-flex shrink-0 items-center @max-md:self-start gap-0.5 rounded-full bg-ink-800/95 px-1 py-1 text-xs text-fg-muted shadow-lg shadow-black/30 backdrop-blur')}
         >
           <button
             type="button"
@@ -462,6 +467,53 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           </button>
         </div>
       )}
+        </div>
+        <div className="flex items-center justify-end gap-2">
+      {/* More: translate, sync, fine-tune, report. */}
+      {!selecting && moreItems.length > 0 && (
+        <button
+          type="button"
+          aria-label={tr('lyr.more')}
+          title={tr('lyr.more')}
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            moreMenu.open(r.left, r.bottom + 6)
+          }}
+          {...auto.controlProps}
+          className={cx(ctlCls, 'pointer-events-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
+        >
+          <MoreVertical className="h-5 w-5" />
+        </button>
+      )}
+      {/* Edit lyrics (every signed-in user). */}
+      {!selecting && canEdit && (
+        <button
+          type="button"
+          aria-label={tr('lyr.edit')}
+          title={tr('lyr.edit')}
+          onClick={() => useLyricsEditor.getState().open(track!)}
+          {...auto.controlProps}
+          className={cx(ctlCls, 'pointer-events-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
+        >
+          <Pencil className="h-5 w-5" />
+        </button>
+      )}
+      {/* Share-as-image controls (overlay, do not scroll with lyrics). */}
+      {!selecting && (
+        <button
+          type="button"
+          aria-label={tr('lyr.shareLabel')}
+          title={tr('lyr.share')}
+          onClick={startSelecting}
+          {...auto.controlProps}
+          className={cx(ctlCls, 'pointer-events-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
+        >
+          <Share2 className="h-5 w-5" />
+        </button>
+      )}
+        </div>
+      </div>
 
       {translateOn && (trans.status === 'loading' || trans.status === 'error' || trans.status === 'same') && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
@@ -487,23 +539,6 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         </div>
       )}
 
-      {/* More: translate, sync, fine-tune, report. */}
-      {!selecting && moreItems.length > 0 && (
-        <button
-          type="button"
-          aria-label={tr('lyr.more')}
-          title={tr('lyr.more')}
-          aria-haspopup="menu"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            moreMenu.open(r.left, r.bottom + 6)
-          }}
-          {...auto.controlProps}
-          className={cx(ctlCls, 'absolute right-[7.25rem] top-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95', !canEdit && 'right-16')}
-        >
-          <MoreVertical className="h-5 w-5" />
-        </button>
-      )}
       {moreMenu.menu && <Menu x={moreMenu.menu.x} y={moreMenu.menu.y} items={moreItems} onClose={moreMenu.close} />}
       {pickOpen && (
         <LyricsTranslateDialog
@@ -518,33 +553,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
       )}
       {reportOpen && track && <LyricsReportDialog track={track} onClose={() => setReportOpen(false)} />}
 
-      {/* Edit lyrics (every signed-in user). */}
-      {!selecting && canEdit && (
-        <button
-          type="button"
-          aria-label={tr('lyr.edit')}
-          title={tr('lyr.edit')}
-          onClick={() => useLyricsEditor.getState().open(track!)}
-          {...auto.controlProps}
-          className={cx(ctlCls, 'absolute right-16 top-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
-        >
-          <Pencil className="h-5 w-5" />
-        </button>
-      )}
 
-      {/* Share-as-image controls (overlay, do not scroll with lyrics). */}
-      {!selecting && (
-        <button
-          type="button"
-          aria-label={tr('lyr.shareLabel')}
-          title={tr('lyr.share')}
-          onClick={startSelecting}
-          {...auto.controlProps}
-          className={cx(ctlCls, 'absolute right-3 top-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
-        >
-          <Share2 className="h-5 w-5" />
-        </button>
-      )}
 
       {selecting && (
         <div

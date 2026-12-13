@@ -1,0 +1,639 @@
+/* ===========================================================================
+   Clear Glass (1.1.6): frosted islands over a wallpaper, in light and dark.
+   Look after the "HyperGlass" backdrop of RustyFiles: neutral greys, 1px
+   hairline borders, 14px "islands" a touch lighter than the backdrop, a
+   lilac accent for selection, thin tracks. Selected = translucent fill + thin
+   accent border; hover rows are exactly as round as selected ones.
+
+   Everything is token driven (--cg-*): any component that uses the existing
+   classes (g-panel, g-card, g-pop, bg-ink-*, text-fg-*, border-line, bg-white/N,
+   .range, ...) inherits the theme. Scheme comes from <html data-cg-scheme>
+   (set by hooks/useClearGlass); the fullscreen player is always dark.
+   Transparency is --cg-t (0 opaque .. 1 clearest) and drives every island
+   alpha through calc(). data-cg-solid = opaque fallback (reduce transparency,
+   prefers-reduced-transparency, weak devices). data-cg-native = the OS draws
+   the window backdrop (Electron acrylic / mica / vibrancy).
+   tests/lib/clear-glass-contrast.test.ts reads the colour tokens below and
+   checks WCAG AA over the worst-case wallpaper: edit them together.
+   =========================================================================== */
+
+/* --- tokens: dark (default) and the always-dark fullscreen player ---------- */
+:root[data-theme='clear']:not([data-cg-scheme='light']),
+:root[data-theme='clear'] .fs-open {
+  color-scheme: dark;
+  --cg-bg: #0b0b0e;
+  /* RustyFiles HyperGlass: wallpaper dimmed to 80 %, a 10 % tint, thin washes (lib/clearGlass.ts CG_LOOK). */
+  --cg-scrim: rgb(20 20 24 / 0.1); /* minimum veil; ClearBackdrop raises it only as much as legibility needs */
+  --cg-wp-bright: 0.8;
+  --cg-wp-sat: 1.8;
+  --cg-ink-rgb: 255 255 255; /* "ink" overlays (hover, tracks) are white on dark ... */
+  --cg-fill-rgb: 20 20 20; /* island wash (#141414, as RustyFiles' content) */
+  --cg-pop-rgb: 40 40 44; /* popup base colour */
+  --cg-a-min: 0.12; /* island alpha at transparency 100 % */
+  --cg-a-max: 0.72; /* ... and at 0 % */
+  --cg-pop-a-min: 0.62;
+  --cg-pop-a-max: 0.94;
+  --cg-line: rgb(255 255 255 / 0.08); /* island hairline */
+  --cg-line-strong: rgb(255 255 255 / 0.14);
+  --cg-hi: rgb(255 255 255 / 0.06); /* top specular highlight */
+  --cg-hover: rgb(255 255 255 / 0.06);
+  --cg-field: rgb(255 255 255 / 0.06);
+  --cg-track: rgb(255 255 255 / 0.16); /* slider / progress track */
+  --cg-sel-a: 0.14; /* selection fill alpha (accent) */
+  --cg-sel-line-a: 0.45; /* selection hairline alpha (accent) */
+  --cg-shadow: 0 4px 22px -6px rgb(0 0 0 / 0.26);
+  --cg-sat: 125%;
+  --cg-native-tint: rgb(20 20 24 / 0.3);
+  --cg-lyric-dim: rgb(255 255 255 / 0.42);
+  --cg-lyric-on: #fff;
+
+  --color-ink-950: #0b0b0e;
+  --color-ink-900: rgb(30 30 37 / 0.6);
+  --color-ink-850: rgb(36 36 44 / 0.72);
+  --color-ink-800: rgb(44 44 54 / 0.82);
+  --color-ink-700: rgb(58 58 70 / 0.88);
+  --color-ink-600: rgb(74 74 88 / 0.92);
+  --color-fg: #f3f3f7;
+  --color-fg-muted: #bdbdca;
+  --color-fg-subtle: #a5a5b6;
+  --color-line: rgb(255 255 255 / 0.1);
+  --color-white: #fff;
+}
+
+/* --- tokens: light ---------------------------------------------------------- */
+:root[data-theme='clear'][data-cg-scheme='light'] {
+  color-scheme: light;
+  --cg-bg: #e9e9ee;
+  --cg-scrim: rgb(248 248 250 / 0.55);
+  --cg-wp-bright: 1;
+  --cg-wp-sat: 1.6;
+  --cg-ink-rgb: 16 16 22; /* ... and black on light */
+  --cg-fill-rgb: 255 255 255;
+  --cg-pop-rgb: 252 252 254;
+  --cg-a-min: 0.2;
+  --cg-a-max: 0.85;
+  --cg-pop-a-min: 0.7;
+  --cg-pop-a-max: 0.96;
+  --cg-line: rgb(0 0 0 / 0.07);
+  --cg-line-strong: rgb(0 0 0 / 0.13);
+  --cg-hi: rgb(255 255 255 / 0.7);
+  --cg-hover: rgb(0 0 0 / 0.04);
+  --cg-field: rgb(0 0 0 / 0.045);
+  --cg-track: rgb(0 0 0 / 0.14);
+  --cg-sel-a: 0.12;
+  --cg-sel-line-a: 0.38;
+  --cg-shadow: 0 4px 22px -8px rgb(30 30 60 / 0.2);
+  --cg-sat: 130%;
+  --cg-native-tint: rgb(248 248 250 / 0.45);
+  --cg-lyric-dim: rgb(16 16 22 / 0.4);
+  --cg-lyric-on: #16161b;
+
+  --color-ink-950: #f6f6f9;
+  --color-ink-900: rgb(255 255 255 / 0.62);
+  --color-ink-850: rgb(255 255 255 / 0.76);
+  --color-ink-800: rgb(250 250 253 / 0.86);
+  --color-ink-700: rgb(240 240 246 / 0.92);
+  --color-ink-600: rgb(226 226 234 / 0.95);
+  --color-fg: #16161b;
+  --color-fg-muted: #46464f;
+  --color-fg-subtle: #525260;
+  --color-line: rgb(0 0 0 / 0.09);
+  /* Tailwind's bg-white/N, border-white/N, ring-white/N are the theme's "ink" overlays: dark on light. */
+  --color-white: #101016;
+}
+/* a plain bg-white (switch knob, ...) and text-white (icons on accent gradients) stay white */
+:root[data-theme='clear'][data-cg-scheme='light'] .bg-white {
+  background-color: #fff;
+}
+:root[data-theme='clear'][data-cg-scheme='light'] .text-white {
+  color: #fff;
+}
+:root[data-theme='clear'][data-cg-scheme='light'] .fs-open .bg-white {
+  background-color: #fff;
+}
+
+/* --- derived alphas (transparency slider); also on .fs-open so they resolve with its (dark) tokens --- */
+:root[data-theme='clear'],
+:root[data-theme='clear'] .fs-open {
+  --cg-island-a: calc(var(--cg-a-max) - (var(--cg-a-max) - var(--cg-a-min)) * var(--cg-t, 0.6));
+  --cg-pop-a: calc(var(--cg-pop-a-max) - (var(--cg-pop-a-max) - var(--cg-pop-a-min)) * var(--cg-t, 0.6));
+  --cg-island: rgb(var(--cg-fill-rgb) / var(--cg-island-a));
+  --cg-pop: rgb(var(--cg-pop-rgb) / var(--cg-pop-a));
+  --cg-blur: 12px;
+  --cg-r: 14px; /* islands */
+  --cg-r-sm: 10px; /* rows, menu items, buttons: hover as round as selection */
+  --cg-sel: rgb(var(--accent-rgb) / var(--cg-sel-a));
+  --cg-sel-line: rgb(var(--accent-rgb) / var(--cg-sel-line-a));
+  --ease-glass: cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* Reduce transparency: opaque surfaces, no blur, no wallpaper. */
+:root[data-theme='clear'][data-cg-solid='true'] {
+  --cg-a-min: 1;
+  --cg-a-max: 1;
+  --cg-pop-a-min: 1;
+  --cg-pop-a-max: 1;
+  --cg-blur: 0px;
+  --cg-sat: 100%;
+}
+:root[data-theme='clear'][data-cg-solid='true']:not([data-cg-scheme='light']),
+:root[data-theme='clear'][data-cg-solid='true']:not([data-cg-scheme='light']) .fs-open {
+  --cg-fill-rgb: 27 27 33;
+  --cg-pop-rgb: 33 33 41;
+  --color-ink-900: #16161b;
+  --color-ink-850: #1b1b21;
+  --color-ink-800: #22222a;
+  --color-ink-700: #2c2c36;
+  --color-ink-600: #383843;
+}
+:root[data-theme='clear'][data-cg-solid='true'][data-cg-scheme='light'] {
+  --cg-fill-rgb: 255 255 255;
+  --cg-bg: #e4e4ea;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #fafafc;
+  --color-ink-800: #f4f4f8;
+  --color-ink-700: #eaeaf0;
+  --color-ink-600: #dedee6;
+}
+
+/* --- page background -------------------------------------------------------- */
+:root[data-theme='clear'],
+:root[data-theme='clear'] body {
+  background: var(--cg-bg);
+}
+:root[data-theme='clear'] .app-shell {
+  background: transparent;
+  overflow: hidden;
+}
+:root[data-theme='clear'][data-cg-native='true'],
+:root[data-theme='clear'][data-cg-native='true'] body {
+  background: transparent;
+}
+:root[data-theme='clear'][data-cg-native='true'] .app-shell {
+  background: var(--cg-native-tint);
+}
+:root[data-theme='clear'][data-cg-solid='true'] .app-shell {
+  background: var(--cg-bg);
+}
+:root[data-theme='clear'][data-cg-solid='true'] .cg-wp,
+:root[data-theme='clear'][data-cg-native='true'] .cg-wp {
+  display: none;
+}
+:root[data-theme='clear'] .app-chrome,
+:root[data-theme='clear'] .app-chrome-fade {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* Wallpaper layer: a single blurred / pre-rendered layer, scrim on top for contrast. */
+.cg-wp {
+  contain: strict;
+}
+.cg-wp-fill {
+  background-size: cover;
+  background-position: center;
+}
+.cg-wp-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.35);
+  filter: blur(36px) saturate(var(--cg-wp-sat, 1.25)) brightness(var(--cg-wp-bright, 1));
+  will-change: opacity;
+}
+.cg-wp-fill {
+  filter: saturate(var(--cg-wp-sat, 1)) brightness(var(--cg-wp-bright, 1));
+}
+:root[data-theme='clear'][data-cg-android='true'] .cg-wp-cover {
+  filter: blur(18px) saturate(var(--cg-wp-sat, 1.3)) brightness(var(--cg-wp-bright, 1));
+}
+.cg-scrim {
+  background: var(--cg-scrim);
+}
+
+/* --- islands ------------------------------------------------------------------ */
+:root[data-theme='clear'] .g-panel,
+:root[data-theme='clear'] .app-main {
+  background: var(--cg-island);
+  border: 1px solid var(--cg-line);
+  border-radius: var(--cg-r);
+  box-shadow: inset 0 1px 0 var(--cg-hi), var(--cg-shadow);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+}
+:root[data-theme='clear'] .app-main:not(.g-side) {
+  background: var(--cg-island);
+}
+@media (max-width: 767px) {
+  /* Edge-to-edge page on phones; the fill stays so text keeps its contrast, and no blur (the wallpaper is already blurred). */
+  :root[data-theme='clear'] .app-main:not(.g-side) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+:root[data-theme='clear'][data-cg-android='true'] .g-panel,
+:root[data-theme='clear'][data-cg-android='true'] .app-main {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  will-change: transform;
+}
+:root[data-theme='clear'] .g-card {
+  background: rgb(var(--cg-ink-rgb) / 0.045);
+  border: 1px solid var(--cg-line);
+  border-radius: var(--cg-r);
+  box-shadow: inset 0 1px 0 var(--cg-hi);
+}
+:root[data-theme='clear'] .g-side {
+  animation: cg-side-in 260ms var(--ease-glass) both;
+}
+@keyframes cg-side-in {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* --- sidebar / rows: hover as round as selection -------------------------------- */
+:root[data-theme='clear'] .g-panel button {
+  border-radius: var(--cg-r-sm);
+  transition: background-color 0.18s var(--ease-glass), color 0.18s, box-shadow 0.18s;
+}
+:root[data-theme='clear'] .g-panel button:hover {
+  background: var(--cg-hover);
+}
+:root[data-theme='clear'] .g-panel [aria-current='page'],
+:root[data-theme='clear'] .g-panel button[class*='bg-white/[0.07]'] {
+  background: var(--cg-sel);
+  box-shadow: inset 0 0 0 1px var(--cg-sel-line);
+}
+:root[data-theme='clear'] [role='row'].group {
+  border-radius: var(--cg-r-sm);
+}
+:root[data-theme='clear'] [role='row'].group:hover,
+:root[data-theme='clear'] [role='row'].group:focus-visible {
+  background: var(--cg-hover);
+}
+:root[data-theme='clear'] [role='row'].group[class*='bg-accent/[0.12]'] {
+  background: var(--cg-sel);
+  box-shadow: inset 0 0 0 1px var(--cg-sel-line);
+}
+:root[data-theme='clear'] .eq-card {
+  border-radius: var(--cg-r);
+}
+
+/* --- chrome: top bar, player dock, mini player, tab bar --------------------------- */
+:root[data-theme='clear'] .g-top {
+  background: rgb(var(--cg-fill-rgb) / calc(var(--cg-island-a) + 0.16));
+  border-bottom: 1px solid var(--cg-line);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  /* the sticky bar sits inside the main island: keep its corners */
+  border-radius: var(--cg-r) var(--cg-r) 0 0;
+}
+/* The sticky track-list toolbar (bg-ink-900/70) blends into the island instead of reading as a lighter band. */
+:root[data-theme='clear'] .sticky[class*='bg-ink-900'] {
+  background: rgb(var(--cg-fill-rgb) / 0.9);
+}
+/* Round "pill" controls in the top bar (history arrows, account). */
+:root[data-theme='clear'] .cg-iconbtn {
+  background: var(--cg-field);
+  box-shadow: inset 0 0 0 1px var(--cg-line);
+  color: var(--color-fg);
+}
+:root[data-theme='clear'] .cg-iconbtn:hover:not(:disabled) {
+  background: var(--cg-hover);
+}
+/* The now-playing dock floats at the bottom as its own island. */
+:root[data-theme='clear'] .g-chrome {
+  margin: 0 8px 8px;
+  border: 1px solid var(--cg-line);
+  border-radius: 18px;
+  background: var(--cg-pop);
+  box-shadow: inset 0 1px 0 var(--cg-hi), var(--cg-shadow);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+}
+:root[data-theme='clear'] .g-float {
+  border-radius: 16px;
+  background: var(--cg-pop);
+  border: 1px solid var(--cg-line);
+  box-shadow: inset 0 1px 0 var(--cg-hi), var(--cg-shadow);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+}
+:root[data-theme='clear'] .g-float > div:first-child,
+:root[data-theme='clear'] .g-float [role='button'] {
+  border-radius: 16px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-theme='clear'] .g-nav {
+  background: var(--cg-pop);
+  border-top: 1px solid var(--cg-line);
+  box-shadow: inset 0 1px 0 var(--cg-hi);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+}
+:root[data-theme='clear'] .g-nav [aria-current='page'] {
+  color: rgb(var(--accent-rgb));
+}
+
+/* --- popups: menus, context menus, dialogs, sheets, toasts ---------------------- */
+:root[data-theme='clear'] .g-pop {
+  background: var(--cg-pop);
+  border: 1px solid var(--cg-line-strong);
+  box-shadow: inset 0 1px 0 var(--cg-hi), 0 12px 40px -12px rgb(0 0 0 / 0.45);
+  color: var(--color-fg);
+  -webkit-backdrop-filter: blur(calc(var(--cg-blur) * 1.4)) saturate(var(--cg-sat));
+  backdrop-filter: blur(calc(var(--cg-blur) * 1.4)) saturate(var(--cg-sat));
+  animation: cg-pop-in 200ms var(--ease-glass) both;
+}
+:root[data-theme='clear'] .g-pop.g-menu {
+  border-radius: var(--cg-r);
+}
+:root[data-theme='clear'] .g-pop:not(.g-menu) {
+  border-radius: 16px;
+}
+:root[data-theme='clear'] .g-menu button {
+  border-radius: var(--cg-r-sm);
+}
+:root[data-theme='clear'] .g-menu button:hover:not(:disabled),
+:root[data-theme='clear'] .g-menu button:focus-visible {
+  background: var(--cg-hover);
+}
+@media (max-width: 639px) {
+  :root[data-theme='clear'] .g-pop.g-sheet {
+    border-radius: 20px 20px 0 0;
+  }
+}
+:root[data-theme='clear'] .g-pop.g-sheet {
+  animation-name: cg-sheet-in;
+  animation-duration: 300ms;
+}
+@keyframes cg-pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cg-sheet-in {
+  from { opacity: 0; transform: translateY(32px); }
+  to { opacity: 1; transform: none; }
+}
+:root[data-theme='clear'] .g-scrim {
+  background: rgb(var(--cg-scrim-rgb, 0 0 0) / 0.38);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: overlay-in 200ms ease both;
+}
+:root[data-theme='clear'][data-cg-scheme='light'] .g-scrim {
+  --cg-scrim-rgb: 20 20 30;
+  background: rgb(20 20 30 / 0.28);
+}
+:root[data-theme='clear'][data-cg-solid='true'] .g-scrim {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-theme='clear'] .g-toast {
+  background: var(--cg-pop);
+  color: var(--color-fg);
+  border: 1px solid var(--cg-line-strong);
+  border-radius: var(--cg-r);
+  box-shadow: inset 0 1px 0 var(--cg-hi), 0 10px 32px -10px rgb(0 0 0 / 0.45);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+}
+:root[data-theme='clear'] .g-toast.g-toast-error {
+  background: linear-gradient(rgb(229 72 77 / 0.16), rgb(229 72 77 / 0.16)), var(--cg-pop);
+  color: var(--color-fg);
+  border-color: rgb(229 72 77 / 0.45);
+}
+:root[data-theme='clear'] .g-toast button:hover {
+  background: var(--cg-hover);
+}
+
+/* Segmented controls: the selected option is a translucent accent pill, not a solid white one. */
+:root[data-theme='clear'] .g-seg {
+  background: var(--cg-field);
+  border: 1px solid var(--cg-line);
+  box-shadow: inset 0 1px 0 var(--cg-hi);
+}
+:root[data-theme='clear'] [role='radio'].bg-fg,
+:root[data-theme='clear'] [role='tab'].bg-fg,
+:root[data-theme='clear'] .g-seg .bg-fg {
+  background: var(--cg-sel);
+  color: var(--color-fg);
+  box-shadow: inset 0 0 0 1px var(--cg-sel-line);
+}
+
+/* --- fullscreen player ---------------------------------------------------------- */
+:root[data-theme='clear'] .fs-open {
+  /* text-accent / bg-accent read --color-accent, resolved on :root: inside the (always dark) player use the dark-scheme accent. */
+  --color-accent: rgb(var(--accent-dark-rgb, var(--accent-rgb)));
+  background: #0b0b0e;
+  color: var(--color-fg);
+  animation: cg-fs-in 420ms var(--ease-glass) both;
+}
+:root[data-theme='clear'] .fs-open > .absolute.inset-0 {
+  background:
+    radial-gradient(60vmax 60vmax at 10% 0%, rgb(var(--accent-rgb) / 0.22), transparent 70%),
+    radial-gradient(50vmax 50vmax at 100% 100%, rgb(120 100 220 / 0.18), transparent 70%);
+}
+@keyframes cg-fs-in {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: none; }
+}
+:root[data-theme='clear'] .g-ctl {
+  padding: 14px 20px 16px;
+  border: 1px solid var(--cg-line);
+  border-radius: 20px;
+  background: rgb(var(--cg-fill-rgb) / 0.55);
+  box-shadow: inset 0 1px 0 var(--cg-hi);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+}
+:root[data-theme='clear'] .g-fs-panel {
+  background: rgb(var(--cg-fill-rgb) / 0.5);
+  border: 1px solid var(--cg-line);
+  border-radius: var(--cg-r);
+  box-shadow: inset 0 1px 0 var(--cg-hi);
+}
+:root[data-theme='clear'][data-cg-solid='true'] .g-ctl,
+:root[data-theme='clear'][data-cg-solid='true'] .g-fs-panel {
+  background: rgb(var(--cg-fill-rgb));
+}
+@media (max-width: 767px) {
+  :root[data-theme='clear'] .g-fs-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* --- controls ------------------------------------------------------------------- */
+:root[data-theme='clear'] .g-play {
+  background: rgb(var(--accent-rgb));
+  color: var(--color-ink-950);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  transition: transform 0.2s var(--ease-glass), filter 0.2s;
+}
+:root[data-theme='clear'] .g-play:hover {
+  filter: brightness(1.06);
+}
+:root[data-theme='clear'] button.bg-accent {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+/* Thin sliders / progress tracks with an accent fill. */
+:root[data-theme='clear'] .range {
+  --track-fill: rgb(var(--accent-rgb));
+}
+:root[data-theme='clear'] .range::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(to right, var(--track-fill) var(--fill), var(--cg-track) var(--fill));
+}
+:root[data-theme='clear'] .range::-webkit-slider-thumb {
+  margin-top: -4.5px;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18), 0 1px 4px rgb(0 0 0 / 0.35);
+}
+:root[data-theme='clear'] .range::-moz-range-track {
+  height: 3px;
+  background: var(--cg-track);
+}
+:root[data-theme='clear'] .range::-moz-range-progress {
+  height: 3px;
+  background: var(--track-fill);
+}
+:root[data-theme='clear'] input:not([type='range']):not([type='checkbox']):not([type='radio']),
+:root[data-theme='clear'] textarea,
+:root[data-theme='clear'] select {
+  background: var(--cg-field);
+  border-color: var(--cg-line);
+  color: var(--color-fg);
+}
+:root[data-theme='clear'] input[type='search'] {
+  border-radius: 999px;
+}
+:root[data-theme='clear'] input:not([type='range']):focus,
+:root[data-theme='clear'] textarea:focus {
+  border-color: var(--cg-sel-line);
+  background: var(--cg-field);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.2);
+}
+:root[data-theme='clear'] ::placeholder {
+  color: var(--color-fg-subtle);
+}
+:root[data-theme='clear'] button.rounded-full[class*='bg-white/'] {
+  box-shadow: inset 0 0 0 1px var(--cg-line);
+}
+
+/* --- typography / polish ------------------------------------------------------------ */
+:root[data-theme='clear'] h1,
+:root[data-theme='clear'] h2,
+:root[data-theme='clear'] h3 {
+  letter-spacing: -0.02em;
+}
+:root[data-theme='clear'] ::selection {
+  background: rgb(var(--accent-rgb) / 0.35);
+  color: inherit;
+}
+:root[data-theme='clear'] :focus-visible {
+  outline: 2px solid rgb(var(--accent-rgb));
+  outline-offset: 2px;
+  border-radius: var(--cg-r-sm);
+}
+:root[data-theme='clear'] * {
+  scrollbar-color: rgb(var(--cg-ink-rgb) / 0.22) transparent;
+}
+:root[data-theme='clear'] ::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--cg-ink-rgb) / 0.2);
+}
+:root[data-theme='clear'] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--cg-ink-rgb) / 0.34);
+}
+:root[data-theme='clear'] .skeleton {
+  background: linear-gradient(90deg, rgb(var(--cg-ink-rgb) / 0.05), rgb(var(--cg-ink-rgb) / 0.1), rgb(var(--cg-ink-rgb) / 0.05));
+  background-size: 200px 100%;
+  background-repeat: no-repeat;
+  background-color: rgb(var(--cg-ink-rgb) / 0.05);
+  border-radius: var(--cg-r-sm);
+}
+:root[data-theme='clear'] .lyric-live .lyric-word {
+  color: var(--cg-lyric-dim);
+}
+:root[data-theme='clear'] .lyric-live .lyric-word.is-sung {
+  color: var(--cg-lyric-on);
+}
+:root[data-theme='clear'] .lyric-live .lyric-word.is-current {
+  background-image: linear-gradient(90deg, var(--cg-lyric-on) var(--wp, 0%), var(--cg-lyric-dim) calc(var(--wp, 0%) + 6%));
+  filter: none;
+}
+:root[data-theme='clear'] .lyric-gap-dot {
+  background: var(--cg-lyric-on);
+}
+:root[data-theme='clear'] .eq-grid {
+  stroke: rgb(var(--cg-ink-rgb) / 0.1);
+}
+:root[data-theme='clear'] .eq-zero {
+  stroke: rgb(var(--cg-ink-rgb) / 0.28);
+}
+:root[data-theme='clear'] .eq-plot {
+  border-radius: var(--cg-r);
+  box-shadow: inset 0 0 0 1px var(--cg-line);
+}
+:root[data-theme='clear'] .update-pill {
+  background: var(--cg-sel), var(--cg-pop);
+  border: 1px solid var(--cg-sel-line);
+  -webkit-backdrop-filter: blur(var(--cg-blur));
+  backdrop-filter: blur(var(--cg-blur));
+}
+
+/* No backdrop-filter support: opaque island fills instead. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-theme='clear'] {
+    --cg-a-min: 0.94;
+    --cg-pop-a-min: 0.97;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme='clear'] .g-pop,
+  :root[data-theme='clear'] .g-side,
+  :root[data-theme='clear'] .fs-open {
+    animation: none;
+  }
+}
+:root[data-theme='clear'][data-motion='reduced'] .g-pop,
+:root[data-theme='clear'][data-motion='reduced'] .g-side,
+:root[data-theme='clear'][data-motion='reduced'] .fs-open {
+  animation: none;
+}
+
+/* Sticky list toolbar (search / offline / select): a glass bar like RustyFiles' toolbar, not an opaque band. */
+:root[data-theme='clear'] .g-tools {
+  background: rgb(var(--cg-pop-rgb) / calc(var(--cg-island-a) + 0.18)) !important; /* beats the bg-ink-900/70 utility */
+  border: 1px solid var(--cg-line);
+  border-radius: var(--cg-r-sm);
+  box-shadow: inset 0 1px 0 var(--cg-hi);
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+  backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat));
+}
+:root[data-theme='clear'][data-cg-android='true'] .g-tools {
+  background: rgb(var(--cg-pop-rgb) / calc(var(--cg-island-a) + 0.3)) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Beat glow: accent-coloured light behind the veil (ClearBackdrop BeatGlow), pulses with the bass. */
+.cg-beat {
+  background:
+    radial-gradient(60% 55% at 22% 18%, rgb(var(--accent-rgb) / calc(0.42 * var(--cg-beat-k, 1))), transparent 70%),
+    radial-gradient(55% 60% at 85% 88%, rgb(var(--accent-rgb) / calc(0.3 * var(--cg-beat-k, 1))), transparent 72%);
+  transform-origin: 50% 50%;
+  will-change: opacity, transform;
+  transition: opacity 120ms linear;
+}
+:root[data-theme='clear'][data-cg-scheme='light'] .cg-beat {
+  --cg-beat-k: 0.55; /* softer on light: a tint, never a dark patch behind dark text */
+}

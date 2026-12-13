@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, Check, Clock3, Disc3, GripVertical, Layers, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, MoreHorizontal, Pause, Play, Share2, UserRound } from 'lucide-react'
+import { ArrowDownToLine, Check, Library, Clock3, Disc3, GripVertical, Layers, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, MoreHorizontal, Pause, Play, Share2, UserRound } from 'lucide-react'
 import type { Track } from '../api/types'
 import type { QueueContext } from '../player/queue'
 import { playback, useOffline } from '../services'
@@ -12,6 +12,8 @@ import { Artwork, LikeButton, cx } from './common'
 import { Menu, useMenu } from './Menu'
 import { useSongShare } from '../store/songShare'
 import { useStems, useStemsEnabled } from '../stemsService'
+import { isStreamed } from '../lib/streamed'
+import { saveToLibrary, shareStreamed } from '../lib/youtube'
 import { useLyricsEditor, useLyricsEditorEnabled } from '../store/lyricsEditor'
 import { usePlaylistsEnabled } from './Playlists'
 import { usePlaylistUi } from '../store/playlists'
@@ -87,6 +89,7 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
   const stemsOn = useStemsEnabled()
   const avail = useAvailability(track.id)
   const pinned = useOffline((s) => s.available[track.id] === 'pinned')
+  const streamed = isStreamed(track)
   const unavailable = avail === 'unavailable'
   // The row only becomes draggable while the mouse is down on the grip, so touch scrolling and
   // text selection elsewhere in the row behave normally.
@@ -103,16 +106,18 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
   const items = [
     { label: tr('tl.playNext'), icon: <ListPlus />, onSelect: () => (playback.addNext([track]), toast(tr('tl.willPlayNext', { title: track.title }))) },
     { label: tr('tl.addToQueue'), icon: <ListEnd />, onSelect: () => (playback.addToQueue([track]), toast(tr('tl.addedToQueue'))) },
-    pinned
+    ...(streamed
+      ? [{ label: tr('yt.addToLibrary'), icon: <Library />, onSelect: () => void saveToLibrary(track) }]
+      : [pinned
       ? { label: tr('dl.remove'), icon: <ArrowDownToLine />, onSelect: () => void useOffline.getState().removeTrack(track.id) }
-      : { label: tr('dl.download'), icon: <ArrowDownToLine />, onSelect: () => (void useOffline.getState().downloadTracks([track]), toast(tr('dl.queued', { count: 1 }))) },
+      : { label: tr('dl.download'), icon: <ArrowDownToLine />, onSelect: () => (void useOffline.getState().downloadTracks([track]), toast(tr('dl.queued', { count: 1 }))) }]),
     ...(playlists ? [{ label: tr('tl.addToPlaylist'), icon: <ListMusic />, onSelect: () => usePlaylistUi.getState().openPicker([track]) }] : []),
     ...(playlists && onRemove ? [{ label: tr('tl.removeFromPlaylist'), icon: <ListMinus />, onSelect: () => onRemove(index) }] : []),
-    ...(lyricsEditor ? [{ label: tr('lyr.edit'), icon: <Mic2 />, onSelect: () => useLyricsEditor.getState().open(track) }] : []),
-    { label: tr('share.menu'), icon: <Share2 />, onSelect: () => useSongShare.getState().open(track) },
-    ...(stemsOn ? [{ label: tr('stems.menu'), icon: <Layers />, onSelect: () => useStems.getState().openSheet(track) }] : []),
+    ...(lyricsEditor && !streamed ? [{ label: tr('lyr.edit'), icon: <Mic2 />, onSelect: () => useLyricsEditor.getState().open(track) }] : []),
+    { label: tr('share.menu'), icon: <Share2 />, onSelect: () => (streamed ? shareStreamed(track) : useSongShare.getState().open(track)) },
+    ...(stemsOn && !streamed ? [{ label: tr('stems.menu'), icon: <Layers />, onSelect: () => useStems.getState().openSheet(track) }] : []),
     ...(track.album ? [{ label: tr('tl.goAlbum'), icon: <Disc3 />, onSelect: () => go({ name: 'album', id: track.album!.id }) }] : []),
-    ...(track.artists[0] ? [{ label: tr('tl.goArtist'), icon: <UserRound />, onSelect: () => go({ name: 'artist', id: track.artists[0]!.id }) }] : [])
+    ...(track.artists[0] && !streamed ? [{ label: tr('tl.goArtist'), icon: <UserRound />, onSelect: () => go({ name: 'artist', id: track.artists[0]!.id }) }] : [])
   ]
 
   const activate = (): void => {

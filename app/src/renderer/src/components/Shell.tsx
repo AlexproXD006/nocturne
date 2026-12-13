@@ -137,10 +137,10 @@ export function TopBar({ children, solid }: { children?: ReactNode; solid?: bool
   return (
     <div className={cx('safe-top sticky top-0 z-20 flex min-h-16 items-center gap-3 px-4 transition-colors md:px-6', solid ? 'g-top bg-ink-900/90 backdrop-blur-xl' : 'bg-transparent')}>
       <div className="hidden gap-2 md:flex">
-        <IconButton label={t('nav.back')} onClick={back} disabled={!canBack} className="bg-black/40">
+        <IconButton label={t('nav.back')} onClick={back} disabled={!canBack} className="cg-iconbtn bg-black/40">
           <ChevronLeft className="h-5 w-5" />
         </IconButton>
-        <IconButton label={t('nav.forward')} onClick={forward} disabled={!canForward} className="bg-black/40">
+        <IconButton label={t('nav.forward')} onClick={forward} disabled={!canForward} className="cg-iconbtn bg-black/40">
           <ChevronRight className="h-5 w-5" />
         </IconButton>
       </div>
@@ -151,7 +151,7 @@ export function TopBar({ children, solid }: { children?: ReactNode; solid?: bool
           const r = e.currentTarget.getBoundingClientRect()
           open(r.right - 210, r.bottom + 6)
         }}
-        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-black/40 p-0.5 hover:scale-105"
+        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-black/40 p-0.5 hover:scale-105 cg-iconbtn"
       >
         {user?.avatar?.length ? (
           <Artwork images={user.avatar} size={32} round className="h-8 w-8" />

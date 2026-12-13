@@ -15,16 +15,19 @@ import { Artwork, EmptyState, ErrorState, Spinner, cx } from '../components/comm
 import { TrackList } from '../components/TrackList'
 import { artistNames } from '../lib/format'
 import { Page } from './Page'
+import { YoutubeResults } from '../components/YoutubeResults'
+import { useYoutubeAllowed } from '../lib/youtube'
 import { useT, type MessageKey } from '../i18n'
 
-type Filter = 'all' | 'tracks' | 'albums' | 'artists' | 'playlists' | 'lyrics'
+type Filter = 'all' | 'tracks' | 'albums' | 'artists' | 'playlists' | 'lyrics' | 'youtube'
 const FILTERS: { id: Filter; label: MessageKey }[] = [
   { id: 'all', label: 'search.all' },
   { id: 'tracks', label: 'search.songs' },
   { id: 'albums', label: 'search.albums' },
   { id: 'artists', label: 'search.artists' },
   { id: 'playlists', label: 'search.playlists' },
-  { id: 'lyrics', label: 'search.lyrics' }
+  { id: 'lyrics', label: 'search.lyrics' },
+  { id: 'youtube', label: 'yt.filter' }
 ]
 const RECENT_KEY = 'nocturne.recentSearches'
 
@@ -44,6 +47,7 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
   const [results, setResults] = useState<SearchResults | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const ytAllowed = useYoutubeAllowed()
   const lyricsCap = useSession((s) => s.server?.capabilities?.lyricsSearchByText === true)
   const [hits, setHits] = useState<LyricsTextHit[] | null>(null)
   const [hitsError, setHitsError] = useState(false)
@@ -162,7 +166,7 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
       {debounced && (
         <>
           <div className="hide-scrollbar -mx-4 mt-1 mb-6 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0" role="tablist">
-            {FILTERS.filter((f) => f.id !== 'lyrics' || lyricsCap).map((f) => (
+            {FILTERS.filter((f) => (f.id !== 'lyrics' || lyricsCap) && (f.id !== 'youtube' || ytAllowed)).map((f) => (
               <button
                 key={f.id}
                 role="tab"
@@ -184,7 +188,8 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
             {loading && online && <Spinner className="ml-2 h-5 w-5 self-center" />}
           </div>
           {error && online && !offlineOnly && <ErrorState message={error} />}
-          {(local ?? results) && <Results results={(local ?? results)!} hits={local ? null : hits} hitsError={!local && hitsError} filter={filter === 'lyrics' && !lyricsCap ? 'all' : filter} setFilter={setFilter} query={debounced} />}
+          {(local ?? results) && filter !== 'youtube' && <Results results={(local ?? results)!} hits={local ? null : hits} hitsError={!local && hitsError} filter={filter === 'lyrics' && !lyricsCap ? 'all' : filter} setFilter={setFilter} query={debounced} />}
+          {ytAllowed && online && !offlineOnly && (filter === 'youtube' || filter === 'all') && <YoutubeResults query={debounced} limit={filter === 'youtube' ? 25 : 8} />}
         </>
       )}
     </Page>

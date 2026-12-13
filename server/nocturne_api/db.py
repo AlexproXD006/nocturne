@@ -603,6 +603,31 @@ _MIGRATIONS: list[tuple[int, str]] = [
             analyzed_at TEXT NOT NULL
         );
     """),
+    (20, """
+        -- Server settings (key/value; first user: youtubeStreaming).
+        CREATE TABLE IF NOT EXISTS v1_settings (
+            key        TEXT PRIMARY KEY,
+            value      TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_by TEXT
+        );
+
+        -- YouTube streaming: video id -> library track id (filled when a stream is saved).
+        CREATE TABLE IF NOT EXISTS v1_yt_map (
+            video_id   TEXT PRIMARY KEY,
+            track_id   TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        -- YouTube streaming usage per user (rate limits: searches / plays).
+        CREATE TABLE IF NOT EXISTS v1_yt_usage (
+            id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            kind    TEXT NOT NULL,
+            at      INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_yt_usage ON v1_yt_usage(user_id, kind, at);
+    """),
 ]
 
 def migrate() -> None:
@@ -655,6 +680,9 @@ def migrate() -> None:
                 )
             if cols and "password_changed_at" not in cols:
                 conn.execute("ALTER TABLE v1_accounts ADD COLUMN password_changed_at TEXT")
+            # Per-user permission to stream from YouTube (admins always can).
+            if cols and "can_stream_youtube" not in cols:
+                conn.execute("ALTER TABLE v1_accounts ADD COLUMN can_stream_youtube INTEGER NOT NULL DEFAULT 0")
             # Optional e-mail (welcome / password reset) and e-mail language.
             if cols and "email" not in cols:
                 conn.execute("ALTER TABLE v1_accounts ADD COLUMN email TEXT")

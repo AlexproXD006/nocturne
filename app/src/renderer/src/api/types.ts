@@ -28,6 +28,14 @@ export interface Track {
   trackNumber?: number
   discNumber?: number
   liked?: boolean
+  /** 'youtube' = streamed from YouTube (id `yt:<videoId>`), not a library track. */
+  source?: 'youtube'
+  /** Streamed items: signed audio URL (also resolvable through GET /v1/tracks/{id}/stream). */
+  streamUrl?: string
+  /** Streamed items: official upload (Topic / VEVO / official audio). */
+  isOfficial?: boolean
+  /** Streamed items: id of the same song in the library, when there is one. */
+  inLibrary?: string | null
 }
 
 export interface Album {
@@ -133,6 +141,8 @@ export interface User {
   mustChangePassword?: boolean
   /** Optional account e-mail (welcome / password-reset messages). */
   email?: string | null
+  /** Effective permission to stream from YouTube (feature enabled and allowed for this user). */
+  canStreamYoutube?: boolean
 }
 
 export interface Session {
@@ -187,6 +197,8 @@ export interface ServerInfo {
     listenbrainz?: boolean
     /** An Instagram Stories App ID is configured (see `integrations.instagramStories`). */
     instagramStories?: boolean
+    /** Optional YouTube streaming is enabled by the admin (see GET /v1/youtube/search). */
+    youtubeStreaming?: boolean
     /** Server implements GET /v1/tracks/{id}/offline-manifest and POST /v1/offline/manifest. */
     offline?: boolean
     /** Server implements GET /v1/tracks/{id}/share-link (universal public link for sharing a song). */
@@ -580,10 +592,45 @@ export interface AdminJob {
 
 export interface AdminUser extends User {
   role: UserRole
+  /** Per-user YouTube streaming permission (admins always can). */
+  canStreamYoutube?: boolean
   createdAt: string
   lastLoginAt?: string | null
   disabled?: boolean
   language?: 'es' | 'en' | null
+}
+
+/** One YouTube search result (GET /v1/youtube/search). */
+export interface YoutubeResult {
+  /** The video id (the track id is `yt:<id>`). */
+  id: string
+  title: string
+  artist: string
+  durationMs: number
+  thumbnail: string
+  /** Square-cropped covers served by the server. */
+  artwork?: Image[]
+  /** Topic / VEVO / official audio. */
+  isOfficial: boolean
+  /** Library track id when the song is already in the library. */
+  inLibrary: string | null
+}
+
+export interface YoutubeSaveJob {
+  id: string
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+  progress?: number | null
+  error?: string | null
+  trackIds: string[]
+}
+
+export interface YoutubeSaveResponse {
+  job: YoutubeSaveJob
+  inLibrary: string | null
+}
+
+export interface AdminSettings {
+  youtubeStreaming: boolean
 }
 
 /** Outcome of an account e-mail the server tried to send (failures never fail the request). */
@@ -621,6 +668,8 @@ export interface UpdateUserInput {
   email?: string | null
   /** Only with `password`: e-mail the new temporary password. */
   sendEmail?: boolean
+  /** Per-user permission to stream from YouTube. */
+  canStreamYoutube?: boolean
 }
 
 export interface DiagnosticReport {

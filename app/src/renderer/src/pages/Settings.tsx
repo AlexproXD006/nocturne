@@ -18,6 +18,8 @@ import { ListenBrainzSettings, useListenBrainzEnabled } from '../components/List
 import { isPrerelease } from '../lib/version'
 import { Row, Segmented, Toggle } from './SettingsControls'
 import { AdaptiveSettingsPanel } from './AdaptiveSettings'
+import { ClearGlassPanel } from './ClearGlassSettings'
+import { ThemePicker } from './ThemePicker'
 import { OfflineSettingsRows } from './OfflineSettings'
 import { useT, type MessageKey } from '../i18n'
 
@@ -63,77 +65,6 @@ const MOTION: { id: MotionPref; label: MessageKey }[] = [
   { id: 'reduced', label: 'set.motion.reduced' },
   { id: 'full', label: 'set.motion.full' }
 ]
-
-// Preview-only swatch colours (background = ink-950, bars = fg) per theme,
-// mirroring the override blocks in styles.css. The accent dot uses the live
-// accent, so it is not duplicated here.
-const THEME_PREVIEW: Record<ThemeId, { bg: string; fg: string }> = {
-  glass: {
-    bg: 'radial-gradient(90% 90% at 15% 0%, rgb(143 180 255 / 0.55) 0%, transparent 60%), radial-gradient(80% 80% at 100% 100%, rgb(86 70 200 / 0.5) 0%, transparent 60%), #070a12',
-    fg: '#eef2fa'
-  },
-  dark: { bg: '#08080b', fg: '#f3f3f6' },
-  adaptive: {
-    bg: 'radial-gradient(120% 90% at 20% 10%, #ff7a5c 0%, transparent 55%), radial-gradient(100% 80% at 100% 100%, #7b5cff 0%, transparent 60%), #07070a',
-    fg: '#f3f3f6'
-  },
-  oled: { bg: '#000000', fg: '#f3f3f6' },
-  dim: { bg: '#15202b', fg: '#f0f3f5' },
-  midnight: { bg: '#0a0e1a', fg: '#eef1f8' },
-  dracula: { bg: '#282a36', fg: '#f8f8f2' },
-  nord: { bg: '#2e3440', fg: '#eceff4' },
-  tokyonight: { bg: '#1a1b26', fg: '#c0caf5' },
-  catppuccin: { bg: '#1e1e2e', fg: '#cdd6f4' },
-  rosepine: { bg: '#191724', fg: '#e0def4' },
-  gruvbox: { bg: '#1d2021', fg: '#ebdbb2' }
-}
-
-function ThemePicker({ value, accentRgb, onChange }: { value: ThemeId; accentRgb: string; onChange: (id: ThemeId) => void }): ReactNode {
-  const tr = useT()
-  return (
-    <div role="radiogroup" aria-label={tr('set.theme')} className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-3 sm:w-[22rem]">
-      {THEMES.map((t) => {
-        const preview = THEME_PREVIEW[t.id]
-        const selected = value === t.id
-        return (
-          <button
-            key={t.id}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            aria-label={tr(t.labelKey)} title={tr(t.labelKey)}
-            onClick={() => onChange(t.id)}
-            className={cx(
-              'group flex flex-col items-center gap-1.5 rounded-xl p-1.5 transition-colors',
-              selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]'
-            )}
-          >
-            <span
-              aria-hidden
-              className={cx(
-                'relative flex h-12 w-full flex-col justify-end gap-1 overflow-hidden rounded-lg p-2 ring-1 ring-inset ring-white/10 transition-shadow',
-                selected && 'ring-2 ring-accent'
-              )}
-              style={{ background: preview.bg }}
-            >
-              <span className="h-1.5 w-8 rounded-full" style={{ background: preview.fg }} />
-              <span className="flex items-center gap-1">
-                <span className="h-1.5 w-5 rounded-full opacity-60" style={{ background: preview.fg }} />
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: `rgb(${accentRgb})` }} />
-              </span>
-              {selected && (
-                <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-ink-950">
-                  <Check className="h-3 w-3" strokeWidth={3} />
-                </span>
-              )}
-            </span>
-            <span className={cx('text-[12px] font-medium', selected ? 'text-fg' : 'text-fg-muted')}>{tr(t.labelKey)}</span>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
 
 function AccentPicker({ value, onChange }: { value: AccentId; onChange: (id: AccentId) => void }): ReactNode {
   const tr = useT()
@@ -281,7 +212,7 @@ function UpdatesSection(): ReactNode {
 
 export function SettingsPage(): ReactNode {
   const tr = useT()
-  const { crossfade, visualizer, motion, lyrics, theme, accent, autoplay, lyricsInCar, update } = useSettings()
+  const { crossfade, visualizer, motion, lyrics, theme, accent, autoplay, lyricsInCar, clear, update } = useSettings()
   const session = useSession((s) => s.session)
   const server = useSession((s) => s.server)
   const lastServerUrl = useSession((s) => s.lastServerUrl)
@@ -294,6 +225,8 @@ export function SettingsPage(): ReactNode {
   const fadeId = useId()
   const langId = useId()
   const serverUrl = session?.serverUrl || lastServerUrl
+  // With scheme 'system' the card that matches the device's current look is the highlighted one.
+  const clearCardScheme = clear.scheme === 'system' ? (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : clear.scheme
 
   return (
     <Page>
@@ -359,10 +292,13 @@ export function SettingsPage(): ReactNode {
           <Row label={tr('set.theme')} hint={tr('set.themeHint')}>
             <ThemePicker
               value={theme}
+              clearScheme={clearCardScheme}
               accentRgb={accentRgb(accent) ?? ACCENTS.coral.rgb}
               onChange={(id) => update({ theme: id })}
+              onPickClear={(scheme) => update({ theme: 'clear', clear: { ...clear, scheme } })}
             />
           </Row>
+          {theme === 'clear' && <ClearGlassPanel />}
           {theme === 'adaptive' ? (
             <>
               <Row
@@ -371,7 +307,7 @@ export function SettingsPage(): ReactNode {
               <AdaptiveSettingsPanel />
             </>
           ) : (
-            <Row label={tr('set.accent')} hint={tr('set.accentHint')}>
+            <Row label={tr('set.accent')} hint={theme === 'clear' ? tr('cg.accentHint') : tr('set.accentHint')}>
               <AccentPicker value={accent} onChange={(id) => update({ accent: id })} />
             </Row>
           )}

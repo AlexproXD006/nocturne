@@ -9,6 +9,7 @@ import { formatBytes, usageFraction } from './format'
 import { JobRow } from './JobRow'
 import { startBackup, startRescan, useJobs } from './useJobs'
 import { Button, Card, ProgressBar, useTick } from './ui'
+import { YoutubeSettings } from './YoutubeSettings'
 import { useT } from '../../i18n'
 import { formatNumber } from '../../i18n/format'
 
@@ -132,6 +133,8 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: AdminTab) => voi
           <p className="mt-3 text-[13px] text-fg-muted">{tr('adm.ov.rescanHint')}</p>
         </Card>
       </div>
+
+      <YoutubeSettings />
 
       <Card id="signing-title" title={tr('adm.ov.keystore')}>
         <p className="text-[13px] text-fg-muted">

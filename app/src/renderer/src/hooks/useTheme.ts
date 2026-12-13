@@ -25,6 +25,7 @@ export function useTheme(): void {
     root.setAttribute('data-theme', theme)
     // Keep the browser / PWA chrome colour in step with the theme's base surface.
     const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', THEME_CHROME[theme] ?? '#08080b')
+    // Clear Glass sets its own (per light/dark scheme) in useClearGlass.
+    if (meta && theme !== 'clear') meta.setAttribute('content', THEME_CHROME[theme] ?? '#08080b')
   }, [theme])
 }

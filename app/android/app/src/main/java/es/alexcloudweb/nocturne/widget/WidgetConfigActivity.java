@@ -316,6 +316,8 @@ public final class WidgetConfigActivity extends Activity {
                 return R.string.widget_theme_app;
             case WidgetThemes.COVER_ACCENT:
                 return R.string.widget_theme_cover_accent;
+            case "clear":
+                return R.string.widget_theme_clear;
             case "dark":
                 return R.string.widget_theme_dark;
             case "oled":

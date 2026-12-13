@@ -8,7 +8,7 @@ import sys
 import os
 sys.path.insert(0, "/opt/music-server/backend")
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from typing import Optional
 
@@ -93,7 +93,10 @@ async def list_all_songs(
 
 
 @router.get("/library/tracks/{track_id}")
-async def get_track(track_id: str, account: dict = Depends(require_user)):
+async def get_track(track_id: str, request: Request, account: dict = Depends(require_user)):
+    if track_id.startswith("yt:"):
+        from .routes_youtube import item_wire
+        return await item_wire(track_id[3:], request, None, account)
     row = nova_db.get_track(track_id)
     if not row:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
@@ -330,6 +333,10 @@ async def mark_played(
     body: PlayedBody,
     account: dict = Depends(require_user),
 ):
+    if track_id.startswith("yt:"):
+        # Streamed YouTube items are not library tracks: no history / stats / scrobble.
+        from fastapi import Response
+        return Response(status_code=204)
     if not nova_db.get_track(track_id):
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
 

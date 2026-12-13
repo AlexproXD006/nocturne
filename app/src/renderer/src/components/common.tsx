@@ -201,6 +201,7 @@ export function LikeButton({ trackId, serverValue, size = 'sm' }: { trackId: str
   const t = useT()
   const liked = useLikes((s) => s.overrides[trackId] ?? serverValue === true)
   const pending = useLikes((s) => Boolean(s.pending[trackId]))
+  if (trackId.startsWith('yt:')) return null // streamed items are not library tracks: nothing to like
   return (
     <button
       type="button"

@@ -43,7 +43,11 @@ _AUDIO_TYPES = {
 
 
 @router.get("/tracks/{track_id}/stream")
-async def stream_info(track_id: str, account: dict = Depends(require_user)):
+async def stream_info(track_id: str, request: Request, account: dict = Depends(require_user)):
+    if track_id.startswith("yt:"):
+        # Streamed YouTube item: same StreamInfo shape, so native players resolve it like any track.
+        from .routes_youtube import stream_info_for
+        return await stream_info_for(track_id[3:], request, account)
     row = nova_db.get_track(track_id)
     if not row:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
@@ -250,6 +254,10 @@ def _prefer_auto(track_id: str) -> bool:
 
 @router.get("/tracks/{track_id}/lyrics")
 async def get_lyrics(track_id: str, account: dict = Depends(require_user)):
+    if track_id.startswith("yt:"):
+        # Streamed item: lyrics are searched by cleaned title/artist, never stored.
+        from .routes_youtube import lyrics_for
+        return await lyrics_for(track_id[3:], account)
     resp = dict(await _lyrics_payload(track_id))
     resp["offsetMs"] = _lyrics_offset(track_id)
     return resp

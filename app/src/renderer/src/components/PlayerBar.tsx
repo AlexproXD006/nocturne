@@ -6,6 +6,8 @@ import { useHasNowPlaying, useIsRemote, useNowDuration, useNowStatus, useNowTrac
 import { useNav } from '../store/nav'
 import { readPosition, useFrame } from '../hooks/useClock'
 import { Artwork, IconButton, LikeButton, cx } from './common'
+import { SourceBadge } from './SourceBadge'
+import { isStreamed } from '../lib/streamed'
 import { SeekBar, TransportControls, VolumeControl } from './controls'
 import { DevicesButton, ListeningBar, RemoteSuggestion, openDevices } from './Devices'
 import { AddToPlaylistButton } from './Playlists'
@@ -34,13 +36,18 @@ function NowPlayingInfo(): ReactNode {
         >
           {t.title}
         </button>
-        <p className="truncate text-xs text-fg-muted">
+        <p className="flex items-center gap-1.5 truncate text-xs text-fg-muted">
+          <SourceBadge track={t} />
           {t.artists.map((a, i) => (
             <span key={a.id}>
               {i > 0 && ', '}
-              <button type="button" onClick={() => go({ name: 'artist', id: a.id })} className="hover:text-fg hover:underline">
-                {a.name}
-              </button>
+              {isStreamed(t) ? (
+                a.name
+              ) : (
+                <button type="button" onClick={() => go({ name: 'artist', id: a.id })} className="hover:text-fg hover:underline">
+                  {a.name}
+                </button>
+              )}
             </span>
           ))}
         </p>
@@ -124,7 +131,10 @@ export function MiniPlayer(): ReactNode {
         <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-md" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{t.title}</p>
-          <p className="truncate text-xs text-fg-muted">{t.artists.map((a) => a.name).join(', ')}</p>
+          <p className="flex items-center gap-1.5 truncate text-xs text-fg-muted">
+            <SourceBadge track={t} />
+            {t.artists.map((a) => a.name).join(', ')}
+          </p>
         </div>
         {connectActive && (
           <button

@@ -19,7 +19,7 @@ from typing import Optional
 
 from .auth import require_user, optional_user
 from .mapping import track_to_wire, album_to_wire, playlist_to_wire, user_to_wire
-from . import config, lyrics_publish, stems
+from . import config, lyrics_publish, settings_store, stems
 
 import database as nova_db
 
@@ -66,6 +66,7 @@ async def server_info():
             "sources": sources,
             "uploadMaxBytes": config.UPLOAD_MAX_BYTES,
             "instagramStories": bool(instagram_app_id),
+            "youtubeStreaming": settings_store.youtube_enabled(),
         },
     }
     if instagram_app_id:
@@ -217,7 +218,9 @@ async def search(
 @router.get("/me")
 @router.get("/users/me")
 async def get_me(account: dict = Depends(require_user)):
-    return user_to_wire(account)
+    out = user_to_wire(account)
+    out["canStreamYoutube"] = settings_store.can_stream_youtube(account)
+    return out
 
 
 class ChangePasswordBody(BaseModel):

@@ -37,6 +37,7 @@ public final class WidgetThemes {
 
     private static final Theme[] TABLE = {
         new Theme(GLASS, 0x0D1424, 0xEEF2FA, 0x8FB4FF),
+        new Theme("clear", 0x1E1E25, 0xF3F3F7, 0xB8A3FF),
         new Theme(DARK, 0x0E0E12, 0xF3F3F6, 0xFF7A5C),
         new Theme(OLED, 0x000000, 0xF3F3F6, 0xFF7A5C),
         new Theme("dim", 0x1A2735, 0xF0F3F5, 0x7AA2F7),

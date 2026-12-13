@@ -801,6 +801,7 @@ class UpdateUserBody(BaseModel):
     email: Optional[str] = None                # "" / null clears it
     language: Optional[str] = None
     sendEmail: Optional[bool] = None           # with `password`: e-mail the new temporary password
+    canStreamYoutube: Optional[bool] = None    # per-user YouTube streaming permission
 
 
 def _admin_user(r: dict) -> dict:
@@ -815,6 +816,7 @@ def _admin_user(r: dict) -> dict:
         "mustChangePassword": bool(r.get("must_change_password", 0)),
         "email": r.get("email") or None,
         "language": r.get("language") or None,
+        "canStreamYoutube": bool(r.get("can_stream_youtube", 0)),
     }
 
 
@@ -912,6 +914,8 @@ async def update_user(user_id: str, body: UpdateUserBody, account: dict = Depend
         if body.language not in ("es", "en"):
             raise HTTPException(status_code=400, detail={"message": "language must be es or en.", "code": "bad_request"})
         updates.append("language=?"); params.append(body.language)
+    if body.canStreamYoutube is not None:
+        updates.append("can_stream_youtube=?"); params.append(1 if body.canStreamYoutube else 0)
     if body.displayName is not None:
         updates.append("display_name=?"); params.append(body.displayName)
     if body.role is not None:

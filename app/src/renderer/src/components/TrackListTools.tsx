@@ -48,7 +48,7 @@ export function ListToolbar({
     if (open) input.current?.focus()
   }, [open])
   return (
-    <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-10 -mt-1 mb-1 flex min-h-12 items-center gap-2 bg-ink-900/70 px-3 py-1 backdrop-blur-xl md:top-16">
+    <div className="g-tools sticky top-[calc(4rem+env(safe-area-inset-top))] z-10 -mt-1 mb-1 flex min-h-12 items-center gap-2 bg-ink-900/70 px-3 py-1 backdrop-blur-xl md:top-16">
       {searchable && (
         <div className={cx('flex h-10 min-w-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-3', expanded ? 'flex-1 md:max-w-md' : '')}>
           <button type="button" aria-label={tr('ts.search')} onClick={() => setOpen(true)} className="shrink-0 text-fg-muted hover:text-fg">

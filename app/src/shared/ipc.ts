@@ -7,6 +7,7 @@ export const IPC = {
   windowToggleMaximize: 'window:toggle-maximize',
   windowClose: 'window:close',
   windowSetFullscreen: 'window:set-fullscreen',
+  windowSetBackdrop: 'window:set-backdrop',
   windowState: 'window:state',
   appInfo: 'app:info',
   openExternal: 'shell:open-external',
@@ -50,6 +51,21 @@ export interface WindowState {
   focused: boolean
 }
 
+/** Which OS-drawn backdrop a window ended up with ('none' = the renderer paints its own). */
+export type NativeMaterial = 'acrylic' | 'mica' | 'vibrancy' | 'none'
+
+/** Renderer -> main: use a see-through window (Clear Glass) and which colour scheme the OS material should follow. */
+export interface BackdropRequest {
+  enabled: boolean
+  scheme: 'system' | 'light' | 'dark'
+}
+
+export interface BackdropResult {
+  material: NativeMaterial
+  /** True when the change could not be fully applied live and the window should be reopened. */
+  needsRestart: boolean
+}
+
 export interface AppInfo {
   version: string
   platform: string
@@ -69,6 +85,8 @@ export interface NocturneBridge {
     toggleMaximize(): Promise<void>
     close(): Promise<void>
     setFullscreen(on: boolean): Promise<void>
+    /** Turns the OS window material (acrylic / mica / vibrancy) on or off. Optional so older preloads / fakes stay valid. */
+    setBackdrop?(req: BackdropRequest): Promise<BackdropResult>
     onState(listener: (state: WindowState) => void): () => void
   }
   app: {

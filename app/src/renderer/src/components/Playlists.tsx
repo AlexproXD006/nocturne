@@ -6,6 +6,8 @@ import { PLAYLIST_DESCRIPTION_MAX, PLAYLIST_NAME_MAX, type Playlist, type Track 
 import { useResource } from '../hooks/useResource'
 import { useNav } from '../store/nav'
 import { useUi } from '../store/ui'
+import { isStreamed } from '../lib/streamed'
+import { saveToLibrary } from '../lib/youtube'
 import { EDITABLE_PLAYLISTS_KEY, addTracks, createPlaylist, fetchEditablePlaylists, usePlaylistUi, type AddOutcome } from '../store/playlists'
 import { plural } from '../lib/format'
 import { Button, Field, InlineError, inputClass } from '../pages/admin/ui'
@@ -287,7 +289,9 @@ export function AddToPlaylistDialog({ tracks, label, onClose }: { tracks: Track[
   const playlists = useMemo(() => (list.data ?? []).filter((p) => matches(p, query)), [list.data, query])
 
   const form = usePlaylistForm({ name: '', description: '' }, async (v) => {
-    const created = await createPlaylist(api, { ...v, tracks })
+    // Streamed YouTube items are saved to the library first (server-side), then added to the playlist.
+    const created = await createPlaylist(api, { ...v, tracks: tracks.filter((x) => !isStreamed(x)) })
+    for (const y of tracks.filter(isStreamed)) void saveToLibrary(y, { playlistId: created.id, playlistName: created.name || v.name })
     toast(t('pl.addedTo', { name: created.name || v.name }))
     onClose()
   })
@@ -297,8 +301,9 @@ export function AddToPlaylistDialog({ tracks, label, onClose }: { tracks: Track[
     setBusyId(p.id)
     setError(null)
     try {
-      const res = await addTracks(api, p, tracks)
-      notifyAdd(p, res)
+      const lib = tracks.filter((x) => !isStreamed(x))
+      if (lib.length > 0) notifyAdd(p, await addTracks(api, p, lib))
+      for (const y of tracks.filter(isStreamed)) void saveToLibrary(y, { playlistId: p.id, playlistName: p.name })
       onClose()
     } catch (err) {
       setError(describeError(err))
