@@ -145,6 +145,8 @@ SMTP_FROM_NAME: str = _optional("SMTP_FROM_NAME", "Nocturne")
 SMTP_STARTTLS: bool = _bool("SMTP_STARTTLS", True)
 SMTP_TIMEOUT: float = float(_optional("SMTP_TIMEOUT", "15") or "15")
 SMTP_DAILY_LIMIT: int = int(_optional("NOCTURNE_SMTP_DAILY_LIMIT", "100") or "100")
+# Optional: where admin notifications (new lyrics reports) go. Empty = no notifications.
+ADMIN_NOTIFY_EMAIL: str = _optional("NOCTURNE_ADMIN_NOTIFY_EMAIL")
 
 # ── Spotify account connection + playlist import ──────────────────────────────
 # App credentials (https://developer.spotify.com/dashboard). Both spellings are

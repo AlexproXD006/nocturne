@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Eye, FileText, Loader2, PencilLine, Play, Replace, Search, Trash2, Upload, X } from 'lucide-react'
-import type { AdminTrack, LyricsFormat } from '../../api/types'
+import type { AdminTrack, LyricsCoverage, LyricsFormat } from '../../api/types'
 import { describeError } from '../../api/errors'
 import { artistNames, formatTime } from '../../lib/format'
 import { api, playback } from '../../services'
@@ -9,13 +9,15 @@ import { usePaged } from '../../hooks/usePaged'
 import { Artwork, EmptyState, ErrorState, Spinner } from '../../components/common'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { BulkImport } from './lyrics/BulkImport'
+import { LyricsReports } from './lyrics/LyricsReports'
 import { LyricsEditDialog } from './LyricsEditDialog'
 import { LYRICS_ACCEPT, removeLyrics, uploadLyricsFile } from './lyrics/files'
 import { Button, Card, Chip, ProgressBar, inputClass, useDebounced } from './ui'
 import { useT } from '../../i18n'
-import { formatNumber } from '../../i18n/format'
+import { formatDateTime, formatNumber } from '../../i18n/format'
+import type { LyricsRetryStatus } from '../../api/types'
 
-type Filter = 'missing' | 'present'
+type Filter = 'missing' | 'present' | 'unsynced'
 
 function play(t: AdminTrack, name: string): void {
   void playback.playTracks([t], 0, { type: 'tracks', name })
@@ -35,6 +37,8 @@ function Row({ track, format, children }: { track: AdminTrack; format?: LyricsFo
       </div>
       <span className="hidden w-10 shrink-0 text-right text-[13px] text-fg-muted tabular-nums sm:block">{formatTime(track.duration)}</span>
       {format && <Chip tone={format === 'ttml' ? 'accent' : 'neutral'}>{format}</Chip>}
+      {track.lyricsStatus === 'plain' && <Chip tone="warn">{tr('ly.plainOnly')}</Chip>}
+      {track.lyricsSource && track.lyricsSource !== 'stored' && <Chip>{tr(`ly.src.${track.lyricsSource}` as 'ly.src.auto')}</Chip>}
       <div className="flex shrink-0 items-center gap-1.5">{children}</div>
     </li>
   )
@@ -147,40 +151,108 @@ function PagedList({
   )
 }
 
+const SEGMENTS = [
+  { key: 'synced', color: 'bg-[#5fd698]', label: 'ly.segSynced' },
+  { key: 'plain', color: 'bg-[#ffc15e]', label: 'ly.segPlain' },
+  { key: 'instrumental', color: 'bg-white/35', label: 'ly.segInstrumental' },
+  { key: 'none', color: 'bg-[#ff8f93]', label: 'ly.segNone' }
+] as const
+
 function Coverage({ nonce }: { nonce: number }): ReactNode {
   const tr = useT()
-  const [counts, setCounts] = useState<{ missing: number; present: number } | null>(null)
+  const [cov, setCov] = useState<LyricsCoverage | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const ctrl = new AbortController()
     setError(null)
-    Promise.all([
-      api.adminTracks({ lyrics: 'missing', limit: 1, signal: ctrl.signal }),
-      api.adminTracks({ lyrics: 'present', limit: 1, signal: ctrl.signal })
-    ]).then(
-      ([missing, present]) => setCounts({ missing: missing.total, present: present.total }),
-      (err: unknown) => {
-        if (!ctrl.signal.aborted) setError(describeError(err))
-      }
-    )
+    const legacy = (): Promise<LyricsCoverage> =>
+      Promise.all([
+        api.adminTracks({ lyrics: 'missing', limit: 1, signal: ctrl.signal }),
+        api.adminTracks({ lyrics: 'present', limit: 1, signal: ctrl.signal })
+      ]).then(([missing, present]) => ({
+        total: missing.total + present.total,
+        synced: present.total,
+        plain: 0,
+        instrumental: 0,
+        none: missing.total,
+        withLyrics: present.total,
+        bySource: { stored: present.total, lrcFile: 0, auto: 0, novaLrc: 0 }
+      }))
+    // Older servers only know the stored-lyrics counts.
+    Promise.resolve()
+      .then(() => api.adminLyricsCoverage(ctrl.signal))
+      .catch(() => (ctrl.signal.aborted ? Promise.reject(new Error('aborted')) : legacy()))
+      .then(
+        (c) => !ctrl.signal.aborted && setCov(c),
+        (err: unknown) => {
+          if (!ctrl.signal.aborted) setError(describeError(err))
+        }
+      )
     return () => ctrl.abort()
   }, [nonce])
 
   if (error) return <p role="alert" className="text-sm text-[#ff9b9b]">{error}</p>
-  if (!counts) return <div className="h-12" aria-busy="true" />
-  const total = counts.missing + counts.present
+  if (!cov) return <div className="h-12" aria-busy="true" />
+  const total = cov.total
   return (
     <div data-testid="lyrics-coverage">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm">
-          <span className="text-2xl font-extrabold tabular-nums">{formatNumber(counts.present)}</span>{' '}
+          <span className="text-2xl font-extrabold tabular-nums">{formatNumber(cov.withLyrics)}</span>{' '}
           <span className="text-fg-muted">{tr('ly.ofTotal', { total })}</span>
         </p>
-        <p className="text-[13px] text-fg-muted tabular-nums">{tr('ly.missingCount', { count: counts.missing })}</p>
+        <p className="text-[13px] text-fg-muted tabular-nums">{tr('ly.missingCount', { count: cov.none })}</p>
       </div>
-      <ProgressBar value={total > 0 ? counts.present / total : 0} label={tr('ly.tracksWithLyrics')} tone="good" />
+      <div
+        role="img"
+        aria-label={tr('ly.tracksWithLyrics')}
+        data-testid="lyrics-coverage-bar"
+        className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+      >
+        {SEGMENTS.map((sg) => (cov[sg.key] > 0 && total > 0 ? <div key={sg.key} className={sg.color} style={{ width: `${(cov[sg.key] / total) * 100}%` }} /> : null))}
+      </div>
+      <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-fg-muted" data-testid="lyrics-coverage-legend">
+        {SEGMENTS.filter((sg) => sg.key !== 'instrumental' || cov.instrumental > 0).map((sg) => (
+          <li key={sg.key} className="inline-flex items-center gap-1.5 tabular-nums">
+            <span className={`h-2.5 w-2.5 rounded-full ${sg.color}`} aria-hidden />
+            {tr(sg.label)}: <span className="font-semibold text-fg">{formatNumber(cov[sg.key])}</span>
+          </li>
+        ))}
+      </ul>
+      {cov.bySource && (
+        <p className="mt-2 text-[12px] text-fg-subtle tabular-nums" data-testid="lyrics-coverage-sources">
+          {tr('ly.bySource', { stored: cov.bySource.stored, lrc: cov.bySource.lrcFile, auto: cov.bySource.auto, nova: cov.bySource.novaLrc })}
+        </p>
+      )}
     </div>
+  )
+}
+
+/** One line about the automatic search for missing lyrics; stays hidden on servers without the endpoint. */
+function RetryStatus({ nonce }: { nonce: number }): ReactNode {
+  const tr = useT()
+  const [st, setSt] = useState<LyricsRetryStatus | null>(null)
+  useEffect(() => {
+    const ctrl = new AbortController()
+    Promise.resolve()
+      .then(() => api.adminLyricsRetryStatus(ctrl.signal))
+      .then(
+        (s) => !ctrl.signal.aborted && setSt(s),
+        () => setSt(null)
+      )
+    return () => ctrl.abort()
+  }, [nonce])
+  if (!st) return null
+  return (
+    <p className="mt-2 text-[12px] text-fg-subtle tabular-nums" data-testid="lyrics-retry-status">
+      {tr('ly.retryLine', {
+        last: st.lastRun ? formatDateTime(st.lastRun) : tr('ly.retryNever'),
+        next: st.nextRun ? formatDateTime(st.nextRun) : tr('ly.retryNone'),
+        checked: st.checked,
+        found: st.found
+      })}
+    </p>
   )
 }
 
@@ -195,6 +267,7 @@ export function LyricsTab(): ReactNode {
   const [formats, setFormats] = useState<Readonly<Record<string, LyricsFormat>>>({})
   const [busy, setBusy] = useState<string | null>(null)
   const [missingQuery, setMissingQuery] = useState('')
+  const [missingFilter, setMissingFilter] = useState<'missing' | 'unsynced'>('missing')
   const [presentQuery, setPresentQuery] = useState('')
   const [pendingRemove, setPendingRemove] = useState<AdminTrack | null>(null)
   const [editing, setEditing] = useState<AdminTrack | null>(null)
@@ -275,17 +348,33 @@ export function LyricsTab(): ReactNode {
         <p className="mt-3 text-[13px] text-fg-muted">
           {tr('ly.coverageNote')}
         </p>
+        <RetryStatus nonce={nonce} />
       </Card>
+
+      <LyricsReports onChanged={changed} />
 
       <Card id="lyrics-bulk-title" title={tr('ly.importTitle')}>
         <BulkImport onSaved={onBulkSaved} />
       </Card>
 
       <Card id="lyrics-missing-title" title={tr('ly.missingTitle')}>
+        <div role="group" aria-label={tr('ly.filterLabel')} className="mb-3 inline-flex rounded-full bg-white/[0.08] p-0.5 text-[13px] font-semibold">
+          {(['missing', 'unsynced'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={missingFilter === f}
+              onClick={() => setMissingFilter(f)}
+              className={`rounded-full px-3 py-1 ${missingFilter === f ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'}`}
+            >
+              {tr(f === 'missing' ? 'ly.filterMissing' : 'ly.filterUnsynced')}
+            </button>
+          ))}
+        </div>
         <SearchBox value={missingQuery} onChange={setMissingQuery} label={tr('ly.searchMissing')} />
         {missingPicker.input}
         <PagedList
-          filter="missing"
+          filter={missingFilter}
           query={missingQuery}
           rev={missingRev}
           removed={handled}
@@ -326,9 +415,11 @@ export function LyricsTab(): ReactNode {
               <Button size="sm" icon={<Replace />} busy={busy === t.id} onClick={() => presentPicker.open(t)} aria-label={tr('ly.replaceLabel', { title: t.title })}>
                 <span className="max-md:sr-only">{tr('ly.replace')}</span>
               </Button>
-              <Button size="sm" variant="danger" icon={<Trash2 />} onClick={() => setPendingRemove(t)} aria-label={tr('ly.removeLabel', { title: t.title })}>
-                <span className="max-md:sr-only">{tr('ly.remove')}</span>
-              </Button>
+              {(t.lyricsSource ?? 'stored') === 'stored' && (
+                <Button size="sm" variant="danger" icon={<Trash2 />} onClick={() => setPendingRemove(t)} aria-label={tr('ly.removeLabel', { title: t.title })}>
+                  <span className="max-md:sr-only">{tr('ly.remove')}</span>
+                </Button>
+              )}
             </Row>
           )}
         />

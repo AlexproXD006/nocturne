@@ -40,6 +40,12 @@ def is_configured() -> bool:
     return bool(config.SMTP_HOST and config.SMTP_USER and config.SMTP_PASSWORD and config.SMTP_FROM)
 
 
+def _mask(addr: str) -> str:
+    """j***@example.com: recipients are personal data, keep them out of the logs."""
+    local, _, domain = (addr or "").partition("@")
+    return f"{local[:1]}***@{domain}" if domain else "***"
+
+
 def _scrub(text: str) -> str:
     """Remove the password from any text we might log (defence in depth)."""
     pw = config.SMTP_PASSWORD
@@ -169,12 +175,12 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None, reply_t
                 smtp.quit()
             except Exception:
                 pass
-        log.info("E-mail sent to %s (subject %r)", to, subject)
+        log.info("E-mail sent to %s (subject %r)", _mask(to), subject)
     except MailError:
         raise
     except Exception as exc:  # noqa: BLE001
         err = _explain(exc)
-        log.error("E-mail to %s failed: %s", to, err)
+        log.error("E-mail to %s failed: %s", _mask(to), err)
         raise err from None
 
 

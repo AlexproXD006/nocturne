@@ -289,7 +289,7 @@ async def _lyrics_payload(track_id: str) -> dict:
     from .db import connect
     nc = connect()
     lyric_row = nc.execute(
-        "SELECT format, content FROM v1_lyrics WHERE track_id=?", (track_id,)
+        "SELECT format, content, source, updated_by FROM v1_lyrics WHERE track_id=?", (track_id,)
     ).fetchone()
     nc.close()
 
@@ -298,10 +298,16 @@ async def _lyrics_payload(track_id: str) -> dict:
         content = lyric_row["content"]
         if fmt == "ttml":
             return {"synced": None, "plain": None, "ttml": content}
-        elif fmt == "lrc":
-            return {"synced": content, "plain": None, "ttml": None, "source": "admin"}
+        # "admin" for admin-saved / legacy rows, "user" for lyrics saved by a regular user
+        # (origin = where the text came from: lrclib / genius / lyricsmania / file / manual).
+        src = "user" if lyric_row["source"] not in (None, "admin") else "admin"
+        extra = {"source": src}
+        if lyric_row["source"] is not None:     # rows saved through the editor (legacy rows unchanged)
+            extra.update(origin=lyric_row["source"], editedBy=lyric_row["updated_by"])
+        if fmt == "lrc":
+            return {"synced": content, "plain": None, "ttml": None, **extra}
         elif fmt == "plain":
-            return {"synced": None, "plain": content, "ttml": None, "source": "admin"}
+            return {"synced": None, "plain": content, "ttml": None, **extra}
 
     # .lrc next to the audio: a real (user-provided) one keeps priority. NOVA-made
     # ones (invented 10-s grid / NOVA header) rank below the LRCLIB lyrics and are

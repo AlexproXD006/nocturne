@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ImagePlus, Mic2, Share2, X } from 'lucide-react'
+import { Flag, ImagePlus, Languages, MoreVertical, Mic2, Pencil, Share2, Timer, X } from 'lucide-react'
 import type { Track } from '../api/types'
 import { useLyrics } from '../hooks/useLyrics'
 import { useLyricsOffset } from '../hooks/useLyricsOffset'
+import { useLyricsTranslation, useTranslatePref } from '../hooks/useLyricsTranslation'
+import { useAutoHide } from '../hooks/useAutoHide'
 import { readPosition, useFrame } from '../hooks/useClock'
 import { findActiveLine, lineProgress, type LyricLine, type LyricWord } from '../lyrics/lrc'
 import { OFFSET_STEP_MS, formatOffset, lyricsTime, seekTimeFor } from '../lyrics/offset'
 import { computeGaps, findActiveWord, findGap, wordProgress } from '../lyrics/timing'
-import { playback } from '../services'
+import { playback, useSession } from '../services'
+import { alignTranslation, isHumanTranslation } from '../lyrics/translation'
+import { useTapSync } from '../store/tapSync'
+import { Menu, useMenu, type MenuItem } from './Menu'
+import { LyricsReportDialog } from './LyricsReportDialog'
+import { useLyricsEditor, useLyricsEditorEnabled } from '../store/lyricsEditor'
 import { useNowDuration, useNowPositionTick, useNowStatus } from '../hooks/useNowPlaying'
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { pickImage } from '../lib/url'
 import { ExternalLink, Spinner, cx } from './common'
 import { LyricCard } from './LyricCard'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
 
 /** Maximum number of lyric lines that can go on a shared image. */
 const MAX_SHARE_LINES = 10
@@ -56,6 +63,8 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   const motion = useSettings((s) => s.motion)
   const reduced = prefersReducedMotion(motion)
   const state = useLyrics(track, enabled)
+  const canEdit = useLyricsEditorEnabled()
+  const editorOpen = useLyricsEditor((s) => s.track !== null)
   const seek = playback.seek
   const nowStatus = useNowStatus()
   const playing = nowStatus === 'playing' || nowStatus === 'buffering'
@@ -78,12 +87,22 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   /** Lets the per-frame tick skip auto-scroll while the user is picking lines. */
   const selectingRef = useRef(false)
   selectingRef.current = selecting
+  const moreMenu = useMenu()
+  const [reportOpen, setReportOpen] = useState(false)
+  const reportCap = useSession((s) => s.server?.capabilities?.lyricsReports === true)
+  const translateCap = useSession((s) => s.server?.capabilities?.lyricsTranslation === true)
+  const translateOn = useTranslatePref((s) => s.on) && translateCap
+  const lang = useLanguage()
+  const auto = useAutoHide({ hold: selecting || cardOpen || editorOpen || moreMenu.menu !== null || reportOpen })
+  const ctlCls = cx('no-drag', !reduced && 'transition-opacity duration-300', !auto.visible && 'pointer-events-none opacity-0')
 
   const lyrics = state.status === 'ready' ? state.lyrics : null
   const synced = lyrics?.kind === 'synced' ? lyrics.parsed.lines : null
   const lines = useMemo(() => (lyrics && (lyrics.kind === 'synced' || lyrics.kind === 'plain') ? lyrics.parsed.lines : []), [lyrics])
   const { offsetMs, nudge, reset } = useLyricsOffset(track?.id, lyrics && lyrics.kind !== 'none' ? lyrics.offsetMs : undefined)
   const wordSynced = lyrics?.kind === 'synced' && lyrics.parsed.wordSynced === true
+  const trans = useLyricsTranslation(track?.id, lang, translateOn && lines.length > 0)
+  const aligned = useMemo(() => (trans.status === 'ready' ? alignTranslation(lines, trans.data.lines) : null), [trans, lines])
   const gaps = useMemo(() => (synced ? computeGaps(synced) : []), [synced])
   const gapBefore = useMemo(() => {
     const m = new Map<number, number>()
@@ -188,6 +207,32 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
 
   const big = size === 'lg'
 
+  const moreItems: MenuItem[] = []
+  if (track && lines.length > 0) {
+    if (translateCap) {
+      moreItems.push({
+        label: tr(translateOn ? 'ltr.menuOff' : 'ltr.menu'),
+        icon: <Languages />,
+        onSelect: () => useTranslatePref.getState().set(!translateOn)
+      })
+    }
+    if (canEdit && !wordSynced) {
+      moreItems.push({
+        label: tr('sync.entry'),
+        icon: <Timer />,
+        onSelect: () => useTapSync.getState().open({ track, mode: 'sync', texts: lines.map((l) => l.text.trim()).filter(Boolean), offsetMs })
+      })
+      if (synced) {
+        moreItems.push({
+          label: tr('sync.entryTune'),
+          icon: <Timer />,
+          onSelect: () => useTapSync.getState().open({ track, mode: 'tune', lines: synced.map((l) => ({ text: l.text, time: l.time })), offsetMs })
+        })
+      }
+    }
+    if (reportCap) moreItems.push({ label: tr('lrep.menu'), icon: <Flag />, onSelect: () => setReportOpen(true) })
+  }
+
   const toggleShareLine = (i: number): void => {
     setSelected((prev) => {
       if (prev.includes(i)) return prev.filter((x) => x !== i)
@@ -224,7 +269,20 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   if (state.status === 'error') return <LyricsMessage big={big}>{tr('lyr.error')}</LyricsMessage>
   if (lyrics?.kind === 'instrumental') return <LyricsMessage big={big}>{tr('lyr.instrumental')}</LyricsMessage>
   if (!lyrics || lyrics.kind === 'none' || lines.length === 0) {
-    return <LyricsMessage big={big}>{tr('lyr.none')}</LyricsMessage>
+    return (
+      <LyricsMessage big={big}>
+        {tr('lyr.none')}
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => useLyricsEditor.getState().open(track)}
+            className="no-drag mx-auto mt-4 flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2 text-sm font-semibold text-fg transition-colors hover:bg-white/[0.14] active:scale-95"
+          >
+            <Pencil className="h-4 w-4" /> {tr('lyr.addLyrics')}
+          </button>
+        )}
+      </LyricsMessage>
+    )
   }
 
   const renderLine = (line: LyricLine, i: number): ReactNode => {
@@ -235,7 +293,9 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
     const end = line.align === 'end'
     const picked = selecting && selected.includes(i)
     const selectable = selecting && !empty
+    const translated = aligned?.[i] ?? null
     return (
+      <>
       <p
         key={`${i}:${line.time}`}
         ref={(el) => {
@@ -284,11 +344,26 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         )}
         {!hasWords && wordSynced && line.background?.text && <span className="lyric-bg">{line.background.text}</span>}
       </p>
+      {translated && (
+        <p
+          data-testid="lyric-translation"
+          lang={trans.status === 'ready' ? trans.data.lang : undefined}
+          className={cx(
+            'font-semibold tracking-tight transition-colors duration-300',
+            big ? '-mt-3 mb-5 text-[clamp(1.05rem,2vw,1.5rem)] leading-snug' : '-mt-2.5 mb-3.5 text-base leading-snug',
+            end && 'text-right',
+            isActive ? 'text-fg/70' : 'text-fg/40'
+          )}
+        >
+          {translated}
+        </p>
+      )}
+      </>
     )
   }
 
   return (
-    <div className={cx('relative flex h-full flex-col', reduced && 'lyrics-reduced')}>
+    <div className={cx('relative flex h-full flex-col', reduced && 'lyrics-reduced')} data-controls={auto.visible ? 'shown' : 'hidden'} {...auto.rootProps}>
     {/* Reserved strip for the overlay controls (offset pill, share): lines never scroll under it. */}
     <div className="h-14 shrink-0" aria-hidden data-testid="lyrics-controls-strip" />
     <div
@@ -328,6 +403,11 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           </p>
         )}
         {lyrics.source === 'ttml' && <p className="mt-10 text-xs font-normal text-fg-subtle">{tr('lyr.fromLibrary')}</p>}
+        {trans.status === 'ready' && (
+          <p className="mt-2 text-xs font-normal text-fg-subtle" data-testid="lyrics-translation-source">
+            {tr('ltr.source', { source: isHumanTranslation(trans.data.source) ? tr('ltr.srcGenius') : tr('ltr.srcMachine') })}
+          </p>
+        )}
       </div>
     </div>
 
@@ -336,7 +416,8 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         <div
           role="group"
           aria-label={tr('lyr.offsetGroup')}
-          className="no-drag absolute left-3 top-3 z-20 inline-flex items-center gap-0.5 rounded-full bg-ink-800/95 px-1 py-1 text-xs text-fg-muted shadow-lg shadow-black/30 backdrop-blur"
+          {...auto.controlProps}
+          className={cx(ctlCls, 'absolute left-3 top-3 z-20 inline-flex items-center gap-0.5 rounded-full bg-ink-800/95 px-1 py-1 text-xs text-fg-muted shadow-lg shadow-black/30 backdrop-blur')}
         >
           <button
             type="button"
@@ -372,6 +453,62 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         </div>
       )}
 
+      {translateOn && (trans.status === 'loading' || trans.status === 'error') && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
+          <div
+            role={trans.status === 'error' ? 'alert' : 'status'}
+            className="pointer-events-auto inline-flex items-center gap-3 rounded-full bg-ink-800/95 px-4 py-2 text-sm text-fg-muted shadow-lg shadow-black/30 backdrop-blur"
+          >
+            {trans.status === 'loading' ? (
+              <>
+                <Spinner className="h-4 w-4" /> {tr('ltr.loading')}
+              </>
+            ) : (
+              <>
+                {tr('ltr.error')}
+                <button type="button" onClick={trans.retry} className="font-semibold text-fg underline-offset-2 hover:underline">
+                  {tr('ltr.retry')}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* More: translate, sync, fine-tune, report. */}
+      {!selecting && moreItems.length > 0 && (
+        <button
+          type="button"
+          aria-label={tr('lyr.more')}
+          title={tr('lyr.more')}
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            moreMenu.open(r.left, r.bottom + 6)
+          }}
+          {...auto.controlProps}
+          className={cx(ctlCls, 'absolute right-[7.25rem] top-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95', !canEdit && 'right-16')}
+        >
+          <MoreVertical className="h-5 w-5" />
+        </button>
+      )}
+      {moreMenu.menu && <Menu x={moreMenu.menu.x} y={moreMenu.menu.y} items={moreItems} onClose={moreMenu.close} />}
+      {reportOpen && track && <LyricsReportDialog track={track} onClose={() => setReportOpen(false)} />}
+
+      {/* Edit lyrics (every signed-in user). */}
+      {!selecting && canEdit && (
+        <button
+          type="button"
+          aria-label={tr('lyr.edit')}
+          title={tr('lyr.edit')}
+          onClick={() => useLyricsEditor.getState().open(track!)}
+          {...auto.controlProps}
+          className={cx(ctlCls, 'absolute right-16 top-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
+        >
+          <Pencil className="h-5 w-5" />
+        </button>
+      )}
+
       {/* Share-as-image controls (overlay, do not scroll with lyrics). */}
       {!selecting && (
         <button
@@ -379,7 +516,8 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           aria-label={tr('lyr.shareLabel')}
           title={tr('lyr.share')}
           onClick={startSelecting}
-          className="no-drag absolute right-3 top-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95"
+          {...auto.controlProps}
+          className={cx(ctlCls, 'absolute right-3 top-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
         >
           <Share2 className="h-5 w-5" />
         </button>
@@ -476,7 +614,7 @@ function LyricsMessage({ children, big }: { children: ReactNode; big: boolean })
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-fg-muted">
       <Mic2 className={big ? 'h-10 w-10' : 'h-7 w-7'} strokeWidth={1.4} />
-      <p className={big ? 'text-lg' : 'text-sm'}>{children}</p>
+      <div className={big ? 'text-lg' : 'text-sm'}>{children}</div>
     </div>
   )
 }

@@ -2,6 +2,25 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.4 — 2026-12-13
+
+**Letras: buscar, sincronizar, traducir y reportar** · android, windows, linux, ios
+
+### Novedades
+
+- Buscar letras en LRCLIB, Genius y LyricsMania y añadirlas a cualquier canción (Texto, Archivo o Buscar en línea), para todos los usuarios.
+- Sincronizar letras tocando la pantalla, con ajuste fino línea a línea; opción de compartirlas con LRCLIB.
+- Traducir la letra (traducción de la comunidad de Genius o traducción automática en tu servidor).
+- Buscar canciones por una frase de la letra («En la letra»).
+- Reportar «Letra incorrecta»: el admin recibe un aviso por correo y lo revisa en Admin → Letras, con historial para deshacer cambios.
+- Si no hay letra en LRCLIB, el servidor la busca solo en otras fuentes y lo reintenta cada 6 horas.
+- Los controles de sincronización de la letra se ocultan solos y aparecen al mover el ratón o tocar.
+
+### Correcciones
+
+- Admin → Letras cuenta todas las letras (antes solo las subidas a mano) y muestra cuáles faltan de verdad.
+- Las horas de las tareas de Admin ya son correctas.
+
 ## 1.1.3 — 2026-12-12
 
 **Correos de bienvenida y recuperar contraseña** · android, windows, linux, ios

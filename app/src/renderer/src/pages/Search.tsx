@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Clock, Play, Search as SearchIcon, X } from 'lucide-react'
-import { api, playback, useConnectivity, useOffline } from '../services'
+import { api, playback, useConnectivity, useOffline, useSession } from '../services'
+import { playTrackFrom } from '../player/playFrom'
+import { parseSnippet } from '../lyrics/translation'
+import { useUi } from '../store/ui'
 import { ArrowDownToLine } from 'lucide-react'
 import { searchStored } from '../lib/offline/localSearch'
-import type { SearchResults } from '../api/types'
+import type { LyricsTextHit, SearchResults } from '../api/types'
 import { describeError, isAbort } from '../api/errors'
 import { readJson, writeJson } from '../lib/storage'
 import { useNav } from '../store/nav'
@@ -14,13 +17,14 @@ import { artistNames } from '../lib/format'
 import { Page } from './Page'
 import { useT, type MessageKey } from '../i18n'
 
-type Filter = 'all' | 'tracks' | 'albums' | 'artists' | 'playlists'
+type Filter = 'all' | 'tracks' | 'albums' | 'artists' | 'playlists' | 'lyrics'
 const FILTERS: { id: Filter; label: MessageKey }[] = [
   { id: 'all', label: 'search.all' },
   { id: 'tracks', label: 'search.songs' },
   { id: 'albums', label: 'search.albums' },
   { id: 'artists', label: 'search.artists' },
-  { id: 'playlists', label: 'search.playlists' }
+  { id: 'playlists', label: 'search.playlists' },
+  { id: 'lyrics', label: 'search.lyrics' }
 ]
 const RECENT_KEY = 'nocturne.recentSearches'
 
@@ -40,6 +44,9 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
   const [results, setResults] = useState<SearchResults | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const lyricsCap = useSession((s) => s.server?.capabilities?.lyricsSearchByText === true)
+  const [hits, setHits] = useState<LyricsTextHit[] | null>(null)
+  const [hitsError, setHitsError] = useState(false)
   const [recent, setRecent] = useState<string[]>(() => readJson<string[]>(RECENT_KEY, [], (v): v is string[] => Array.isArray(v)))
   const debounced = useDebounced(query.trim(), 250)
   const replace = useNav((s) => s.replace)
@@ -71,6 +78,18 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
       .search(debounced, { limit: 30, signal: ctrl.signal })
       .then((r) => {
         setResults(r)
+        setHits(lyricsCap ? (r.lyrics ?? null) : null)
+        setHitsError(false)
+        if (lyricsCap && !r.lyrics) {
+          api.searchLyricsText(debounced, { limit: 20, signal: ctrl.signal }).then(
+            (h) => {
+              if (!ctrl.signal.aborted) setHits(h)
+            },
+            () => {
+              if (!ctrl.signal.aborted) setHitsError(true)
+            }
+          )
+        }
         replace({ name: 'search', q: debounced })
         const next = [debounced, ...recent.filter((x) => x.toLowerCase() !== debounced.toLowerCase())].slice(0, 8)
         setRecent(next)
@@ -84,7 +103,7 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
       })
     return () => ctrl.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced, online])
+  }, [debounced, online, lyricsCap])
 
   const header = (
     <div className="relative max-w-md">
@@ -143,7 +162,7 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
       {debounced && (
         <>
           <div className="hide-scrollbar -mx-4 mt-1 mb-6 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0" role="tablist">
-            {FILTERS.map((f) => (
+            {FILTERS.filter((f) => f.id !== 'lyrics' || lyricsCap).map((f) => (
               <button
                 key={f.id}
                 role="tab"
@@ -165,14 +184,67 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
             {loading && online && <Spinner className="ml-2 h-5 w-5 self-center" />}
           </div>
           {error && online && !offlineOnly && <ErrorState message={error} />}
-          {(local ?? results) && <Results results={(local ?? results)!} filter={filter} query={debounced} />}
+          {(local ?? results) && <Results results={(local ?? results)!} hits={local ? null : hits} hitsError={!local && hitsError} filter={filter === 'lyrics' && !lyricsCap ? 'all' : filter} setFilter={setFilter} query={debounced} />}
         </>
       )}
     </Page>
   )
 }
 
-function Results({ results, filter, query }: { results: SearchResults; filter: Filter; query: string }): ReactNode {
+/** One "in the lyrics" hit: the matched words are highlighted, always rendered as text. */
+export function LyricsHitRow({ hit, query }: { hit: LyricsTextHit; query: string }): ReactNode {
+  const tr = useT()
+  const play = (): void => {
+    void playTrackFrom(hit.track, hit.lineStart, { type: 'search', id: query, name: `“${query}”` })
+    const ui = useUi.getState()
+    if (ui.panel !== 'lyrics') ui.togglePanel('lyrics')
+  }
+  return (
+    <li>
+      <button
+        type="button"
+        data-testid="lyrics-hit"
+        aria-label={tr('search.lyricsPlay', { title: hit.track.title })}
+        onClick={play}
+        className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-white/[0.07] active:scale-[0.99]"
+      >
+        <Artwork images={hit.track.artwork} size={48} className="h-12 w-12 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{hit.track.title}</span>
+          <span className="block truncate text-[13px] text-fg-muted">{artistNames(hit.track.artists)}</span>
+          <span className="mt-0.5 block text-[13px] leading-snug text-fg-muted" data-testid="lyrics-hit-snippet">
+            {parseSnippet(hit.snippet).map((p, i) =>
+              p.hit ? (
+                <mark key={i} className="rounded bg-accent/25 px-0.5 font-semibold text-fg">
+                  {p.text}
+                </mark>
+              ) : (
+                <span key={i}>{p.text}</span>
+              )
+            )}
+          </span>
+        </span>
+        <Play className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
+      </button>
+    </li>
+  )
+}
+
+function Results({
+  results,
+  hits,
+  hitsError,
+  filter,
+  setFilter,
+  query
+}: {
+  results: SearchResults
+  hits: LyricsTextHit[] | null
+  hitsError: boolean
+  filter: Filter
+  setFilter: (f: Filter) => void
+  query: string
+}): ReactNode {
   const tr = useT()
   const go = useNav((s) => s.go)
   const playTracks = playback.playTracks
@@ -180,10 +252,19 @@ function Results({ results, filter, query }: { results: SearchResults; filter: F
   const albums = results.albums.map((item) => ({ kind: 'album' as const, item }))
   const artists = results.artists.map((item) => ({ kind: 'artist' as const, item }))
   const playlists = results.playlists.map((item) => ({ kind: 'playlist' as const, item }))
-  const empty = !results.tracks.length && !albums.length && !artists.length && !playlists.length
+  const empty = !results.tracks.length && !albums.length && !artists.length && !playlists.length && !(hits?.length)
 
   if (empty) return <EmptyState icon={<SearchIcon className="h-9 w-9" strokeWidth={1.4} />} title={tr('search.noResults', { query })} hint={tr('search.noResultsHint')} />
 
+  if (filter === 'lyrics') {
+    return hitsError ? (
+      <ErrorState message={tr('search.lyricsError')} />
+    ) : hits?.length ? (
+      <ul className="fade-up max-w-3xl">{hits.map((h, i) => <LyricsHitRow key={`${h.track.id}:${i}`} hit={h} query={query} />)}</ul>
+    ) : (
+      <EmptyState icon={<SearchIcon className="h-9 w-9" strokeWidth={1.4} />} title={tr('search.noResults', { query })} hint={tr('search.noResultsHint')} />
+    )
+  }
   if (filter === 'tracks') return <TrackList tracks={results.tracks} context={ctx} />
   if (filter === 'albums') return <CardGrid cards={albums} />
   if (filter === 'artists') return <CardGrid cards={artists} />
@@ -228,6 +309,19 @@ function Results({ results, filter, query }: { results: SearchResults; filter: F
           </section>
         )}
       </div>
+      {hits && hits.length > 0 && (
+        <section className="mb-8 max-w-3xl" data-testid="lyrics-hits">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-xl font-bold tracking-tight">{tr('search.lyrics')}</h2>
+            {hits.length > 4 && (
+              <button type="button" onClick={() => setFilter('lyrics')} className="text-sm text-fg-muted hover:text-fg">
+                {tr('search.seeAll')}
+              </button>
+            )}
+          </div>
+          <ul>{hits.slice(0, 4).map((h, i) => <LyricsHitRow key={`${h.track.id}:${i}`} hit={h} query={query} />)}</ul>
+        </section>
+      )}
       <Shelf title={tr('search.artists')} cards={artists} />
       <Shelf title={tr('search.albums')} cards={albums} />
       <Shelf title={tr('search.playlists')} cards={playlists} />

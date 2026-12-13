@@ -21,7 +21,8 @@ vi.mock('@/services', async () => {
   const state = { seek: h.seek, status: 'paused', duration: 200, position: 0 }
   const usePlayer = Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state })
   const { connectMocks } = await import('../helpers/services-mock')
-  return { usePlayer, getEngine: () => null, api: { setLyricsOffset: h.setLyricsOffset }, ...connectMocks(usePlayer) }
+  const useSession = (sel: (s: unknown) => unknown) => sel({ server: { capabilities: { lyrics: true, lyricsEditor: true } } })
+  return { usePlayer, useSession, getEngine: () => null, api: { setLyricsOffset: h.setLyricsOffset }, ...connectMocks(usePlayer) }
 })
 
 const NS = 'xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"'

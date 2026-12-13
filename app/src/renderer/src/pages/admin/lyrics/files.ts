@@ -68,3 +68,17 @@ export async function uploadLyricsFile(trackId: string, file: { name: string } &
   await saveLyrics(trackId, loaded.desc.format, loaded.content)
   return loaded.desc.format
 }
+
+/** Saves lyrics as the signed-in user (any account) and refreshes caches. */
+export async function saveUserLyrics(trackId: string, format: 'lrc' | 'plain', content: string, source?: string): Promise<void> {
+  await api.saveUserLyrics(trackId, { format, content, source })
+  invalidateLyrics(trackId)
+  resources.invalidate('')
+}
+
+/** Removes stored lyrics as author / admin and refreshes caches. */
+export async function removeUserLyrics(trackId: string): Promise<void> {
+  await api.deleteUserLyrics(trackId)
+  invalidateLyrics(trackId)
+  resources.invalidate('')
+}

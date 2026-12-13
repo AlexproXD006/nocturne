@@ -149,6 +149,18 @@ export interface ServerInfo {
   apiVersion: 1
   capabilities?: {
     lyrics?: boolean
+    /** Server implements the user lyrics editor (POST /v1/lyrics/search, PUT/DELETE /v1/tracks/{id}/lyrics). */
+    lyricsEditor?: boolean
+    /** Users can report wrong lyrics (POST /v1/tracks/{id}/lyrics/report) and admins triage them. */
+    lyricsReports?: boolean
+    /** GET /v1/search/lyrics: search inside the lyrics text. */
+    lyricsSearchByText?: boolean
+    /** GET /v1/tracks/{id}/lyrics/translation. */
+    lyricsTranslation?: boolean
+    /** POST /v1/tracks/{id}/lyrics/publish-lrclib. */
+    lyricsPublish?: boolean
+    /** Admin lyrics version history (list + revert). */
+    lyricsHistory?: boolean
     likes?: boolean
     scrobble?: boolean
     /** Server implements /v1/admin/*. */
@@ -385,6 +397,53 @@ export interface SearchResults {
   albums: Album[]
   artists: Artist[]
   playlists: Playlist[]
+  /** Present when the server searches inside lyrics too (capability lyricsSearchByText). */
+  lyrics?: LyricsTextHit[]
+}
+
+/** One hit of GET /v1/search/lyrics. `snippet` marks the matched words with «…»; `lineStart` is in seconds. */
+export interface LyricsTextHit {
+  track: Track
+  snippet: string
+  lineStart?: number | null
+}
+
+export type LyricsReportReason = 'wrong_song' | 'out_of_sync' | 'incomplete' | 'other'
+
+export interface LyricsReport {
+  id: string
+  track: { id: string; title: string; artist: string; artwork?: Image[] }
+  user: { id: string; name: string }
+  reason: LyricsReportReason
+  comment: string
+  createdAt: string
+  status: 'open' | 'resolved' | 'dismissed'
+}
+
+/** GET /v1/tracks/{id}/lyrics/translation; `start` in seconds (null for plain lyrics). */
+export interface LyricsTranslation {
+  /** 'genius' for human translations, anything else is treated as machine translation. */
+  source: string
+  lang: string
+  lines: Array<{ text: string; start?: number | null }>
+}
+
+/** GET /v1/admin/lyrics/retry-status */
+export interface LyricsRetryStatus {
+  lastRun: string | null
+  nextRun: string | null
+  checked: number
+  found: number
+}
+
+/** One stored version of a track's lyrics (admin history). */
+export interface LyricsVersion {
+  id: string
+  at: string
+  by: string | null
+  source: string | null
+  format: LyricsFormat
+  lines: number
 }
 
 export interface StreamInfo {
@@ -420,7 +479,28 @@ export interface ServerLyrics {
   ttml?: string | null
   /** Shared per-track timing offset in ms (positive = lyrics later). Optional for older servers. */
   offsetMs?: number
-  /** "admin" when synced / plain come from admin-stored lyrics (top priority, beats LRCLIB). */
+  /** "admin" / "user" when synced / plain come from stored lyrics (top priority, beats LRCLIB). */
+  source?: string
+  /** Where stored user lyrics came from (lrclib / genius / lyricsmania / file / manual). */
+  origin?: string
+  /** Id of the account that saved the stored lyrics. */
+  editedBy?: string | null
+}
+
+export type LyricsSearchSource = 'lrclib' | 'genius' | 'lyricsmania'
+
+/** One result of POST /v1/lyrics/search; `start` (seconds) is null for plain lyrics. */
+export interface LyricsSearchResult {
+  source: LyricsSearchSource
+  title: string
+  artist: string
+  lines: Array<{ text: string; start: number | null }>
+}
+
+export interface SaveUserLyricsInput {
+  format: 'lrc' | 'plain'
+  content: string
+  /** Where the text came from (informational): lrclib / genius / lyricsmania / file / manual. */
   source?: string
 }
 
@@ -556,6 +636,21 @@ export interface AdminTrack extends Track {
   format?: string
   /** Lyrics stored on the server for this track, if any. */
   lyrics?: LyricsFormat | null
+  /** What the player would serve for this track, from ANY source (newer servers). */
+  lyricsStatus?: 'synced' | 'plain' | 'instrumental' | 'none'
+  /** Where those lyrics come from: stored (admin / user) | lrcFile | auto (LRCLIB, Genius...) | novaLrc. */
+  lyricsSource?: 'stored' | 'lrcFile' | 'auto' | 'novaLrc' | null
+}
+
+/** GET /v1/admin/lyrics/coverage */
+export interface LyricsCoverage {
+  total: number
+  synced: number
+  plain: number
+  instrumental: number
+  none: number
+  withLyrics: number
+  bySource: { stored: number; lrcFile: number; auto: number; novaLrc: number }
 }
 
 export interface SetLyricsInput {

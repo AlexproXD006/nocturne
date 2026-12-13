@@ -37,6 +37,15 @@ import type {
   SearchResults,
   SearchType,
   SetLyricsInput,
+  LyricsCoverage,
+  LyricsSearchResult,
+  SaveUserLyricsInput,
+  LyricsReport,
+  LyricsReportReason,
+  LyricsTextHit,
+  LyricsTranslation,
+  LyricsRetryStatus,
+  LyricsVersion,
   SourceResult,
   ShareLink,
   SpotifyImport,
@@ -556,6 +565,62 @@ export class ApiClient {
     return this.request('POST', '/v1/offline/manifest', { body: { trackIds }, signal })
   }
 
+  /** Multi-source online lyrics search (LRCLIB, Genius, LyricsMania), done by the server. */
+  searchLyrics(query: string, signal?: AbortSignal): Promise<{ results: LyricsSearchResult[] }> {
+    return this.request('POST', '/v1/lyrics/search', { body: { query }, signal })
+  }
+
+  /** Saves lyrics for a track as the signed-in user (top priority; the previous version is kept in the server history). */
+  saveUserLyrics(trackId: string, input: SaveUserLyricsInput): Promise<unknown> {
+    return this.request('PUT', `/v1/tracks/${encodeURIComponent(trackId)}/lyrics`, { body: input })
+  }
+
+  /** Reports wrong lyrics (capability lyricsReports). */
+  reportLyrics(trackId: string, input: { reason: LyricsReportReason; comment?: string }): Promise<unknown> {
+    return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/lyrics/report`, { body: input })
+  }
+
+  /** Search inside the lyrics text (capability lyricsSearchByText). */
+  searchLyricsText(q: string, opts: { limit?: number; signal?: AbortSignal } = {}): Promise<LyricsTextHit[]> {
+    return this.request('GET', '/v1/search/lyrics', { signal: opts.signal, query: { q, limit: opts.limit ?? 20 } })
+  }
+
+  /** Translated lines aligned with the original lyrics (capability lyricsTranslation). */
+  lyricsTranslation(trackId: string, to: string, signal?: AbortSignal): Promise<LyricsTranslation> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/lyrics/translation`, { signal, query: { to } })
+  }
+
+  /** Publishes the stored synced lyrics to LRCLIB (capability lyricsPublish). Public. */
+  publishLyricsToLrclib(trackId: string): Promise<{ ok: boolean }> {
+    return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/lyrics/publish-lrclib`)
+  }
+
+  /** Open (or other status) lyrics reports. */
+  adminLyricsReports(status: 'open' | 'resolved' | 'dismissed' = 'open', signal?: AbortSignal): Promise<LyricsReport[]> {
+    return this.request('GET', '/v1/admin/lyrics/reports', { signal, query: { status } })
+  }
+
+  adminResolveLyricsReport(id: string, action: 'resolved' | 'dismissed', note?: string): Promise<unknown> {
+    return this.request('POST', `/v1/admin/lyrics/reports/${encodeURIComponent(id)}/resolve`, { body: { action, note } })
+  }
+
+  adminLyricsRetryStatus(signal?: AbortSignal): Promise<LyricsRetryStatus> {
+    return this.request('GET', '/v1/admin/lyrics/retry-status', { signal })
+  }
+
+  adminLyricsHistory(trackId: string, signal?: AbortSignal): Promise<LyricsVersion[]> {
+    return this.request('GET', `/v1/admin/tracks/${encodeURIComponent(trackId)}/lyrics/history`, { signal })
+  }
+
+  adminRevertLyrics(trackId: string, versionId: string): Promise<unknown> {
+    return this.request('POST', `/v1/admin/tracks/${encodeURIComponent(trackId)}/lyrics/history/${encodeURIComponent(versionId)}/revert`)
+  }
+
+  /** Removes stored lyrics (author or admin). */
+  deleteUserLyrics(trackId: string): Promise<void> {
+    return this.request('DELETE', `/v1/tracks/${encodeURIComponent(trackId)}/lyrics`)
+  }
+
   lyrics(trackId: string, signal?: AbortSignal): Promise<ServerLyrics> {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/lyrics`, { signal })
   }
@@ -755,8 +820,13 @@ export class ApiClient {
     return res.blob()
   }
 
+  /** Lyrics coverage across every source the player serves (stored, .lrc files, LRCLIB / Genius ...). */
+  adminLyricsCoverage(signal?: AbortSignal): Promise<LyricsCoverage> {
+    return this.request('GET', '/v1/admin/lyrics/coverage', { signal })
+  }
+
   adminTracks(
-    opts: { q?: string; offset?: number; limit?: number; lyrics?: 'missing' | 'present'; signal?: AbortSignal } = {}
+    opts: { q?: string; offset?: number; limit?: number; lyrics?: 'missing' | 'present' | 'unsynced' | 'instrumental'; signal?: AbortSignal } = {}
   ): Promise<Page<AdminTrack>> {
     return this.request('GET', '/v1/admin/tracks', {
       signal: opts.signal,

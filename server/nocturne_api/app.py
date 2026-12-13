@@ -27,6 +27,8 @@ from .routes_auth import router as auth_router
 from .routes_home import router as home_router
 from .routes_library import router as library_router
 from .media import router as media_router
+from .routes_lyrics import router as lyrics_router
+from .routes_lyrics_plus import router as lyrics_plus_router
 from .admin.routes import router as admin_router
 from .routes_connect import router as connect_router
 from .routes_updates import router as updates_router
@@ -128,6 +130,8 @@ v1_app.include_router(home_router)
 v1_app.include_router(auth_router)
 v1_app.include_router(library_router)
 v1_app.include_router(media_router)
+v1_app.include_router(lyrics_router)
+v1_app.include_router(lyrics_plus_router)
 v1_app.include_router(admin_router)
 v1_app.include_router(connect_router)
 v1_app.include_router(updates_router)
@@ -195,6 +199,18 @@ def setup_nocturne(main_app: Any, mount_web: bool = True) -> None:
         main_app.state.lb_worker = asyncio.get_running_loop().create_task(_lb_worker())
     except Exception as e:
         logger.error("Nocturne: ListenBrainz worker not started: %s", type(e).__name__)
+
+    # Lyrics: debounced report e-mails, the 6-hourly retry of missing lyrics, and the
+    # incremental lyric-phrase (FTS5) index backfill. All single-worker safe.
+    try:
+        import asyncio
+        from . import lyrics_fts, lyrics_reports, lyrics_retry
+        loop = asyncio.get_running_loop()
+        main_app.state.lyrics_report_mail = loop.create_task(lyrics_reports.mail_loop())
+        main_app.state.lyrics_retry = loop.create_task(lyrics_retry.retry_loop())
+        main_app.state.lyrics_fts_backfill = loop.create_task(asyncio.to_thread(lyrics_fts.backfill))
+    except Exception as e:
+        logger.error("Nocturne: lyrics background tasks not started: %s", type(e).__name__)
 
     # Low-priority warm-up of the small cover thumbnails (cached on disk).
     try:

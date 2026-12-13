@@ -196,3 +196,38 @@ def password_changed_email(lang: str | None, display_name: str) -> tuple[str, st
     text = f"{title}\n\n{intro}\n\n{warn}\n\n{L['app']}\n\n-- Nocturne\n{foot}\n"
     body = _p(intro) + _p(warn) + _button(btn, L["app"])
     return subject, text, _wrap(title, body, foot)
+
+
+REPORT_REASON_ES = {"wrong_song": "Letra de otra canción", "out_of_sync": "Desincronizada",
+                    "incomplete": "Incompleta", "other": "Otro motivo"}
+
+
+def lyrics_reports_email(items: list[dict]) -> tuple[str, str, str]:
+    """Admin notice about new "wrong lyrics" reports (one report or a digest).
+    Each item: title, artist, user, reason, comment, when (already formatted, Europe/Madrid)."""
+    L = _links()
+    n = len(items)
+    if n == 1:
+        subject = f"Nocturne: letra reportada - {items[0]['title']}"
+        title = "Nueva letra reportada"
+        intro = "Un usuario ha marcado una letra como incorrecta."
+    else:
+        subject = f"Nocturne: {n} letras reportadas"
+        title = f"{n} letras reportadas"
+        intro = f"Se han recibido {n} reportes de letras incorrectas."
+    foot = "Aviso automático de Nocturne. Gestiona los reportes en la pestaña de administración (Letras)."
+    text_parts, html_parts = [title, "", intro, ""], [_p(intro)]
+    for it in items:
+        reason = REPORT_REASON_ES.get(it["reason"], it["reason"])
+        comment = (it.get("comment") or "").strip()
+        text_parts += [f"- {it['title']} - {it['artist']}", f"  Usuario: {it['user']}",
+                       f"  Motivo: {reason}" + (f" ({comment})" if comment else ""),
+                       f"  Fecha: {it['when']} (Europe/Madrid)", ""]
+        rows = (_code("Canción", f"{it['title']} - {it['artist']}") + _code("Usuario", it["user"])
+                + _code("Motivo", reason) + (_code("Comentario", comment) if comment else "")
+                + _code("Fecha", f"{it['when']} (Madrid)"))
+        html_parts.append(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+                          f'style="margin:0 0 14px;border-top:1px solid {LINE}">{rows}</table>')
+    text_parts += [L["app"], "", "-- Nocturne", foot]
+    html_parts.append(_button("Abrir Nocturne", L["app"]))
+    return subject, "\n".join(text_parts) + "\n", _wrap(title, "".join(html_parts), foot)

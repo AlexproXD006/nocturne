@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -388,7 +389,7 @@ async def import_playlist(body: ImportBody, account: dict = Depends(require_admi
 @router.get("/tracks")
 async def list_tracks(
     q: Optional[str] = Query(None),
-    lyrics: Optional[str] = Query(None),
+    lyrics: Optional[str] = Query(None, pattern="^(missing|present|unsynced|instrumental)$"),
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     account: dict = Depends(require_admin),
@@ -401,18 +402,29 @@ async def list_tracks(
     else:
         rows = nova_db.get_all_tracks()
 
-    if lyrics == "missing":
-        with connect() as conn:
-            has_lyrics = {r["track_id"] for r in conn.execute("SELECT track_id FROM v1_lyrics").fetchall()}
-        rows = [r for r in rows if r["id"] not in has_lyrics]
-    elif lyrics == "present":
-        with connect() as conn:
-            has_lyrics = {r["track_id"] for r in conn.execute("SELECT track_id FROM v1_lyrics").fetchall()}
-        rows = [r for r in rows if r["id"] in has_lyrics]
+    statuses: dict = {}
+    if lyrics in ("missing", "present", "unsynced", "instrumental"):
+        from .. import lyrics_status
+        statuses = await run_in_threadpool(lyrics_status.compute, rows)
+        rows = [r for r in rows if lyrics_status.matches(statuses[r["id"]][0], lyrics)]
 
     total = len(rows)
     page = rows[offset: offset + limit]
-    return {"items": [_admin_track(r) for r in page], "offset": offset, "limit": limit, "total": total}
+    items = [_admin_track(r) for r in page]
+    if page:
+        from .. import lyrics_status
+        st = statuses or await run_in_threadpool(lyrics_status.compute, page)
+        for it, r in zip(items, page):
+            it["lyricsStatus"], it["lyricsSource"] = st[r["id"]]
+    return {"items": items, "offset": offset, "limit": limit, "total": total}
+
+
+@router.get("/lyrics/coverage")
+async def lyrics_coverage(account: dict = Depends(require_admin)):
+    """How many tracks have lyrics from ANY source the player serves (see lyrics_status.py)."""
+    from .. import lyrics_status
+    rows = nova_db.get_all_tracks()
+    return await run_in_threadpool(lyrics_status.coverage, rows)
 
 
 @router.delete("/tracks/{track_id}", status_code=204)
@@ -666,15 +678,8 @@ async def set_lyrics(track_id: str, body: SetLyricsBody, account: dict = Depends
         if not re.search(r'\[\d+:\d+(?:[.:]\d+)?\]', body.content):
             raise HTTPException(status_code=400, detail={"message": "Invalid LRC: no timestamps found.", "code": "bad_request"})
 
-    with connect() as conn:
-        conn.execute(
-            """INSERT INTO v1_lyrics(track_id,format,content,updated_at,updated_by)
-               VALUES(?,?,?,?,?)
-               ON CONFLICT(track_id) DO UPDATE SET
-               format=excluded.format,content=excluded.content,
-               updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
-            (track_id, body.format, body.content, _now(), account["id"]),
-        )
+    from ..routes_lyrics import save_lyrics  # archives the previous version (history)
+    save_lyrics(track_id, body.format, body.content, account["id"], "admin")
     return Response(status_code=204)
 
 
@@ -682,8 +687,8 @@ async def set_lyrics(track_id: str, body: SetLyricsBody, account: dict = Depends
 async def delete_lyrics(track_id: str, account: dict = Depends(require_admin)):
     if not nova_db.get_track(track_id):
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
-    with connect() as conn:
-        conn.execute("DELETE FROM v1_lyrics WHERE track_id=?", (track_id,))
+    from ..routes_lyrics import delete_lyrics_row
+    delete_lyrics_row(track_id, account["id"])
     return Response(status_code=204)
 
 

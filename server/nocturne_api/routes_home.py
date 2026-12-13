@@ -6,18 +6,20 @@ GET /v1/users/me
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 # NOVA backend modules (database, downloader, ...) live in <server root>/backend.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from fastapi import APIRouter, Depends, Query, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional
 
 from .auth import require_user, optional_user
 from .mapping import track_to_wire, album_to_wire, playlist_to_wire, user_to_wire
-from . import config
+from . import config, lyrics_publish
 
 import database as nova_db
 
@@ -40,6 +42,12 @@ async def server_info():
         "apiVersion": 1,
         "capabilities": {
             "lyrics": True,
+            "lyricsEditor": True,
+            "lyricsReports": True,
+            "lyricsHistory": True,
+            "lyricsSearchByText": True,
+            "lyricsTranslation": True,
+            "lyricsPublish": lyrics_publish.enabled(),
             "likes": True,
             "scrobble": True,
             "admin": True,
@@ -183,12 +191,21 @@ async def search(
                 seen_albums.add(r.get("album"))
                 albums.append(album_to_wire(row_with_art))
 
-    return {
+    result = {
         "tracks": tracks,
         "albums": albums[:10],
         "artists": artists_list[:10],
         "playlists": [],
     }
+    # Lyric-phrase matches (new key; older clients ignore it).
+    if len(q.strip()) >= 3:
+        try:
+            from .routes_lyrics_plus import search_lyrics_items
+            result["lyrics"] = await run_in_threadpool(search_lyrics_items, q.strip(), 10, account["id"])
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("lyrics section of /search failed: %s", type(exc).__name__)
+            result["lyrics"] = []
+    return result
 
 
 # API.md specifies GET /v1/me; clients call it on session restore. It used to

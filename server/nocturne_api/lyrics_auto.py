@@ -70,6 +70,7 @@ BACKGROUND_DEADLINE_S = 60.0  # overall budget of one lookup running in the back
 STATUS_FOUND = "found"
 STATUS_INSTRUMENTAL = "instrumental"
 STATUS_NOT_FOUND = "not_found"
+STATUS_RETRY_LATER = "retry_later"   # a source was rate limited / blocked: retry after retry_at
 STATUS_ERROR = "error"        # never stored
 
 # Optional httpx transport override (tests inject httpx.MockTransport here).
@@ -388,10 +389,11 @@ class LookupResult:
     guess_label: Optional[str] = None
     breakdown: dict = field(default_factory=dict)
     best_rejected: Optional[dict] = None
+    retry_at: Optional[str] = None      # ISO time (status retry_later)
 
     @property
     def storable(self) -> bool:
-        return self.status in (STATUS_FOUND, STATUS_INSTRUMENTAL, STATUS_NOT_FOUND)
+        return self.status in (STATUS_FOUND, STATUS_INSTRUMENTAL, STATUS_NOT_FOUND, STATUS_RETRY_LATER)
 
     def response(self) -> dict:
         return _response(self.status, self.synced, self.plain)
@@ -427,6 +429,10 @@ def lookup(track_row: dict, extra_guesses: Optional[Iterable[Any]] = None, *,
         duration = int(duration) if duration else None
     except (TypeError, ValueError):
         duration = None
+    meta = _clean_meta(track_row)
+    if meta:                                  # Spotify's clean title / artist go first
+        extra_guesses = [{"title": meta["clean_title"], "artists": ca.split_artists(meta["clean_artist"] or ""),
+                          "album": meta.get("clean_album"), "label": "spotify"}] + list(extra_guesses or [])
     guesses = build_guesses(title, artist, track_row.get("album"), extra_guesses)
     if not guesses:
         return LookupResult(STATUS_NOT_FOUND, error="empty title")
@@ -471,6 +477,12 @@ def lookup(track_row: dict, extra_guesses: Optional[Iterable[Any]] = None, *,
         e = rejected[0]
         best_rej = {"title": e.record.title, "artist": e.record.artist, "duration_s": e.record.duration_s,
                     "confidence": round(e.confidence, 3), "reason": e.reason, "lrclib_id": e.record.id}
+    if best is None and not errors:
+        # LRCLIB has nothing: Genius, then LyricsMania (plain lyrics, stricter title match).
+        fb = _fallback(track_row, artist, duration, meta)
+        if isinstance(fb, LookupResult):
+            fb.queries = queries
+            return fb
     if best is None:
         # Only a complete search may be cached as negative.
         status = STATUS_ERROR if errors else STATUS_NOT_FOUND
@@ -488,6 +500,51 @@ def lookup(track_row: dict, extra_guesses: Optional[Iterable[Any]] = None, *,
         guess_label=best.guess.label if best.guess else None, breakdown=best.breakdown,
         best_rejected=best_rej,
     )
+
+
+def _fallback_enabled() -> bool:
+    from . import lyrics_search
+    if lyrics_search._TRANSPORT is not None:
+        return True
+    return os.getenv("NOCTURNE_TESTING", "").strip().lower() not in ("1", "true") and \
+        os.getenv("NOCTURNE_LYRICS_FALLBACK", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _clean_meta(track_row: dict) -> Optional[dict]:
+    """Spotify-derived clean title / artist of an unmapped track (v1_lyrics_lookup_meta)."""
+    tid = track_row.get("id")
+    if not tid:
+        return None
+    try:
+        from . import lyrics_cleanmeta
+        return lyrics_cleanmeta.get_meta(str(tid))
+    except Exception as exc:
+        logger.warning("lyrics_auto: clean metadata unavailable: %s", type(exc).__name__)
+        return None
+
+
+def _fallback(track_row: dict, artist: Optional[str], duration: Optional[int], meta: Optional[dict] = None):
+    """LookupResult (plain lyrics from Genius / LyricsMania), a retry_later result when a
+    source is rate limited / blocked (never cached as not_found), or None."""
+    if not _fallback_enabled():
+        return None
+    from . import lyrics_search
+    f_artist = (meta or {}).get("clean_artist") or artist or track_row.get("artist")
+    f_title = (meta or {}).get("clean_title") or track_row.get("title")
+    try:
+        hit = lyrics_search.fallback_lookup(f_artist, f_title, duration)
+    except lyrics_search.RateLimited as exc:
+        end = max(exc.until, time.time() + 300)
+        return LookupResult(STATUS_RETRY_LATER, error=f"{exc.site} rate limited",
+                            retry_at=datetime.fromtimestamp(end, timezone.utc).isoformat())
+    except Exception as exc:
+        logger.warning("lyrics_auto: fallback failed for %s: %s", track_row.get("id"), exc)
+        return None
+    if not hit:
+        return None
+    plain = "\n".join(l["text"] for l in hit.lines)
+    return LookupResult(STATUS_FOUND, plain=plain, source=hit.source, matched_title=hit.title,
+                        matched_artist=hit.artist, confidence=round(hit.coverage, 3))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -522,23 +579,57 @@ def store(track_id: str, res: LookupResult, conn: Optional[sqlite3.Connection] =
         return False
     c, own = _connect(conn)
     try:
-        c.execute(
-            """INSERT OR REPLACE INTO v1_lyrics_auto
-               (track_id, status, synced, plain, source, matched_title, matched_artist,
-                lrclib_id, confidence, fetched_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (track_id, res.status, res.synced, res.plain if not res.synced else None, res.source,
-             res.matched_title, res.matched_artist, res.lrclib_id, round(res.confidence, 4), _now()),
-        )
+        try:
+            prev = c.execute("SELECT attempts FROM v1_lyrics_auto WHERE track_id=?", (track_id,)).fetchone()
+            has_cols = True
+        except sqlite3.OperationalError:          # DB not migrated to v18 yet (CLI before a restart)
+            prev, has_cols = None, False
+        attempts = int(prev[0] or 0) if prev else 0
+        if res.status == STATUS_NOT_FOUND:
+            attempts += 1
+        elif res.status != STATUS_RETRY_LATER:
+            attempts = 0
+        base = (track_id, res.status, res.synced, res.plain if not res.synced else None, res.source,
+                res.matched_title, res.matched_artist, res.lrclib_id, round(res.confidence, 4), _now())
+        if has_cols:
+            c.execute(
+                """INSERT OR REPLACE INTO v1_lyrics_auto
+                   (track_id, status, synced, plain, source, matched_title, matched_artist,
+                    lrclib_id, confidence, fetched_at, retry_at, attempts)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                base + (res.retry_at if res.status == STATUS_RETRY_LATER else None, attempts))
+        elif res.status == STATUS_RETRY_LATER:
+            return False
+        else:
+            c.execute(
+                """INSERT OR REPLACE INTO v1_lyrics_auto
+                   (track_id, status, synced, plain, source, matched_title, matched_artist,
+                    lrclib_id, confidence, fetched_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""", base)
         c.commit()
-        return True
     finally:
         if own:
             c.close()
+    if res.status == STATUS_FOUND:
+        try:
+            from . import lyrics_fts
+            lyrics_fts.reindex(track_id)
+        except Exception as exc:  # the phrase index never blocks a lookup
+            logger.warning("lyrics_auto: FTS reindex failed for %s: %s", track_id, type(exc).__name__)
+    return True
 
 
 def is_fresh(row: dict, now: Optional[datetime] = None) -> bool:
-    """found / instrumental never expire; not_found expires after NEGATIVE_TTL_DAYS."""
+    """found / instrumental never expire; not_found expires after NEGATIVE_TTL_DAYS;
+    retry_later after its retry_at."""
+    if row.get("status") == STATUS_RETRY_LATER:
+        try:
+            at = datetime.fromisoformat(row.get("retry_at") or "")
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return False
+        return (now or datetime.now(timezone.utc)) < at
     if row.get("status") != STATUS_NOT_FOUND:
         return True
     try:
@@ -575,13 +666,19 @@ def _lookup_and_store(track: dict, extra_guesses: Optional[list], raw_artist: Op
             existing = get_auto(track["id"])
             if existing and is_fresh(existing):
                 return LookupResult(existing["status"], synced=existing.get("synced"),
-                                    plain=existing.get("plain"), matched_title=existing.get("matched_title"),
+                                    plain=existing.get("plain"), source=existing.get("source") or "lrclib", matched_title=existing.get("matched_title"),
                                     matched_artist=existing.get("matched_artist"),
                                     lrclib_id=existing.get("lrclib_id"),
-                                    confidence=existing.get("confidence") or 0.0)
+                                    confidence=existing.get("confidence") or 0.0,
+                                    retry_at=existing.get("retry_at"))
         except Exception as exc:
             logger.warning("lyrics_auto: cannot read v1_lyrics_auto: %s", exc)
             return LookupResult(STATUS_ERROR, error=str(exc))
+        try:
+            from . import lyrics_cleanmeta
+            lyrics_cleanmeta.ensure_meta(track)       # Spotify clean title (unmapped tracks only)
+        except Exception as exc:
+            logger.warning("lyrics_auto: clean metadata lookup failed: %s", type(exc).__name__)
         res = lookup(track, extra_guesses, raw_artist=raw_artist)
         logger.info("lyrics_auto: %s %r -> %s %.2f %s", track.get("id"), track.get("title"),
                     res.status, res.confidence, res.matched_title or "-")

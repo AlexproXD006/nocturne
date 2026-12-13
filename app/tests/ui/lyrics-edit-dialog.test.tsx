@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event'
 import type { AdminTrack } from '@/api/types'
 import { useUi } from '@/store/ui'
 import { LyricsEditDialog } from '@/pages/admin/LyricsEditDialog'
+import { useTapSync } from '@/store/tapSync'
 import { track } from '../helpers/fixtures'
 
-const h = vi.hoisted(() => ({ api: { lyrics: vi.fn(), adminSetLyrics: vi.fn(), adminDeleteLyrics: vi.fn() } }))
-vi.mock('@/services', () => ({ api: h.api, platform: {} }))
+const h = vi.hoisted(() => ({ caps: { lyricsEditor: true } as Record<string, boolean>, api: { lyrics: vi.fn(), adminSetLyrics: vi.fn(), adminDeleteLyrics: vi.fn() } }))
+vi.mock('@/services', () => ({ api: h.api, platform: {}, useSession: (sel: (s: unknown) => unknown) => sel({ server: { capabilities: h.caps } }) }))
 
 const song = (over: Partial<AdminTrack> = {}): AdminTrack => ({ ...track('t1', { title: 'Paper Lanterns' }), ...over })
 
@@ -73,3 +74,42 @@ describe('LyricsEditDialog', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 })
+
+describe('LyricsEditDialog sync entry points', () => {
+  beforeEach(() => {
+    h.caps = { lyricsEditor: true }
+    useTapSync.setState({ req: null })
+  })
+
+  it('plain text offers Sync only; it opens the sync screen with clean lines and closes the editor', async () => {
+    const onClose = vi.fn()
+    render(<LyricsEditDialog track={song()} onClose={onClose} />)
+    expect(screen.queryByTestId('lyrics-edit-sync')).toBeNull()
+    await userEvent.click(screen.getByLabelText('Lyrics text'))
+    await userEvent.paste('la la\n\nla la la')
+    expect(screen.queryByRole('button', { name: 'Fine-tune timing…' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Sync with the song…' }))
+    expect(useTapSync.getState().req).toMatchObject({ mode: 'sync', texts: ['la la', 'la la la'] })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('synced text also offers per-line fine-tune', async () => {
+    render(<LyricsEditDialog track={song()} onClose={() => undefined} />)
+    await userEvent.click(screen.getByLabelText('Lyrics text'))
+    await userEvent.paste('[00:01.00] hello\n[00:05.00] world')
+    await userEvent.click(screen.getByRole('button', { name: 'Fine-tune timing…' }))
+    expect(useTapSync.getState().req).toMatchObject({
+      mode: 'tune',
+      lines: [{ text: 'hello', time: 1000 }, { text: 'world', time: 5000 }]
+    })
+  })
+
+  it('is hidden on servers without the user lyrics editor', async () => {
+    h.caps = {}
+    render(<LyricsEditDialog track={song()} onClose={() => undefined} />)
+    await userEvent.click(screen.getByLabelText('Lyrics text'))
+    await userEvent.paste('la la')
+    expect(screen.queryByTestId('lyrics-edit-sync')).toBeNull()
+  })
+})
+

@@ -14,6 +14,7 @@ import { SECURITY_HEADERS, intParam, page, parseRange, readJson, sendJson, sendN
 import { JobEngine } from './jobs.mjs'
 import { createLibrary } from './library.mjs'
 import { lyricsFor } from './lyrics.mjs'
+import { LYRICS_CAPABILITIES, createLyricsExtra } from './lyricsExtra.mjs'
 import { withRealisticCatalog } from './realistic.mjs'
 import { itemFromResultId } from './sources.mjs'
 import { createSpotify } from './spotify.mjs'
@@ -300,6 +301,7 @@ export function createMockServer(options = {}) {
 
   const spotify = createSpotify({ opt, catalog, originOf: (req) => originOf(req), addUserPlaylist })
   const connectSvc = createConnect({ opt, auth })
+  const lyricsExtra = createLyricsExtra({ catalog, ctxFor, opt })
 
   // ---- Handlers. Each returns undefined after sending a response itself. ----
 
@@ -309,7 +311,7 @@ export function createMockServer(options = {}) {
         name: 'Nocturne Mock',
         version: MOCK_VERSION,
         apiVersion: 1,
-        capabilities: { lyrics: true, likes: true, scrobble: true, admin: true, sources: ['spotify', 'youtube'], uploadMaxBytes: opt.uploadMaxBytes, playlists: true, spotifyImport: true, connect: true }
+        capabilities: { lyrics: true, likes: true, scrobble: true, admin: true, sources: ['spotify', 'youtube'], uploadMaxBytes: opt.uploadMaxBytes, playlists: true, spotifyImport: true, connect: true, ...LYRICS_CAPABILITIES }
       })
     },
 
@@ -599,9 +601,9 @@ export function createMockServer(options = {}) {
       if (stored?.format === 'ttml') {
         sendJson(res, 200, { synced: null, plain: plainFromTtml(stored.content), ttml: stored.content, offsetMs })
       } else if (stored?.format === 'lrc') {
-        sendJson(res, 200, { synced: stored.content, plain: plainFromLrc(stored.content), ttml: null, source: 'admin', offsetMs })
+        sendJson(res, 200, { synced: stored.content, plain: plainFromLrc(stored.content), ttml: null, source: stored.by ? 'user' : 'admin', origin: stored.origin, editedBy: stored.by ?? null, offsetMs })
       } else if (stored?.format === 'plain') {
-        sendJson(res, 200, { synced: null, plain: stored.content, ttml: null, source: 'admin', offsetMs })
+        sendJson(res, 200, { synced: null, plain: stored.content, ttml: null, source: stored.by ? 'user' : 'admin', origin: stored.origin, editedBy: stored.by ?? null, offsetMs })
       } else {
         sendJson(res, 200, { ...lyricsFor(track), ttml: null, offsetMs })
       }
@@ -775,6 +777,7 @@ export function createMockServer(options = {}) {
     [['POST'], /^\/v1\/tracks\/([^/]+)\/played$/, handlers.played, true],
     [['GET'], /^\/media\/([^/]+)$/, handlers.media, false],
     [['GET'], /^\/art\/(album|artist|playlist|user|source|spotify)\/([^/]+)\.svg$/, handlers.art, false],
+    ...lyricsExtra.routes,
     ...spotify.routes,
     ...connectSvc.routes,
     ...admin.routes.map(([methods, re, handler]) => [methods, re, handler, 'admin'])

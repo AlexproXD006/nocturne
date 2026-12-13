@@ -464,6 +464,7 @@ class DownloadManager:
             "error":    None,
             "added_at": datetime.now(timezone.utc).isoformat(),
         }
+        job["created_at"] = job["added_at"]  # admin Tasks panel reads created_at
         self.download_queue[job_id] = job
         await self._notify(job)
 
@@ -489,6 +490,8 @@ class DownloadManager:
         def _update(status: str, progress: int, error: str | None = None) -> None:
             job["status"]   = status
             job["progress"] = progress
+            if status in ("done", "error", "cancelled") and not job.get("finished_at"):
+                job["finished_at"] = datetime.now(timezone.utc).isoformat()
             if error is not None:
                 job["error"] = error
             _notify_threadsafe(self, main_loop, job)
@@ -655,6 +658,7 @@ class DownloadManager:
             "error":     None,
             "added_at":  datetime.now(timezone.utc).isoformat(),
         }
+        job["created_at"] = job["added_at"]  # admin Tasks panel reads created_at
         self.download_queue[job_id] = job
         await self._notify(job)
 
@@ -674,6 +678,8 @@ class DownloadManager:
         async def _update(status: str, progress: int, error: str | None = None) -> None:
             job["status"] = status
             job["progress"] = progress
+            if status in ("done", "error", "cancelled") and not job.get("finished_at"):
+                job["finished_at"] = datetime.now(timezone.utc).isoformat()
             if error is not None:
                 job["error"] = error
             await self._notify(job)

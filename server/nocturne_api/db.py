@@ -438,6 +438,137 @@ _MIGRATIONS: list[tuple[int, str]] = [
         );
         CREATE INDEX IF NOT EXISTS idx_v1_password_resets_user ON v1_password_resets(user_id);
     """),
+    # 17: lyrics editor for every user (nocturne_api/routes_lyrics.py): where the text
+    # came from, and the last 10 previous versions per track so an admin can revert.
+    (17, """
+        ALTER TABLE v1_lyrics ADD COLUMN source TEXT;
+        CREATE TABLE IF NOT EXISTS v1_lyrics_history (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            track_id    TEXT NOT NULL,
+            format      TEXT NOT NULL,
+            content     TEXT NOT NULL,
+            source      TEXT,
+            updated_by  TEXT,
+            updated_at  TEXT,
+            archived_at TEXT NOT NULL,
+            archived_by TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_lyrics_history_track ON v1_lyrics_history(track_id, id);
+
+        -- Classification of the .lrc next to each audio file (nocturne_api/lyrics_status.py),
+        -- refreshed only when the file's mtime / size change: the admin coverage never re-reads files.
+        CREATE TABLE IF NOT EXISTS v1_lrc_cache (
+            track_id  TEXT PRIMARY KEY,
+            path      TEXT,
+            mtime     REAL,
+            size      INTEGER,
+            kind      TEXT NOT NULL,          -- user | nova | fake | none
+            has_plain INTEGER NOT NULL DEFAULT 0
+        );
+    """),
+    # 18: lyrics batch 2 - retry_later status (retry_at / attempts), reports of wrong lyrics
+    # (+ e-mail debounce queue), clean lookup metadata, FTS5 lyric-phrase index,
+    # translations cache, retry-scheduler runs and the LRCLIB publish log.
+    (18, """
+        -- v1_lyrics_auto is rebuilt: the status CHECK gains 'retry_later' (a source was
+        -- rate limited; retry_at = cool-down end) and rows get an attempts counter.
+        DROP TABLE IF EXISTS v1_lyrics_auto_new;
+        CREATE TABLE v1_lyrics_auto_new (
+            track_id       TEXT PRIMARY KEY,
+            status         TEXT NOT NULL
+                               CHECK(status IN ('found','instrumental','not_found','retry_later')),
+            synced         TEXT,
+            plain          TEXT,
+            source         TEXT,
+            matched_title  TEXT,
+            matched_artist TEXT,
+            lrclib_id      INTEGER,
+            confidence     REAL,
+            fetched_at     TEXT NOT NULL,
+            retry_at       TEXT,
+            attempts       INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO v1_lyrics_auto_new
+            (track_id,status,synced,plain,source,matched_title,matched_artist,lrclib_id,confidence,fetched_at)
+            SELECT track_id,status,synced,plain,source,matched_title,matched_artist,lrclib_id,confidence,fetched_at
+            FROM v1_lyrics_auto;
+        UPDATE v1_lyrics_auto_new SET attempts = 1 WHERE status = 'not_found';
+        DROP TABLE v1_lyrics_auto;
+        ALTER TABLE v1_lyrics_auto_new RENAME TO v1_lyrics_auto;
+
+        CREATE TABLE IF NOT EXISTS v1_lyrics_reports (
+            id              TEXT PRIMARY KEY,
+            track_id        TEXT NOT NULL,
+            user_id         TEXT NOT NULL,
+            reason          TEXT NOT NULL,
+            comment         TEXT,
+            created_at      TEXT NOT NULL,
+            status          TEXT NOT NULL DEFAULT 'open',
+            resolved_by     TEXT,
+            resolved_at     TEXT,
+            resolution_note TEXT,
+            lyrics_snapshot TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_v1_lyrics_reports_open
+            ON v1_lyrics_reports(user_id, track_id) WHERE status = 'open';
+        CREATE INDEX IF NOT EXISTS idx_v1_lyrics_reports_status ON v1_lyrics_reports(status, created_at);
+        CREATE TABLE IF NOT EXISTS v1_lyrics_report_queue (
+            report_id TEXT PRIMARY KEY,
+            queued_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS v1_lyrics_report_mail (
+            id           INTEGER PRIMARY KEY CHECK (id = 1),
+            last_sent_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS v1_lyrics_lookup_meta (
+            track_id     TEXT PRIMARY KEY,
+            clean_title  TEXT,
+            clean_artist TEXT,
+            clean_album  TEXT,
+            duration_ms  INTEGER,
+            spotify_id   TEXT,
+            confidence   REAL,
+            checked_at   TEXT NOT NULL
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS v1_lyrics_fts USING fts5(
+            track_id UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
+        );
+        CREATE TABLE IF NOT EXISTS v1_lyrics_fts_meta (
+            track_id   TEXT PRIMARY KEY,
+            sig        TEXT,
+            indexed_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS v1_lyrics_translations (
+            track_id   TEXT NOT NULL,
+            lang       TEXT NOT NULL,
+            source     TEXT NOT NULL,
+            lines      TEXT NOT NULL,
+            text_hash  TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (track_id, lang)
+        );
+
+        CREATE TABLE IF NOT EXISTS v1_lyrics_retry_runs (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at  TEXT NOT NULL,
+            finished_at TEXT,
+            checked     INTEGER NOT NULL DEFAULT 0,
+            found       INTEGER NOT NULL DEFAULT 0,
+            errors      INTEGER NOT NULL DEFAULT 0,
+            trigger     TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS v1_lyrics_published (
+            track_id     TEXT NOT NULL,
+            user_id      TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            published_at TEXT NOT NULL,
+            PRIMARY KEY (track_id, content_hash)
+        );
+    """),
 ]
 
 def migrate() -> None:

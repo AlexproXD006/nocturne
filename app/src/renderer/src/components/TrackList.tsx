@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, Check, Clock3, Disc3, GripVertical, ListEnd, ListMinus, ListMusic, ListPlus, MoreHorizontal, Pause, Play, Share2, UserRound } from 'lucide-react'
+import { ArrowDownToLine, Check, Clock3, Disc3, GripVertical, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, MoreHorizontal, Pause, Play, Share2, UserRound } from 'lucide-react'
 import type { Track } from '../api/types'
 import type { QueueContext } from '../player/queue'
 import { playback, useOffline } from '../services'
@@ -11,6 +11,7 @@ import { artistNames, formatTime } from '../lib/format'
 import { Artwork, LikeButton, cx } from './common'
 import { Menu, useMenu } from './Menu'
 import { useSongShare } from '../store/songShare'
+import { useLyricsEditor, useLyricsEditorEnabled } from '../store/lyricsEditor'
 import { usePlaylistsEnabled } from './Playlists'
 import { usePlaylistUi } from '../store/playlists'
 import { useT } from '../i18n'
@@ -81,6 +82,7 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
   const toast = useUi((s) => s.toast)
   const toggle = playback.toggle
   const playlists = usePlaylistsEnabled()
+  const lyricsEditor = useLyricsEditorEnabled()
   const avail = useAvailability(track.id)
   const pinned = useOffline((s) => s.available[track.id] === 'pinned')
   const unavailable = avail === 'unavailable'
@@ -104,6 +106,7 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
       : { label: tr('dl.download'), icon: <ArrowDownToLine />, onSelect: () => (void useOffline.getState().downloadTracks([track]), toast(tr('dl.queued', { count: 1 }))) },
     ...(playlists ? [{ label: tr('tl.addToPlaylist'), icon: <ListMusic />, onSelect: () => usePlaylistUi.getState().openPicker([track]) }] : []),
     ...(playlists && onRemove ? [{ label: tr('tl.removeFromPlaylist'), icon: <ListMinus />, onSelect: () => onRemove(index) }] : []),
+    ...(lyricsEditor ? [{ label: tr('lyr.edit'), icon: <Mic2 />, onSelect: () => useLyricsEditor.getState().open(track) }] : []),
     { label: tr('share.menu'), icon: <Share2 />, onSelect: () => useSongShare.getState().open(track) },
     ...(track.album ? [{ label: tr('tl.goAlbum'), icon: <Disc3 />, onSelect: () => go({ name: 'album', id: track.album!.id }) }] : []),
     ...(track.artists[0] ? [{ label: tr('tl.goArtist'), icon: <UserRound />, onSelect: () => go({ name: 'artist', id: track.artists[0]!.id }) }] : [])
