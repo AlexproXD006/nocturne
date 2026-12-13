@@ -102,6 +102,11 @@ def mount_downloads(app) -> None:
         "linux-rpm": ("stable", "linux-rpm", None),
         "ios": ("stable", "ios", None),
         "ios-beta": ("beta", "ios", None),
+        "windows-beta": ("beta", "windows", None),
+        "windows-portable-beta": ("beta", "windows-portable", None),
+        "linux-beta": ("beta", "linux", None),
+        "linux-deb-beta": ("beta", "linux-deb", None),
+        "linux-rpm-beta": ("beta", "linux-rpm", None),
     }
 
     def _make_redirect(channel: str, asset_key: str, fallback, page: bool = False):

@@ -47,6 +47,8 @@ def sample_releases() -> list:
         _release("v9.9.9", draft=True, assets=[_asset("v9.9.9", "Nocturne-9.9.9-android-release.apk")]),
         _release(b1, prerelease=True, body="Beta notes", assets=[
             _asset(b1, "Nocturne-1.0.6-beta.1-android-release.apk", 5_600_000, SHA_BETA_APK),
+            _asset(b1, "Nocturne-Setup-1.0.6-beta.1-x64.exe", 96_000_000),
+            _asset(b1, "Nocturne-1.0.6-beta.1-linux-x86_64.AppImage", 121_000_000),
         ]),
         _release(v5, body="## What's Changed\n* Release signature", assets=[
             _asset(v5, "Nocturne-1.0.5-android-release.apk", 5_500_000, SHA_APK),
@@ -151,7 +153,7 @@ def test_resolve_stable_beta_and_assets():
     assert a["linux"]["name"] == "Nocturne-1.0.5-linux-x86_64.AppImage"
     assert a["linux-deb"]["name"] == "nocturne_1.0.5_amd64.deb"
     assert a["linux-rpm"]["name"] == "nocturne-1.0.5.x86_64.rpm"
-    assert set(beta["assets"]) == {"android"}
+    assert set(beta["assets"]) == {"android", "windows", "linux"}
 
 
 def test_resolve_beta_falls_back_to_newer_stable():
@@ -307,6 +309,9 @@ async def test_downloads_summary_github(client, github, downloads):
         assert a["url"].startswith("/descargar/")   # never an absolute GitHub URL
     assert body["beta"]["version"] == "1.0.6-beta.1"
     assert body["beta"]["assets"]["android"]["url"] == "/descargar/android-beta"
+    assert body["beta"]["assets"]["windows"]["url"] == "/descargar/windows-beta"
+    assert body["beta"]["assets"]["linux"]["url"] == "/descargar/linux-beta"
+    assert "linux-deb" not in body["beta"]["assets"]   # not in this beta
 
 
 async def test_downloads_summary_no_active_beta(client, github, downloads):
@@ -340,6 +345,8 @@ async def test_downloads_summary_local(client, github, downloads):
     ("linux", f"{DL}/v1.0.5/Nocturne-1.0.5-linux-x86_64.AppImage"),
     ("linux-deb", f"{DL}/v1.0.5/nocturne_1.0.5_amd64.deb"),
     ("linux-rpm", f"{DL}/v1.0.5/nocturne-1.0.5.x86_64.rpm"),
+    ("windows-beta", f"{DL}/v1.0.6-beta.1/Nocturne-Setup-1.0.6-beta.1-x64.exe"),
+    ("linux-beta", f"{DL}/v1.0.6-beta.1/Nocturne-1.0.6-beta.1-linux-x86_64.AppImage"),
 ])
 async def test_redirects_to_github(web_client, github, target, expected):
     for method in ("GET", "HEAD"):

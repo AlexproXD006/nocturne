@@ -202,7 +202,15 @@ _STABLE_LOCAL = {
     "android": ("android", "nocturne.apk", "nocturne.apk", "android"),
     "windows": ("windows", "nocturne-windows-x64.zip", "Nocturne-Windows-x64.zip", "windows"),
 }
-_BETA_ROUTES = {"android": "android-beta", "ios": "ios-beta"}
+_BETA_ROUTES = {
+    "android": "android-beta",
+    "ios": "ios-beta",
+    "windows": "windows-beta",
+    "windows-portable": "windows-portable-beta",
+    "linux": "linux-beta",
+    "linux-deb": "linux-deb-beta",
+    "linux-rpm": "linux-rpm-beta",
+}
 _BETA_LOCAL = {"android": ("android", "nocturne.apk", "nocturne.apk", "android-beta")}
 
 

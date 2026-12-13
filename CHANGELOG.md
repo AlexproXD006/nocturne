@@ -2,6 +2,22 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.5 — 2026-12-13
+
+**Stems, traducción con IA y reimportación de Spotify** · android, windows, linux, ios
+
+### Novedades
+
+- Separar stems (voz, batería, bajo, resto e instrumental) con la GPU del servidor; descarga por pista o ZIP en FLAC/WAV/MP3, con BPM y tonalidad (Camelot).
+- Mezclador de stems en el reproductor (PC, web e iPhone) y modo Karaoke (sin voz) en Android.
+- Traducción de letras con IA local (17 idiomas) y opción «Traducir a…»; si la letra ya está en tu idioma, se traduce al inglés.
+
+### Correcciones
+
+- Al reimportar una playlist de Spotify, las canciones añadidas a mano se quedan en su sitio y lo de Spotify sigue su orden.
+- «No se ha podido traducir la letra» con canciones en tu mismo idioma.
+- La página de descargas muestra también las betas de Windows y Linux.
+
 ## 1.1.5-beta.1 — 2026-12-13
 
 **Stems, traducción con IA y reimportación de Spotify** · android, windows, linux, ios
