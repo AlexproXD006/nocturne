@@ -59,3 +59,44 @@ export function parseSnippet(snippet: string): SnippetPart[] {
   }
   return out
 }
+
+/** The language to fall back to when the lyrics are already in the app language. */
+export function fallbackTarget(app: string): string {
+  return app === 'en' ? 'es' : 'en'
+}
+
+/**
+ * Target language of "Translate": the user's explicit choice, otherwise the app language; when the lyrics are
+ * known to be in that language already (and the user did not choose it explicitly) English (Spanish if the app is English).
+ */
+export function pickTarget(opts: { app: string; chosen?: string | null; detected?: string | null }): string {
+  if (opts.chosen) return opts.chosen
+  if (opts.detected && opts.detected === opts.app) return fallbackTarget(opts.app)
+  return opts.app
+}
+
+/** True for the server's 422 `same_language` answer. */
+export function isSameLanguageError(err: unknown): err is Error & { detected?: string } {
+  return err instanceof Error && (err as { serverCode?: string }).serverCode === 'same_language'
+}
+
+/** Human name of a language code in the UI language ("español", "Spanish"); the code itself when unknown. */
+export function languageName(code: string, ui: string): string {
+  try {
+    return new Intl.DisplayNames([ui], { type: 'language' }).of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+export interface BadgeParts {
+  from?: string
+  to: string
+  human: boolean
+}
+
+/** What the "Translated from X to Y · engine" badge shows. */
+export function badgeParts(data: { source: string; engine?: string; lang: string; detected?: string | null }, ui: string): BadgeParts {
+  const from = data.detected && data.detected !== data.lang ? languageName(data.detected, ui) : undefined
+  return { from, to: languageName(data.lang, ui), human: isHumanTranslation(data.engine ?? data.source) }
+}

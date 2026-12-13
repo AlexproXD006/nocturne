@@ -181,3 +181,14 @@ def spotify_import_concurrency() -> int:
 
 
 SPOTIFY_IMPORT_CONCURRENCY: int = spotify_import_concurrency()
+
+
+# ── Stem separation (vocals / drums / bass / other) ──────────────────────────
+# Runs Demucs in a subprocess of a dedicated venv (torch+CUDA) so the API venv stays light.
+STEMS_DIR: str = _optional("NOCTURNE_STEMS_DIR", str(Path(MUSIC_ROOT) / ".stems"))
+STEMS_MAX_GB: float = float(_optional("NOCTURNE_STEMS_MAX_GB", "20") or 20)
+STEMS_MODEL: str = _optional("NOCTURNE_STEMS_MODEL", "htdemucs_ft")
+STEMS_MODELS_DIR: str = _optional("NOCTURNE_STEMS_MODELS_DIR", "/opt/music-server/.stems-models")
+STEMS_PYTHON: str = _optional("NOCTURNE_STEMS_PYTHON", "/opt/music-server/stems-venv/bin/python")
+STEMS_DAILY_LIMIT: int = int(_optional("NOCTURNE_STEMS_DAILY_LIMIT", "10") or 10)
+STEMS_TIMEOUT_S: int = int(_optional("NOCTURNE_STEMS_TIMEOUT_S", "1800") or 1800)

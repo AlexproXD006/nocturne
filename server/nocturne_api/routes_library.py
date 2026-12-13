@@ -98,7 +98,15 @@ async def get_track(track_id: str, account: dict = Depends(require_user)):
     if not row:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
     liked = _liked_set(account["id"])
-    return track_to_wire(row, liked=track_id in liked)
+    wire = track_to_wire(row, liked=track_id in liked)
+    try:
+        from .stems import get_dj
+        dj = get_dj(track_id)
+    except Exception:
+        dj = None
+    if dj:
+        wire["dj"] = dj          # {bpm, key, camelot} found by stem separation
+    return wire
 
 
 # ---------------------------------------------------------------------------

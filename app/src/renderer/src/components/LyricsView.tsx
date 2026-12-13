@@ -3,14 +3,15 @@ import { Flag, ImagePlus, Languages, MoreVertical, Mic2, Pencil, Share2, Timer, 
 import type { Track } from '../api/types'
 import { useLyrics } from '../hooks/useLyrics'
 import { useLyricsOffset } from '../hooks/useLyricsOffset'
-import { useLyricsTranslation, useTranslatePref } from '../hooks/useLyricsTranslation'
+import { useLyricsTranslation, useTranslatePref, useTranslateTarget } from '../hooks/useLyricsTranslation'
+import { LyricsTranslateDialog } from './LyricsTranslateDialog'
 import { useAutoHide } from '../hooks/useAutoHide'
 import { readPosition, useFrame } from '../hooks/useClock'
 import { findActiveLine, lineProgress, type LyricLine, type LyricWord } from '../lyrics/lrc'
 import { OFFSET_STEP_MS, formatOffset, lyricsTime, seekTimeFor } from '../lyrics/offset'
 import { computeGaps, findActiveWord, findGap, wordProgress } from '../lyrics/timing'
 import { playback, useSession } from '../services'
-import { alignTranslation, isHumanTranslation } from '../lyrics/translation'
+import { alignTranslation, badgeParts, languageName } from '../lyrics/translation'
 import { useTapSync } from '../store/tapSync'
 import { Menu, useMenu, type MenuItem } from './Menu'
 import { LyricsReportDialog } from './LyricsReportDialog'
@@ -92,8 +93,12 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   const reportCap = useSession((s) => s.server?.capabilities?.lyricsReports === true)
   const translateCap = useSession((s) => s.server?.capabilities?.lyricsTranslation === true)
   const translateOn = useTranslatePref((s) => s.on) && translateCap
+  const targetsCap = useSession((s) => s.server?.capabilities?.lyricsTranslationTargets === true)
+  const userId = useSession((s) => s.session?.user.id) ?? 'anon'
+  const chosen = useTranslateTarget((s) => s.byUser[userId]) ?? null
+  const [pickOpen, setPickOpen] = useState(false)
   const lang = useLanguage()
-  const auto = useAutoHide({ hold: selecting || cardOpen || editorOpen || moreMenu.menu !== null || reportOpen })
+  const auto = useAutoHide({ hold: selecting || cardOpen || editorOpen || moreMenu.menu !== null || reportOpen || pickOpen })
   const ctlCls = cx('no-drag', !reduced && 'transition-opacity duration-300', !auto.visible && 'pointer-events-none opacity-0')
 
   const lyrics = state.status === 'ready' ? state.lyrics : null
@@ -101,7 +106,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   const lines = useMemo(() => (lyrics && (lyrics.kind === 'synced' || lyrics.kind === 'plain') ? lyrics.parsed.lines : []), [lyrics])
   const { offsetMs, nudge, reset } = useLyricsOffset(track?.id, lyrics && lyrics.kind !== 'none' ? lyrics.offsetMs : undefined)
   const wordSynced = lyrics?.kind === 'synced' && lyrics.parsed.wordSynced === true
-  const trans = useLyricsTranslation(track?.id, lang, translateOn && lines.length > 0)
+  const trans = useLyricsTranslation(track?.id, lang, translateOn && lines.length > 0, targetsCap ? chosen : null)
   const aligned = useMemo(() => (trans.status === 'ready' ? alignTranslation(lines, trans.data.lines) : null), [trans, lines])
   const gaps = useMemo(() => (synced ? computeGaps(synced) : []), [synced])
   const gapBefore = useMemo(() => {
@@ -215,6 +220,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         icon: <Languages />,
         onSelect: () => useTranslatePref.getState().set(!translateOn)
       })
+      if (targetsCap) moreItems.push({ label: tr('ltr.menuTo'), icon: <Languages />, onSelect: () => setPickOpen(true) })
     }
     if (canEdit && !wordSynced) {
       moreItems.push({
@@ -405,7 +411,11 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         {lyrics.source === 'ttml' && <p className="mt-10 text-xs font-normal text-fg-subtle">{tr('lyr.fromLibrary')}</p>}
         {trans.status === 'ready' && (
           <p className="mt-2 text-xs font-normal text-fg-subtle" data-testid="lyrics-translation-source">
-            {tr('ltr.source', { source: isHumanTranslation(trans.data.source) ? tr('ltr.srcGenius') : tr('ltr.srcMachine') })}
+            {(() => {
+              const b = badgeParts(trans.data, lang)
+              const engine = b.human ? tr('ltr.srcGenius') : tr('ltr.engineLocal')
+              return b.from ? tr('ltr.badge', { from: b.from, to: b.to, engine }) : tr('ltr.badgeTo', { to: b.to, engine })
+            })()}
           </p>
         )}
       </div>
@@ -453,7 +463,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         </div>
       )}
 
-      {translateOn && (trans.status === 'loading' || trans.status === 'error') && (
+      {translateOn && (trans.status === 'loading' || trans.status === 'error' || trans.status === 'same') && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
           <div
             role={trans.status === 'error' ? 'alert' : 'status'}
@@ -463,6 +473,8 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
               <>
                 <Spinner className="h-4 w-4" /> {tr('ltr.loading')}
               </>
+            ) : trans.status === 'same' ? (
+              <>{trans.detected ? tr('ltr.same', { lang: languageName(trans.detected, lang) }) : tr('ltr.sameUnknown')}</>
             ) : (
               <>
                 {tr('ltr.error')}
@@ -493,6 +505,17 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         </button>
       )}
       {moreMenu.menu && <Menu x={moreMenu.menu.x} y={moreMenu.menu.y} items={moreItems} onClose={moreMenu.close} />}
+      {pickOpen && (
+        <LyricsTranslateDialog
+          current={chosen}
+          onClose={() => setPickOpen(false)}
+          onPick={(l) => {
+            useTranslateTarget.getState().set(userId, l)
+            useTranslatePref.getState().set(true)
+            setPickOpen(false)
+          }}
+        />
+      )}
       {reportOpen && track && <LyricsReportDialog track={track} onClose={() => setReportOpen(false)} />}
 
       {/* Edit lyrics (every signed-in user). */}

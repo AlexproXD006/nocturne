@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alignTranslation, isHumanTranslation, parseSnippet } from '@/lyrics/translation'
+import { alignTranslation, badgeParts, fallbackTarget, isHumanTranslation, isSameLanguageError, languageName, parseSnippet, pickTarget } from '@/lyrics/translation'
 
 describe('alignTranslation', () => {
   const orig = [
@@ -37,5 +37,24 @@ describe('parseSnippet', () => {
     expect(parseSnippet('«a <b>x</b>')).toEqual([{ text: 'a <b>x</b>', hit: true }])
     expect(parseSnippet('x» y')).toEqual([{ text: 'x', hit: false }, { text: ' y', hit: false }])
     expect(parseSnippet('')).toEqual([])
+  })
+})
+
+describe('default translation target', () => {
+  it('uses the app language, an explicit choice, or the fallback when the lyrics are in the app language', () => {
+    expect(pickTarget({ app: 'es' })).toBe('es')
+    expect(pickTarget({ app: 'es', detected: 'en' })).toBe('es')
+    expect(pickTarget({ app: 'es', detected: 'es' })).toBe('en')
+    expect(pickTarget({ app: 'en', detected: 'en' })).toBe('es')
+    expect(pickTarget({ app: 'es', detected: 'es', chosen: 'fr' })).toBe('fr')
+    expect(fallbackTarget('es')).toBe('en')
+    expect(fallbackTarget('en')).toBe('es')
+  })
+  it('recognises the same_language error and builds the badge parts', () => {
+    expect(isSameLanguageError(Object.assign(new Error('x'), { serverCode: 'same_language' }))).toBe(true)
+    expect(isSameLanguageError(new Error('x'))).toBe(false)
+    expect(languageName('es', 'es').toLowerCase()).toBe('español')
+    expect(badgeParts({ source: 'nllb', lang: 'en', detected: 'es' }, 'es')).toEqual({ from: 'español', to: 'inglés', human: false })
+    expect(badgeParts({ source: 'genius', lang: 'en', detected: null }, 'en')).toEqual({ from: undefined, to: 'English', human: true })
   })
 })

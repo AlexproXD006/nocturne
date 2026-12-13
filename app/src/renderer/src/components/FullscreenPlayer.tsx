@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Share2, ChevronDown, ListMusic, Mic2, Sparkles, Waves, CircleDot, SlidersHorizontal } from 'lucide-react'
+import { Share2, ChevronDown, ListMusic, Mic2, Sparkles, Waves, CircleDot, SlidersHorizontal, Layers } from 'lucide-react'
 import { platform } from '../services'
 import { useIsRemote, useNowContext, useNowStatus, useNowTrack } from '../hooks/useNowPlaying'
 import { DevicesButton, ListeningBar, useDevicesUi } from './Devices'
@@ -12,6 +12,8 @@ import { showFullscreenBackdrop } from '../lib/adaptive'
 import { AdaptiveBackdrop } from './AdaptiveBackdrop'
 import { useNav } from '../store/nav'
 import { useSongShare } from '../store/songShare'
+import { useStems, useStemsEnabled } from '../stemsService'
+import { StemMixerPanel } from './StemMixerPanel'
 import { Artwork, IconButton, LikeButton, cx } from './common'
 import { SeekBar, TransportControls, VolumeControl } from './controls'
 import { LyricsView } from './LyricsView'
@@ -44,6 +46,7 @@ export function FullscreenPlayer(): ReactNode {
   const theme = useSettings((s) => s.theme)
   const accentSource = useSettings((s) => s.adaptive.accentSource)
   const adaptive = showFullscreenBackdrop(theme)
+  const stemsOn = useStemsEnabled()
   // Always the artwork colour here; the Adaptive theme's accent source picks which one.
   const accent = paletteAccent(usePalette(pickImage(track?.artwork, 120)), adaptive ? accentSource : 'dominant') ?? FALLBACK_ACCENT
   const reduced = prefersReducedMotion(motion)
@@ -179,6 +182,11 @@ export function FullscreenPlayer(): ReactNode {
               <IconButton label={tr('share.menu')} size="lg" onClick={() => useSongShare.getState().open(track)}>
                 <Share2 className="h-5 w-5" />
               </IconButton>
+              {stemsOn && !remote && (
+                <IconButton label={tr('stems.menu')} size="lg" onClick={() => useStems.getState().openSheet(track)}>
+                  <Layers className="h-5 w-5" />
+                </IconButton>
+              )}
               <AddToPlaylistButton tracks={[track]} size="lg" />
               <LikeButton trackId={track.id} serverValue={track.liked} size="md" />
             </div>
@@ -193,6 +201,7 @@ export function FullscreenPlayer(): ReactNode {
               <VolumeControl width={remote ? 'w-40' : 'w-24'} />
             </div>
             {remote && <ListeningBar className="mx-auto mt-4 h-8 max-w-xs" rounded="rounded-full" />}
+            {!remote && <StemMixerPanel trackId={track.id} className="mt-4" />}
           </div>
         </section>
 

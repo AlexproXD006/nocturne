@@ -215,19 +215,81 @@ def remove_entry(playlist_id: str, entry_id: str) -> bool:
     return nova_db.remove_playlist_entry(playlist_id, entry_id)
 
 
-def sync_sequence(playlist_id: str, desired: list[str], *, add_missing: bool = True) -> dict:
+def playlist_entries_full(playlist_id: str) -> list[tuple[str, str, Optional[str]]]:
+    """[(entry_id, track_id, added_at)] in playlist order."""
+    conn = nova_db.connect()
+    try:
+        rows = conn.execute(
+            "SELECT pt.entry_id, pt.track_id, pt.added_at FROM playlist_tracks pt"
+            " JOIN tracks t ON t.id = pt.track_id WHERE pt.playlist_id = ?"
+            " ORDER BY pt.position, pt.rowid", (playlist_id,)).fetchall()
+    finally:
+        conn.close()
+    return [(r[0], r[1], r[2]) for r in rows]
+
+
+def merge_order(current: list[tuple[str, str, Optional[str]]], desired: list[str]) -> tuple[list[str], list[str]]:
     """
-    Make the playlist start with exactly the track sequence `desired` (repeats
-    allowed), reusing existing entries: the n-th occurrence of a track in `desired`
-    takes the n-th existing entry of that track; missing occurrences are appended
-    (when `add_missing`) and every entry not used by `desired` (e.g. tracks the user
-    added by hand) keeps its relative order after them. Nothing is ever removed.
-    Returns {"added": n, "reordered": bool}.
+    New entry order for `current` [(entry, track, added_at)] given the Spotify
+    sequence `desired` (track ids, repeats allowed). Returns (ordered, extras).
+
+    The n-th occurrence of a track in `desired` takes the n-th entry of that track
+    (current order); those "matched" entries follow Spotify's order. Every other
+    entry (added by hand, or no longer on Spotify) is an "extra" and keeps its place
+    relative to the matched entry that preceded it WHEN IT WAS ADDED: the nearest
+    previous matched entry in the current order that already existed at the extra's
+    added_at (entries added later, e.g. by a newer import, are skipped). Extras
+    sharing an anchor keep their current relative order; extras with no anchor stay
+    at the start.
+    """
+    pool: dict[str, list[int]] = {}
+    for i, (_, t, _) in enumerate(current):
+        pool.setdefault(t, []).append(i)
+    matched_idx: list[int] = []
+    for t in desired:
+        if pool.get(t):
+            matched_idx.append(pool[t].pop(0))
+    matched = set(matched_idx)
+    after: dict[int, list[int]] = {}
+    head: list[int] = []
+    extras: list[str] = []
+    for i, (e, _, added) in enumerate(current):
+        if i in matched:
+            continue
+        extras.append(e)
+        anchor = None
+        for j in range(i - 1, -1, -1):
+            if j in matched and (not added or not current[j][2] or current[j][2] <= added):
+                anchor = j
+                break
+        (head if anchor is None else after.setdefault(anchor, [])).append(i)
+    ordered = [current[i][0] for i in head]
+    for i in matched_idx:
+        ordered.append(current[i][0])
+        ordered.extend(current[k][0] for k in after.get(i, []))
+    return ordered, extras
+
+
+def sync_sequence(playlist_id: str, desired: list[str], *, add_missing: bool = True,
+                  origin_tracks: Iterable[str] = (), origin_before: Optional[str] = None,
+                  remove_missing: bool = False) -> dict:
+    """
+    Make the playlist follow the Spotify track sequence `desired` (repeats allowed),
+    reusing existing entries (entry ids, likes and history are kept): missing
+    occurrences are appended first (when `add_missing`) and then everything is
+    ordered with `merge_order`, so entries the user added by hand stay right after
+    the Spotify entry they followed instead of drifting to the end.
+
+    Entries not in `desired` are never removed unless `remove_missing` is set, and
+    then only those that came from Spotify: track in `origin_tracks` and (when given)
+    added at or before `origin_before`. Returns {"added", "reordered", "gone",
+    "removed"}: `gone` = [(entry_id, track_id)] Spotify-sourced entries no longer on
+    Spotify (kept unless removed), `removed` = the ones actually deleted.
     """
     desired = [t for t in desired if t]
-    current = playlist_entries(playlist_id)
+    current = playlist_entries_full(playlist_id)
     have: dict[str, int] = {}
-    for _, t in current:
+    for _, t, _a in current:
         have[t] = have.get(t, 0) + 1
     need: dict[str, int] = {}
     missing: list[str] = []
@@ -240,20 +302,24 @@ def sync_sequence(playlist_id: str, desired: list[str], *, add_missing: bool = T
         missing = [t for t in missing if t in existing_track_ids(missing)]
         _insert_entries(playlist_id, missing)
         added = len(missing)
-        current = playlist_entries(playlist_id)
-    pool: dict[str, list[str]] = {}
-    for e, t in current:
-        pool.setdefault(t, []).append(e)
-    ordered: list[str] = []
-    for t in desired:
-        if pool.get(t):
-            ordered.append(pool[t].pop(0))
-    used = set(ordered)
-    ordered += [e for e, _ in current if e not in used]
-    reordered = ordered != [e for e, _ in current]
+        current = playlist_entries_full(playlist_id)
+    ordered, extras = merge_order(current, desired)
+    by_entry = {e: (t, a) for e, t, a in current}
+    origin = set(origin_tracks)
+    gone = [(e, by_entry[e][0]) for e in extras
+            if by_entry[e][0] in origin and (not origin_before or not by_entry[e][1]
+                                             or by_entry[e][1] <= origin_before)]
+    removed: list[tuple[str, str]] = []
+    if remove_missing:
+        for e, t in gone:
+            if remove_entry(playlist_id, e):
+                removed.append((e, t))
+        dead = {e for e, _ in removed}
+        ordered = [e for e in ordered if e not in dead]
+    reordered = ordered != [e for e, _, _a in current if e not in {x for x, _ in removed}]
     if reordered:
         set_entry_order(playlist_id, ordered)
-    return {"added": added, "reordered": reordered}
+    return {"added": added, "reordered": reordered, "gone": gone, "removed": removed}
 
 
 def rename(playlist_id: str, name: str) -> None:

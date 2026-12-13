@@ -566,3 +566,47 @@ def test_throttle_detection_and_pause(monkeypatch):
     si._trip_throttle()
     assert si._throttle_until > 0
     asyncio.run(si._wait_throttle())                         # returns once the pause is over
+
+
+async def test_reimport_keeps_manual_entries_anchored(client, fake_spotify):
+    from nocturne_api import playlists as pl
+    for i, (t, a) in enumerate([("Uno", "Ar1"), ("Dos", "Ar2"), ("Tres", "Ar3"), ("Cuatro", "Ar4"),
+                                ("Cinco", "Ar5"), ("Manual", "ArM")]):
+        _nova_track(f"re_{i}", f"{a} - {t}", a, 200 + i)
+    sp = [_track("R" + str(i) * 21, n, [f"Ar{i + 1}"], 200 + i) for i, n in enumerate(["Uno", "Dos", "Tres", "Cuatro", "Cinco"])]
+    fake_spotify.items = sp[:4]
+    h, _ = await _connect(client, "sp_reimport")
+
+    async def run(**body):
+        r = await client.post("/spotify/imports", json={"playlist": PL_ID, "download": False, **body}, headers=h)
+        await _wait_worker()
+        return (await client.get(f"/spotify/imports/{r.json()['id']}", headers=h)).json()
+
+    d = await run()
+    pid = d["playlistId"]
+    assert pl.playlist_track_ids(pid) == ["re_0", "re_1", "re_2", "re_3"]
+    ids_before = {t: e for e, t in pl.playlist_entries(pid)}
+    # the user adds a manual song (and a manual copy of Uno) after Dos / Tres
+    import database as nova_db
+    pl.append_tracks(pid, ["re_5"])
+    pl.append_tracks(pid, ["re_0"], allow_duplicates=True)
+    manual = [e for e, _ in pl.playlist_entries(pid)][-2:]
+    pl.set_entry_order(pid, [ids_before["re_0"], ids_before["re_1"], manual[0], ids_before["re_2"],
+                             manual[1], ids_before["re_3"]])
+    await asyncio.sleep(1.1)
+    # Spotify: Cinco inserted at the top, Dos removed
+    fake_spotify.items = [sp[4], sp[0], sp[2], sp[3]]
+    d = await run()
+    assert d["status"] == "done", d
+    got = pl.playlist_track_ids(pid)
+    # Cinco first, Uno, [Dos kept (gone): follows Uno], Manual follows Dos, Tres, manual Uno copy, Cuatro
+    assert got == ["re_4", "re_0", "re_1", "re_5", "re_2", "re_0", "re_3"], got
+    now = {e: t for e, t in pl.playlist_entries(pid)}
+    assert all(e in now for e in ids_before.values()) and all(e in now for e in manual)   # entry ids kept
+    assert [f["title"] for f in d["failures"] if f.get("kind") == "removed_from_spotify"] == ["Ar2 - Dos"]
+    assert d["failed"] == 0
+
+    d = await run(removeMissing=True)
+    assert pl.playlist_track_ids(pid) == ["re_4", "re_0", "re_5", "re_2", "re_0", "re_3"]
+    assert ids_before["re_1"] not in {e for e, _ in pl.playlist_entries(pid)}
+    assert "eliminada" in [f["reason"] for f in d["failures"]][0]

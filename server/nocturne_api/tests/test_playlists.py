@@ -243,7 +243,8 @@ async def test_sync_sequence_reuses_entries_and_keeps_manual_ones():
     assert res["added"] == 2
     assert pl.playlist_track_ids(pid) == ["track001", "track001", "track002"]
     before = pl.playlist_entries(pid)
-    assert pl.sync_sequence(pid, ["track001", "track001", "track002"]) == {"added": 0, "reordered": False}
+    res = pl.sync_sequence(pid, ["track001", "track001", "track002"])
+    assert (res["added"], res["reordered"], res["removed"]) == (0, False, [])
     assert pl.playlist_entries(pid) == before           # stable entry ids
     pl.delete(pid)
 
@@ -309,3 +310,72 @@ async def test_playlist_entries_migration(tmp_path, monkeypatch):
     conn.execute("DELETE FROM tracks WHERE id='a'")                       # cascades every occurrence
     assert conn.execute("SELECT COUNT(*) FROM playlist_tracks WHERE track_id='a'").fetchone()[0] == 0
     conn.close()
+
+
+def _e(n, t, at):
+    return (n, t, at)
+
+
+async def test_merge_order_manual_entries_keep_their_anchor():
+    from nocturne_api import playlists as pl
+    # old import: a b c d; user added m1 after d (at t5) and m2 after b (t6);
+    # later Spotify gained x,y (added t9, inserted before the manual ones)
+    cur = [_e("a", "A", "t1"), _e("b", "B", "t1"), _e("m2", "M2", "t6"), _e("c", "C", "t1"),
+           _e("d", "D", "t1"), _e("x", "X", "t9"), _e("y", "Y", "t9"), _e("m1", "M1", "t5")]
+    # Spotify now: a b x c d y  (x,y interleaved)
+    ordered, extras = pl.merge_order(cur, ["A", "B", "X", "C", "D", "Y"])
+    assert extras == ["m2", "m1"]
+    assert ordered == ["a", "b", "m2", "x", "c", "d", "m1", "y"]
+    # idempotent: re-running on the result changes nothing
+    again = {e: (e, t, at) for e, t, at in cur}
+    cur2 = [again[e] for e in ordered]
+    assert pl.merge_order(cur2, ["A", "B", "X", "C", "D", "Y"])[0] == ordered
+
+
+async def test_merge_order_anchor_removed_and_head_and_duplicates():
+    from nocturne_api import playlists as pl
+    # anchor c removed from Spotify (c becomes an extra too); manual m after c -> after nearest survivor b
+    cur = [_e("a", "A", "t1"), _e("b", "B", "t1"), _e("c", "C", "t1"), _e("m", "M", "t5"),
+           _e("d", "D", "t1")]
+    ordered, extras = pl.merge_order(cur, ["A", "B", "D"])
+    assert extras == ["c", "m"] and ordered == ["a", "b", "c", "m", "d"]
+    # extra before every matched entry stays at the start
+    cur = [_e("m", "M", "t1"), _e("a", "A", "t1")]
+    assert pl.merge_order(cur, ["A"])[0] == ["m", "a"]
+    # duplicates: n-th occurrence takes the n-th entry; the unmatched 3rd copy is a kept extra
+    cur = [_e("a1", "A", "t1"), _e("b", "B", "t1"), _e("a2", "A", "t1"), _e("a3", "A", "t6")]
+    ordered, extras = pl.merge_order(cur, ["B", "A", "A"])
+    assert ordered == ["b", "a1", "a2", "a3"] and extras == ["a3"]
+
+
+async def test_sync_sequence_reimport_ids_preserved_and_remove_missing():
+    from nocturne_api import playlists as pl
+    import database as nova_db
+    conn = nova_db.connect()
+    with conn:
+        for n in (3, 4):
+            conn.execute("INSERT OR REPLACE INTO tracks(id,title,artist,album,duration,file_path,cover_path,"
+                         "added_at,play_count) VALUES (?,?,?,?,?,?,?,?,0)",
+                         (f"track00{n}", f"T{n}", "A", None, 100, f"/tmp/t{n}.mp3", None, "2026-11-01T00:00:00+00:00"))
+    conn.close()
+    row = pl.create("Reimport", None)
+    pid = row["id"]
+    pl.append_tracks(pid, ["track001", "track002", "track003"])
+    first = dict((t, e) for e, t in pl.playlist_entries(pid))
+    pl.append_tracks(pid, ["track004"])                 # user's manual song at the end
+    ents = pl.playlist_entries_full(pid)
+    manual = ents[-1][0]
+    # Spotify gained track005 (does not exist -> skipped) ; track002 left Spotify
+    res = pl.sync_sequence(pid, ["track003", "track001"], origin_tracks={"track002"})
+    assert res["gone"] == [(first["track002"], "track002")] and res["removed"] == []
+    after = pl.playlist_entries(pid)
+    # track004 (manual) followed track003; track002 (gone from Spotify) followed track001
+    assert [t for _, t in after] == ["track003", "track004", "track001", "track002"]
+    assert {e for e, _ in after} == {e for e, _, _a in ents}      # no entry recreated
+    assert dict((t, e) for e, t in after)["track004"] == manual
+    # removeMissing: only the Spotify-sourced missing entry goes
+    res = pl.sync_sequence(pid, ["track003", "track001"], origin_tracks={"track002"}, remove_missing=True)
+    assert res["removed"] == [(first["track002"], "track002")]
+    ids = pl.playlist_track_ids(pid)
+    assert "track002" not in ids and "track004" in ids and ids == ["track003", "track004", "track001"]
+    pl.delete(pid)

@@ -79,6 +79,13 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_REMOVE_MISSING: set[str] = set()      # import ids started with removeMissing (imports are not resumed)
+
+
+def run_options_remove_missing(import_id: str) -> bool:
+    return import_id in _REMOVE_MISSING
+
+
 def get_download_manager():
     """NOVA's DownloadManager singleton (tests monkeypatch this)."""
     from main import download_manager  # type: ignore
@@ -151,8 +158,10 @@ def active_for(user_id: str, spotify_playlist_id: str) -> Optional[dict]:
 
 
 def create(user_id: str, spotify_playlist_id: str, name: str, image: Optional[str],
-           download: bool) -> dict:
+           download: bool, remove_missing: bool = False) -> dict:
     import_id = "imp_" + secrets.token_hex(10)
+    if remove_missing:
+        _REMOVE_MISSING.add(import_id)
     now = _now()
     with connect() as conn:
         conn.execute(
@@ -614,6 +623,8 @@ class _Run:
         self.downloaded = 0
         self.failed = 0
         self.failures: list[dict] = []
+        self.gone: list[dict] = []                     # entries no longer on Spotify (not failures)
+        self.remove_missing = run_options_remove_missing(row["id"])
         self.playlist_id: Optional[str] = None
         self.order: list[Optional[str]] = []          # track id per Spotify position
         self.positions: dict[str, list[int]] = {}      # Spotify id -> its positions
@@ -654,7 +665,7 @@ class _Run:
 
     def counters(self) -> dict:
         return {"total": self.total, "matched": self.matched, "downloaded": self.downloaded,
-                "failed": self.failed, "failures": self.failures}
+                "failed": self.failed, "failures": self.failures + self.gone}
 
     def save(self, **extra) -> None:
         _save(self.id, **self.counters(), **extra)
@@ -673,13 +684,50 @@ def _reusable_playlist(user_id: str, spotify_playlist_id: str, import_id: str) -
     return None
 
 
-async def _sync_order(run: _Run) -> None:
+def _origin(run: "_Run") -> tuple[set[str], Optional[str]]:
+    """(library tracks that came from Spotify but are no longer on this Spotify playlist,
+    cutoff). Only entries added at or before the cutoff (end of the previous import of
+    this playlist) count as Spotify-sourced; later ones were added by hand."""
+    with connect() as conn:
+        everything = {r[0] for r in conn.execute("SELECT track_id FROM v1_spotify_track_map")}
+        prev = conn.execute(
+            "SELECT MAX(COALESCE(finished_at, started_at, created_at)) FROM v1_spotify_imports"
+            " WHERE playlist_id=? AND id<>? AND status IN ('done','failed','cancelled')",
+            (run.playlist_id, run.id)).fetchone()[0]
+    still = set(_map_get(list(run.positions)).values()) | {t for t in run.order if t}
+    return everything - still, prev
+
+
+def _entry_title(track_ids: list[str]) -> dict[str, tuple[str, list[str]]]:
+    out: dict[str, tuple[str, list[str]]] = {}
+    for r in _all_tracks():
+        if r["id"] in track_ids:
+            out[r["id"]] = (r.get("title") or "", [r.get("artist")] if r.get("artist") else [])
+    return out
+
+
+async def _sync_order(run: _Run, final: bool = False) -> None:
     """Make the playlist follow the Spotify order, one occurrence per resolved Spotify
-    entry (repeats included); entries the user added by hand stay at the end."""
+    entry (repeats included). Entries added by hand keep their place after the Spotify
+    entry that preceded them; entries no longer on Spotify are kept (reported on the
+    final pass) unless the import asked for `removeMissing`."""
     async with run.lock:
-        res = await asyncio.to_thread(pl.sync_sequence, run.playlist_id, list(run.order))
-        if res["added"] or res["reordered"]:
+        origin, cutoff = await asyncio.to_thread(_origin, run) if final else (set(), None)
+        res = await asyncio.to_thread(
+            lambda: pl.sync_sequence(run.playlist_id, list(run.order), origin_tracks=origin,
+                                     origin_before=cutoff,
+                                     remove_missing=final and run.remove_missing and bool(run.resolved)))
+        if res["added"] or res["reordered"] or res["removed"]:
             pl.touch(run.playlist_id)
+        if final and res["gone"]:
+            removed = {e for e, _ in res["removed"]}
+            titles = await asyncio.to_thread(_entry_title, [t for _, t in res["gone"]])
+            for e, t in res["gone"]:
+                title, artists = titles.get(t, ("(desconocido)", []))
+                run.gone.append({
+                    "title": title, "artists": artists, "kind": "removed_from_spotify",
+                    "reason": ("Ya no está en Spotify: eliminada de la playlist" if e in removed
+                               else "Ya no está en Spotify: se mantiene en la playlist")})
 
 
 def _spotify_reason(e: spotify.SpotifyError) -> str:
@@ -815,6 +863,7 @@ async def run_import(import_id: str) -> None:
             return
         await _sync_order(run)
 
+    await _sync_order(run, final=True)
     run.save(status="done", finished_at=_now())
 
 
@@ -1078,3 +1127,89 @@ async def download_spotify_track(meta: dict, dm=None, *, cancelled=lambda: False
         _map_put(sid, found["id"], "youtube")
     await asyncio.to_thread(postprocess_track, found["id"], meta)   # DB metadata, cover, lyrics
     return found["id"], True
+
+
+# ---------------------------------------------------------------------------
+# CLI: python -m nocturne_api.spotify_import reorder --playlist <id> [--apply]
+# ---------------------------------------------------------------------------
+
+def plan_reorder(playlist_id: str, snap_entries: list[Optional[str]], map_tid: dict[str, str]) -> dict:
+    """Pure-ish: recompute the order of one imported playlist from a Spotify snapshot."""
+    desired = [map_tid[s] for s in snap_entries if s and s in map_tid]
+    current = pl.playlist_entries_full(playlist_id)
+    ordered, extras = pl.merge_order(current, desired)
+    return {"current": current, "ordered": ordered, "extras": extras,
+            "unmapped": [s for s in dict.fromkeys(snap_entries) if s and s not in map_tid]}
+
+
+def _cli_reorder(args) -> int:
+    import json as _json
+    from . import spotify_catalog as sc
+    sc.resolve_common(args)
+    nova_db.DB_PATH = args.library_db
+    noc = sc.ro(args.nocturne_db)
+    try:
+        imp = noc.execute("SELECT * FROM v1_spotify_imports WHERE playlist_id=? ORDER BY created_at DESC LIMIT 1",
+                          (args.playlist,)).fetchone()
+        if not imp:
+            print("no Spotify import is linked to that playlist")
+            return 2
+        mp = {r[0]: r[1] for r in noc.execute("SELECT spotify_track_id, track_id FROM v1_spotify_track_map")}
+    finally:
+        noc.close()
+    snap = sc.load_snapshot(args.nocturne_db, args.snapshot, refresh=args.refresh_snapshot,
+                            persist_tokens=args.apply, import_id=imp["id"])
+    sp = next((p for p in snap["playlists"] if p["import_id"] == imp["id"]), None)
+    if sp is None:
+        print("could not read the Spotify playlist")
+        return 2
+    plan = plan_reorder(args.playlist, sp["entries"], mp)
+    cur, ordered = plan["current"], plan["ordered"]
+    before = {e: i + 1 for i, (e, _, _a) in enumerate(cur)}
+    after = {e: i + 1 for i, e in enumerate(ordered)}
+    info = {e: (t, a) for e, t, a in cur}
+    titles = {r["id"]: f'{r["artist"] or ""} - {r["title"] or ""}' for r in _all_tracks()}
+    first_extra = min((info[e][1] or "~" for e in plan["extras"]), default=None)
+    new = [e for e, (t, a) in info.items() if e not in plan["extras"] and first_extra and a and a > first_extra
+           and before[e] != after[e]]
+    print(f"playlist {args.playlist}: {len(cur)} entries, {len(plan['extras'])} not on Spotify "
+          f"(manual or removed), {len(new)} Spotify entries added after the first of them change position, "
+          f"{len(plan['unmapped'])} Spotify ids without a library track")
+    for label, ids in (("kept entries (manual / not on Spotify)", plan["extras"]),
+                       ("Spotify entries added later", new)):
+        print(f"\n{label}:")
+        for e in ids[:60]:
+            print(f"  {before[e]:>5} -> {after[e]:>5}  {titles.get(info[e][0], info[e][0])}")
+        if len(ids) > 60:
+            print(f"  ... {len(ids) - 60} more")
+    changed = sum(1 for e in before if before[e] != after[e])
+    print(f"\n{changed} entries change position")
+    if not args.apply:
+        print("dry-run: nothing written (use --apply)")
+        return 0
+    backup = sc.backup_sqlite(args.library_db, "reorder")
+    pl.set_entry_order(args.playlist, ordered)
+    pl.touch(args.playlist)
+    print(f"applied. backup: {backup}")
+    return 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    import argparse
+    from . import spotify_catalog as sc
+    ap = argparse.ArgumentParser(prog="python -m nocturne_api.spotify_import")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("reorder", help="recompute a playlist's order from the latest Spotify snapshot "
+                                      "(manual entries keep their anchor); dry-run unless --apply")
+    r.add_argument("--playlist", required=True)
+    r.add_argument("--apply", action="store_true")
+    sc.add_common_args(r)
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    return _cli_reorder(args)
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())

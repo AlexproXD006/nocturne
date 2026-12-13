@@ -254,6 +254,7 @@ def scan_and_upsert(directory: str) -> list[dict]:
     added: list[dict] = []
     directory = str(Path(directory).resolve())
     for root, _dirs, files in os.walk(directory):
+        _dirs[:] = [d for d in _dirs if not d.startswith('.')]  # skip hidden dirs (.stems, .covers, ...)
         for fname in files:
             if Path(fname).suffix.lower() not in AUDIO_EXTENSIONS:
                 continue
@@ -715,6 +716,7 @@ class DownloadManager:
         if not music_path.exists():
             return found
         for root, _dirs, files in os.walk(music_path):
+            _dirs[:] = [d for d in _dirs if not d.startswith('.')]  # skip hidden dirs (.stems, .covers, ...)
             for fname in files:
                 if Path(fname).suffix.lower() in AUDIO_EXTENSIONS:
                     found.add(os.path.join(root, fname))

@@ -168,6 +168,7 @@ async def one_playlist(playlist_id: str, account: dict = Depends(require_user)):
 class ImportBody(BaseModel):
     playlist: Optional[str] = None
     download: bool = True
+    removeMissing: bool = False
 
 
 @router.post("/imports", status_code=202)
@@ -184,7 +185,7 @@ async def start_import(body: ImportBody, account: dict = Depends(require_user)):
     except spotify.SpotifyError as e:
         _raise_spotify(e)
     row = imports.create(account["id"], sp_id, meta.get("name") or "",
-                         spotify.best_image(meta.get("images")), body.download)
+                         spotify.best_image(meta.get("images")), body.download, body.removeMissing)
     imports.ensure_worker()
     return JSONResponse(status_code=202, content=imports.to_wire(row))
 

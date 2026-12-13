@@ -5,7 +5,7 @@ Lyrics batch 2 endpoints (all under /v1):
   GET  /admin/lyrics/reports?status=open       admin
   POST /admin/lyrics/reports/{id}/resolve      {action, note?}            admin
   GET  /search/lyrics?q=&limit=20              search by lyric phrase
-  GET  /tracks/{id}/lyrics/translation?to=es|en
+  GET  /tracks/{id}/lyrics/translation?to=<lang>
   POST /tracks/{id}/lyrics/publish-lrclib      opt-in publish to LRCLIB, 5/day
   GET  /admin/lyrics/retry-status              admin
   POST /admin/lyrics/retry-now                 admin
@@ -107,10 +107,15 @@ async def search_by_lyrics(q: str = Query(..., min_length=1, max_length=200), li
 
 # ── E. translation ────────────────────────────────────────────────────────────
 
+@router.get("/lyrics/translation/languages")
+async def lyrics_translation_languages(account: dict = Depends(require_user)):
+    return await run_in_threadpool(lyrics_translate.languages)
+
+
 @router.get("/tracks/{track_id}/lyrics/translation")
 async def lyrics_translation(track_id: str, to: str = Query(...), account: dict = Depends(require_user)):
     if to not in lyrics_translate.TARGETS:
-        raise _err(400, "to must be es or en.", "bad_request")
+        raise _err(400, "Unsupported target language.", "bad_request")
     row = _require_track(track_id)
     _limit("lyrics_translate", account["id"], 20)
     from .media import _lyrics_payload
@@ -118,8 +123,10 @@ async def lyrics_translation(track_id: str, to: str = Query(...), account: dict 
     try:
         return await lyrics_translate.translate_track(row, payload, to)
     except ValueError as exc:
-        if str(exc) == "same_language":
-            raise _err(422, "The lyrics are already in that language.", "same_language") from None
+        if isinstance(exc, lyrics_translate.SameLanguage):
+            e = _err(422, "The lyrics are already in that language.", "same_language")
+            e.detail["detected"] = exc.detected
+            raise e from None
         raise _err(404, "This track has no lyrics to translate.", "not_found") from None
     except lyrics_translate.TranslationUnavailable:
         raise _err(422, "No translation is available for this song.", "translation_unavailable") from None

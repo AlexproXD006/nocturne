@@ -62,7 +62,7 @@ def sweep_stuck_jobs(nova_jobs: Optional[dict] = None, now: Optional[datetime] =
     changed = 0
     with connect() as conn:
         rows = conn.execute(
-            f"SELECT id, nova_job_id, created_at FROM v1_jobs WHERE status IN ({','.join('?' * len(ACTIVE))})",
+            f"SELECT id, nova_job_id, created_at FROM v1_jobs WHERE status IN ({','.join('?' * len(ACTIVE))}) AND kind != 'stems'",
             ACTIVE,
         ).fetchall()
         for r in rows:

@@ -596,6 +596,7 @@ def tr_env(net2, monkeypatch):
         return [f"[{dst}] {t}" if t.strip() else "" for t in texts]
 
     monkeypatch.setattr(lt, "argos_translate", fake_argos)
+    monkeypatch.setattr(lt, "nllb_available", lambda: False)          # never touch the real model in tests
     fake_argos.calls = calls
     return net2, fake_argos
 
@@ -635,7 +636,7 @@ async def test_translation_falls_back_to_argos_and_keeps_alignment(client, user_
 async def test_translation_errors(client, user_token, tr_env, monkeypatch):
     net2, argos = tr_env
     tid = _add_track(title="Luna Song", artist="Lunar")
-    assert (await client.get(f"/tracks/{tid}/lyrics/translation", params={"to": "fr"}, headers=H(user_token))).status_code == 400
+    assert (await client.get(f"/tracks/{tid}/lyrics/translation", params={"to": "xx"}, headers=H(user_token))).status_code == 400
     assert (await client.get(f"/tracks/{tid}/lyrics/translation", params={"to": "en"}, headers=H(user_token))).status_code == 404
     assert (await client.get("/tracks/nope/lyrics/translation", params={"to": "en"}, headers=H(user_token))).status_code == 404
     await client.put(f"/tracks/{tid}/lyrics", json={"format": "lrc", "content": ES_SYNCED}, headers=H(user_token))
@@ -654,10 +655,95 @@ async def test_translation_errors(client, user_token, tr_env, monkeypatch):
     assert bad.status_code == 422 and bad.json()["code"] == "translation_unavailable"
 
 
+async def test_same_language_reports_detected(client, user_token, tr_env):
+    tid = _add_track(title="Luna Song", artist="Lunar")
+    await client.put(f"/tracks/{tid}/lyrics", json={"format": "lrc", "content": ES_SYNCED}, headers=H(user_token))
+    r = await client.get(f"/tracks/{tid}/lyrics/translation", params={"to": "es"}, headers=H(user_token))
+    assert r.status_code == 422 and r.json()["code"] == "same_language" and r.json()["detected"] == "es"
+
+
+async def test_nllb_path_aligns_and_beats_argos(client, user_token, tr_env, monkeypatch):
+    net2, argos = tr_env
+    net2.genius_page = tr_page(["only", "three", "lines"])               # Genius does not line up
+    monkeypatch.setattr(lt, "nllb_available", lambda: True)
+    calls = []
+
+    def fake_nllb(texts, src, dst):
+        calls.append((src, dst, list(texts)))
+        return [f"<{dst}> {t}" if t.strip() else "" for t in texts]
+
+    monkeypatch.setattr(lt, "nllb_translate", fake_nllb)
+    tid = _add_track(title="Luna Song", artist="Lunar")
+    await client.put(f"/tracks/{tid}/lyrics", json={"format": "lrc", "content": ES_SYNCED + "\n[00:30.00] "},
+                     headers=H(user_token))
+    b = (await client.get(f"/tracks/{tid}/lyrics/translation", params={"to": "pt"}, headers=H(user_token))).json()
+    assert b["source"] == b["engine"] == "nllb" and b["detected"] == "es" and len(b["lines"]) == 5
+    assert b["lines"][0] == {"text": "<pt> Quiero verte otra vez", "start": 1.0}
+    assert b["lines"][4] == {"text": "", "start": 30.0}
+    assert len(calls) == 1 and calls[0][:2] == ("es", "pt") and not argos.calls
+    again = (await client.get(f"/tracks/{tid}/lyrics/translation", params={"to": "pt"}, headers=H(user_token))).json()
+    assert again["lines"] == b["lines"] and again["detected"] == "es" and len(calls) == 1      # cached
+
+
+async def test_nllb_failure_falls_back_to_argos(client, user_token, tr_env, monkeypatch):
+    net2, argos = tr_env
+    net2.genius_page = tr_page(["only"])
+    monkeypatch.setattr(lt, "nllb_available", lambda: True)
+
+    def boom(texts, src, dst):
+        raise RuntimeError("cuda oom")
+
+    monkeypatch.setattr(lt, "nllb_translate", boom)
+    tid = _add_track(title="Luna Song", artist="Lunar")
+    await client.put(f"/tracks/{tid}/lyrics", json={"format": "lrc", "content": ES_SYNCED}, headers=H(user_token))
+    b = (await client.get(f"/tracks/{tid}/lyrics/translation", params={"to": "en"}, headers=H(user_token))).json()
+    assert b["engine"] == "argos" and len(b["lines"]) == 4
+
+
+async def test_languages_endpoint_and_capability(client, user_token, monkeypatch):
+    monkeypatch.setattr(lt, "gpu_available", lambda: True)
+    monkeypatch.setattr(lt, "nllb_available", lambda: True)
+    r = await client.get("/lyrics/translation/languages", headers=H(user_token))
+    b = r.json()
+    codes = [l["code"] for l in b["languages"]]
+    assert r.status_code == 200 and b["gpu"] is True
+    assert {"es", "en", "pt", "fr", "it", "de", "ca", "ja", "ko", "zh"} <= set(codes)
+    assert all(l["name"] for l in b["languages"])
+    monkeypatch.setattr(lt, "nllb_available", lambda: False)
+    assert (await client.get("/lyrics/translation/languages", headers=H(user_token))).json()["gpu"] is False
+    info = (await client.get("/info")).json()
+    assert info["capabilities"]["lyricsTranslation"] and info["capabilities"]["lyricsTranslationTargets"] is True
+
+
+def test_nllb_translate_batches_once_and_keeps_blanks(monkeypatch):
+    seen = {}
+
+    class R:
+        def __init__(self, h): self.hypotheses = [h]
+
+    class FakeTr:
+        def translate_batch(self, batch, **kw):
+            seen["batch"], seen["kw"] = batch, kw
+            return [R([kw["target_prefix"][0][0], "▁hola", "</s>"]) for _ in batch]
+
+    class FakeSp:
+        def encode(self, t, out_type=str): return ["▁" + w for w in t.split()]
+        def decode(self, toks): return "".join(toks).replace("▁", " ").strip()
+
+    monkeypatch.setattr(lt, "nllb_available", lambda: True)
+    monkeypatch.setitem(lt._nllb, "tr", FakeTr())
+    monkeypatch.setitem(lt._nllb, "sp", FakeSp())
+    out = lt.nllb_translate(["hello (oh)", "", "bye"], "en", "es")
+    assert out == ["hola", "", "hola"] and len(seen["batch"]) == 2
+    assert seen["batch"][0][0] == "eng_Latn" and seen["batch"][0][-1] == "</s>" and "▁(oh)" in seen["batch"][0]
+    assert seen["kw"]["target_prefix"] == [["spa_Latn"]] * 2
+
+
 def test_detect_lang_and_align():
     assert lt.detect_lang(["Quiero verte otra vez", "mi corazón no te olvida", "bajo la luna llena de amor"]) == "es"
     assert lt.detect_lang(["I want to see you again", "my heart does not forget you", "love is all you need"]) == "en"
     assert lt.detect_lang(["la la la", "oh"]) is None
+    assert lt.detect_lang(["Eu te amo muito meu amor", "você é tudo pra mim", "não consigo viver sem você"]) == "pt"
     o = [{"text": "a", "start": 1.0}, {"text": "", "start": None}, {"text": "b", "start": 2.0}]
     assert lt.align(o, ["x", "", "y"]) == [{"text": "x", "start": 1.0}, {"text": "", "start": None}, {"text": "y", "start": 2.0}]
     assert lt.align(o, ["x"]) is None

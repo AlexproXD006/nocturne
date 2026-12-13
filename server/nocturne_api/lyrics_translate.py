@@ -3,11 +3,14 @@ Lyrics translation: GET /v1/tracks/{id}/lyrics/translation?to=es|en
 -> {source: "genius"|"argos", lang, lines: [{text, start}]}, aligned line by line with
 the original lyrics the player serves (same number of lines, "" where nothing translates).
 
-Order:
+Order (engine: "genius" | "nllb" | "argos"):
   1. Genius community translation: the "Genius <Language> Translations" pages (artists we
      filter out of the normal lyrics search) whose URL matches the song's artist + title.
      Used only when its non-empty line count equals the original's (so it lines up).
-  2. Argos Translate, offline (CTranslate2 + SentencePiece models, CPU). The source
+  2. NLLB-200 distilled 600M (CTranslate2 int8_float16, CUDA when available, CPU int8 otherwise),
+     models in NOCTURNE_NLLB_DIR (default <server>/.nllb/model). The source language is detected
+     with py3langid (stop-word heuristic as a fallback). Loaded lazily, unloaded after 15 min idle.
+  3. Argos Translate, offline (CTranslate2 + SentencePiece models, CPU). The source
      language is detected with a small stop-word heuristic. es <-> en have direct models;
      another source language is translated through English when its `xx -> en` model is
      installed (`python -m nocturne_api.lyrics_translate install xx`).
@@ -37,9 +40,20 @@ from .db import connect
 
 logger = logging.getLogger(__name__)
 
-TARGETS = ("es", "en")
+# code -> (native name, NLLB code)
+LANGS = {
+    "es": ("Español", "spa_Latn"), "en": ("English", "eng_Latn"), "pt": ("Português", "por_Latn"),
+    "fr": ("Français", "fra_Latn"), "it": ("Italiano", "ita_Latn"), "de": ("Deutsch", "deu_Latn"),
+    "ca": ("Català", "cat_Latn"), "nl": ("Nederlands", "nld_Latn"), "pl": ("Polski", "pol_Latn"),
+    "sv": ("Svenska", "swe_Latn"), "tr": ("Türkçe", "tur_Latn"), "ru": ("Русский", "rus_Cyrl"),
+    "ar": ("العربية", "arb_Arab"), "hi": ("हिन्दी", "hin_Deva"), "ja": ("日本語", "jpn_Jpan"),
+    "ko": ("한국어", "kor_Hang"), "zh": ("中文", "zho_Hans"),
+}
+TARGETS = tuple(LANGS)
 SERVER_ROOT = Path(__file__).resolve().parents[1]
 ARGOS_DIR = Path(os.getenv("NOCTURNE_ARGOS_DIR", "").strip() or SERVER_ROOT / ".argos")
+NLLB_DIR = Path(os.getenv("NOCTURNE_NLLB_DIR", "").strip() or SERVER_ROOT / ".nllb" / "model")
+NLLB_IDLE_S = 15 * 60
 MAX_LINES = 700
 
 
@@ -73,8 +87,35 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[a-z]+", ls.fold(text))
 
 
+_identifier = None
+
+
+def _langid(text: str) -> Optional[str]:
+    """py3langid restricted to the supported languages; None when unavailable or unsure."""
+    global _identifier
+    try:
+        if _identifier is None:
+            from py3langid.langid import MODEL_FILE, LanguageIdentifier
+            ident = LanguageIdentifier.from_model_file(MODEL_FILE, norm_probs=True)
+            ident.set_languages(list(LANGS))
+            _identifier = ident
+        lang, prob = _identifier.classify(text)
+        return lang if prob >= 0.6 else None
+    except Exception as exc:
+        logger.info("lyrics_translate: langid unavailable: %s", type(exc).__name__)
+        return None
+
+
 def detect_lang(lines: list[str]) -> Optional[str]:
-    """Best guess among es / en / pt / fr / it / de; None when unsure."""
+    """ISO code of the lyrics' language (one of LANGS); None when unsure."""
+    text = " ".join(l for l in lines if l.strip())
+    if len(_words(text)) < 6 and not re.search(r"[぀-ヿ一-鿿가-힯]", text):
+        return None
+    return _langid(text) or _detect_heuristic(lines)
+
+
+def _detect_heuristic(lines: list[str]) -> Optional[str]:
+    """Stop-word guess among es / en / pt / fr / it / de; None when unsure."""
     words = _words(" ".join(lines))
     if len(words) < 6:
         return None
@@ -141,7 +182,9 @@ def align(orig: list[dict], translated: list[str]) -> Optional[list[dict]]:
 # Genius community translations
 # ─────────────────────────────────────────────────────────────────────────────
 
-_GENIUS_LANG_WORDS = {"es": ("espanol", "spanish"), "en": ("english", "ingles")}
+_GENIUS_LANG_WORDS = {"es": ("espanol", "spanish"), "en": ("english", "ingles"), "pt": ("portugues", "brasil"),
+                      "fr": ("francaise", "french"), "it": ("italian", "traduzioni"), "de": ("deutsch", "ubersetzung"),
+                      "ru": ("russian", "perevod"), "tr": ("turkce", "turkish")}
 
 
 def _slug_text(url: str) -> str:
@@ -152,7 +195,9 @@ async def genius_translation(artist: str, title: str, to: str) -> Optional[list[
     """Translated lines (blank = paragraph break) from a Genius translation page, or None.
     Network trouble / rate limits give None (the caller falls back to Argos)."""
     base = ls.clean_query(f"{artist} {title}" if artist else title)
-    words = _GENIUS_LANG_WORDS[to]
+    words = _GENIUS_LANG_WORDS.get(to)
+    if not words:
+        return None
     try:
         seen, cands = set(), []
         for q in (base, f"{base} {'traduccion al espanol' if to == 'es' else 'english translation'}"):
@@ -273,6 +318,104 @@ def argos_translate(texts: list[str], src: str, dst: str) -> list[str]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# NLLB-200 distilled 600M (CTranslate2, GPU when available)
+# ─────────────────────────────────────────────────────────────────────────────
+
+_nllb_lock = threading.Lock()
+_nllb = {"tr": None, "sp": None, "device": None, "last": 0.0, "timer": None}
+
+
+def nllb_available() -> bool:
+    return (NLLB_DIR / "model.bin").is_file() and (NLLB_DIR / "sentencepiece.bpe.model").is_file()
+
+
+def gpu_available() -> bool:
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
+def _nllb_load() -> None:
+    """Caller holds _nllb_lock."""
+    if _nllb["tr"] is not None:
+        return
+    if not nllb_available():
+        raise TranslationUnavailable("NLLB model not installed")
+    import ctranslate2
+    import sentencepiece as spm
+    tr = None
+    if gpu_available():
+        try:
+            tr = ctranslate2.Translator(str(NLLB_DIR), device="cuda", compute_type="int8_float16")
+            _nllb["device"] = "cuda"
+        except Exception as exc:
+            logger.warning("lyrics_translate: NLLB on CUDA failed (%s), using CPU", type(exc).__name__)
+    if tr is None:
+        tr = ctranslate2.Translator(str(NLLB_DIR), device="cpu", compute_type="int8", inter_threads=1, intra_threads=4)
+        _nllb["device"] = "cpu"
+    _nllb["tr"] = tr
+    _nllb["sp"] = spm.SentencePieceProcessor(model_file=str(NLLB_DIR / "sentencepiece.bpe.model"))
+    logger.info("lyrics_translate: NLLB loaded on %s", _nllb["device"])
+
+
+def _nllb_unload_if_idle() -> None:
+    if not _nllb_lock.acquire(blocking=False):
+        return
+    try:
+        if _nllb["tr"] is not None and time.monotonic() - _nllb["last"] >= NLLB_IDLE_S - 1:
+            _nllb["tr"] = _nllb["sp"] = None
+            import gc
+            gc.collect()
+            logger.info("lyrics_translate: NLLB unloaded (idle)")
+    finally:
+        _nllb_lock.release()
+
+
+def _nllb_schedule_unload() -> None:
+    t = _nllb["timer"]
+    if t is not None:
+        t.cancel()
+    t = threading.Timer(NLLB_IDLE_S, _nllb_unload_if_idle)
+    t.daemon = True
+    t.start()
+    _nllb["timer"] = t
+
+
+def nllb_translate(texts: list[str], src: str, dst: str) -> list[str]:
+    """Translate every non-empty line in ONE batch; the result has the same length (blank stays blank)."""
+    if src == dst:
+        return list(texts)
+    s_code, d_code = LANGS[src][1], LANGS[dst][1]
+    todo = [i for i, t in enumerate(texts) if t.strip()]
+    out = ["" for _ in texts]
+    if not todo:
+        return out
+    with _nllb_lock:
+        _nllb_load()
+        sp, tr = _nllb["sp"], _nllb["tr"]
+        batch = [[s_code] + sp.encode(texts[i].strip(), out_type=str)[:200] + ["</s>"] for i in todo]
+        res = tr.translate_batch(batch, target_prefix=[[d_code]] * len(batch), beam_size=4, max_batch_size=32,
+                                 batch_type="examples", max_decoding_length=160, repetition_penalty=1.05,
+                                 num_hypotheses=1)
+        for i, r in zip(todo, res):
+            toks = [t for t in r.hypotheses[0] if t not in (d_code, "</s>")]
+            v = sp.decode(toks).strip()
+            if dst not in ("ja", "zh", "ko"):
+                v = re.sub(r"\s+([.,!?;:])", r"\1", v)         # NLLB likes " ." before punctuation
+            out[i] = v or texts[i].strip()
+        _nllb["last"] = time.monotonic()
+    _nllb_schedule_unload()
+    return out
+
+
+def languages() -> dict:
+    return {"languages": [{"code": c, "name": n} for c, (n, _) in LANGS.items()],
+            "gpu": bool(nllb_available() and gpu_available())}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Orchestration + cache
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -302,19 +445,26 @@ def _store(track_id: str, lang: str, source: str, lines: list[dict], h: str) -> 
         conn.close()
 
 
+class SameLanguage(ValueError):
+    def __init__(self, detected: str):
+        super().__init__("same_language")
+        self.detected = detected
+
+
 async def translate_track(track: dict, payload: dict, to: str) -> dict:
-    """Raises TranslationUnavailable / ValueError("same_language") / ValueError("no_lyrics")."""
+    """-> {source, engine, lang, detected, lines}. Raises TranslationUnavailable /
+    SameLanguage (ValueError("same_language"), .detected) / ValueError("no_lyrics")."""
     orig = lines_from_payload(payload)
     if not any(l["text"].strip() for l in orig):
         raise ValueError("no_lyrics")
     h = _hash(orig)
-    hit = _cached(track["id"], to, h)
-    if hit:
-        return hit
     texts = [l["text"] for l in orig]
     src = detect_lang(texts)
     if src == to:
-        raise ValueError("same_language")
+        raise SameLanguage(src)
+    hit = _cached(track["id"], to, h)
+    if hit and not (hit["source"] == "argos" and nllb_available()):      # old Argos results get upgraded
+        return {**hit, "engine": hit["source"], "detected": src}
     meta = None
     try:
         from . import lyrics_cleanmeta
@@ -331,19 +481,26 @@ async def translate_track(track: dict, payload: dict, to: str) -> dict:
             out = {"source": "genius", "lang": to, "lines": aligned}
     if out is None:
         s = src or ("es" if to == "en" else "en")        # unsure: assume the other target language
+        res, engine = None, None
         t0 = time.monotonic()
-        try:
-            res = await asyncio.to_thread(argos_translate, texts, s, to)
-        except TranslationUnavailable:
-            raise
-        except Exception as exc:
-            logger.warning("lyrics_translate: Argos failed: %s", type(exc).__name__)
-            raise TranslationUnavailable("translation failed") from None
-        logger.info("lyrics_translate: argos %s->%s %d lines in %.1fs", s, to, len(texts), time.monotonic() - t0)
-        out = {"source": "argos", "lang": to,
+        if nllb_available():
+            try:
+                res, engine = await asyncio.to_thread(nllb_translate, texts, s, to), "nllb"
+            except Exception as exc:
+                logger.warning("lyrics_translate: NLLB failed (%s), trying Argos", type(exc).__name__)
+        if res is None:
+            try:
+                res, engine = await asyncio.to_thread(argos_translate, texts, s, to), "argos"
+            except TranslationUnavailable:
+                raise
+            except Exception as exc:
+                logger.warning("lyrics_translate: Argos failed: %s", type(exc).__name__)
+                raise TranslationUnavailable("translation failed") from None
+        logger.info("lyrics_translate: %s %s->%s %d lines in %.1fs", engine, s, to, len(texts), time.monotonic() - t0)
+        out = {"source": engine, "lang": to,
                "lines": [{"text": r if o["text"].strip() else "", "start": o["start"]} for o, r in zip(orig, res)]}
     _store(track["id"], to, out["source"], out["lines"], h)
-    return out
+    return {**out, "engine": out["source"], "detected": src}
 
 
 def main(argv: list[str]) -> int:

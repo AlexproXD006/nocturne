@@ -919,3 +919,41 @@ describe('CORS fallback (reactive -> plain)', () => {
     expect(events.onReactiveChange).toHaveBeenLastCalledWith(true)
   })
 })
+
+describe('stem mixer hooks', () => {
+  it('getMixerOutput creates the graph and exposes the master gain; null in plain mode', () => {
+    const plain = setup()
+    expect(plain.engine.getMixerOutput()).toBeNull()
+    const { engine, ctx } = setup({ reactive: true })
+    const out = engine.getMixerOutput()!
+    expect(out.ctx).toBe(ctx())
+    expect(out.node).toBe(ctx().gains[0]) // master
+  })
+
+  it('setMainMuted routes the decks through a silenceable bus and back, without touching the master', () => {
+    const { engine, ctx } = setup({ reactive: true })
+    engine.getMixerOutput()
+    const c = ctx()
+    const master = c.gains[0]!
+    const deckGains = [c.gains[1]!, c.gains[2]!]
+    engine.setMainMuted(true)
+    const bus = c.gains[4]!
+    expect(bus.connect).toHaveBeenCalledWith(master)
+    for (const g of deckGains) {
+      expect(g.disconnect).toHaveBeenCalledWith(master)
+      expect(g.connect).toHaveBeenCalledWith(bus)
+    }
+    expect(bus.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, expect.anything(), expect.anything())
+    expect(master.gain.setTargetAtTime).not.toHaveBeenCalled()
+    engine.setMainMuted(false)
+    expect(bus.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, expect.anything(), expect.anything())
+    expect(c.gains).toHaveLength(5) // master, 2 decks, eq preamp, ONE bus
+  })
+
+  it('un-muting without ever muting changes nothing', () => {
+    const { engine, ctx } = setup({ reactive: true })
+    engine.getMixerOutput()
+    engine.setMainMuted(false)
+    expect(ctx().gains).toHaveLength(4)
+  })
+})

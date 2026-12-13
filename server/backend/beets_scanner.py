@@ -63,6 +63,7 @@ def scan_music_dir() -> dict:
 
     item_paths = []
     for root, _dirs, files in os.walk(music_path):
+        _dirs[:] = [d for d in _dirs if not d.startswith('.')]  # skip hidden dirs (.stems, .covers, ...)
         for fname in files:
             if Path(fname).suffix.lower() in {".mp3", ".flac", ".m4a", ".ogg", ".wav", ".opus", ".webm", ".aac"}:
                 item_paths.append(os.path.join(root, fname))
@@ -224,6 +225,7 @@ def rescan_beats() -> str:
 
             item_paths = []
             for root, _dirs, files in os.walk(music_path):
+                _dirs[:] = [d for d in _dirs if not d.startswith('.')]  # skip hidden dirs (.stems, .covers, ...)
                 for fname in files:
                     if Path(fname).suffix.lower() in {".mp3", ".flac", ".m4a", ".ogg", ".wav", ".opus", ".webm", ".aac"}:
                         item_paths.append(os.path.join(root, fname))

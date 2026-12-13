@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Lyrics } from '@/lyrics/service'
 import { parseLrc } from '@/lyrics/lrc'
-import { clearTranslationCache, useTranslatePref } from '@/hooks/useLyricsTranslation'
+import { clearTranslationCache, useTranslatePref, useTranslateTarget } from '@/hooks/useLyricsTranslation'
 import { LyricsView } from '@/components/LyricsView'
 import { useSettings } from '@/store/settings'
 import { useTapSync } from '@/store/tapSync'
@@ -14,7 +14,7 @@ import { track } from '../helpers/fixtures'
 const h = vi.hoisted(() => ({
   caps: {} as Record<string, boolean>,
   lyricsState: { status: 'idle' } as unknown,
-  api: { setLyricsOffset: vi.fn(), lyricsTranslation: vi.fn(), reportLyrics: vi.fn() }
+  api: { setLyricsOffset: vi.fn(), lyricsTranslation: vi.fn(), lyricsTranslationLanguages: vi.fn(), reportLyrics: vi.fn() }
 }))
 
 vi.mock('@/hooks/useLyrics', () => ({ useLyrics: () => h.lyricsState, patchCachedOffset: () => undefined }))
@@ -37,6 +37,7 @@ beforeEach(() => {
   Element.prototype.scrollTo = vi.fn() as never
   useSettings.setState({ lyrics: true, motion: 'full' })
   useTranslatePref.setState({ on: false })
+  useTranslateTarget.setState({ byUser: {} })
   useTapSync.setState({ req: null })
   useUi.setState({ toasts: [] })
   clearTranslationCache()
@@ -149,14 +150,14 @@ describe('translation', () => {
     expect(h.api.lyricsTranslation).toHaveBeenCalledWith('t1', 'es', expect.anything())
     const lines = [...container.querySelectorAll('[data-line], [data-testid="lyric-translation"]')].map((e) => e.textContent)
     expect(lines).toEqual(['first line', 'primera línea', '♪', 'second line', 'segunda línea'])
-    expect(screen.getByTestId('lyrics-translation-source')).toHaveTextContent('Traducción: Genius')
+    expect(screen.getByTestId('lyrics-translation-source')).toHaveTextContent('Traducido al español · Genius')
   })
 
   it('labels non-Genius translations as machine translation, caches per track and can be hidden', async () => {
     h.api.lyricsTranslation.mockResolvedValue({ source: 'machine', lang: 'en', lines: [{ text: 'one' }, { text: '' }, { text: 'two' }] })
     render(<LyricsView track={T} />)
     await toggle()
-    await waitFor(() => expect(screen.getByTestId('lyrics-translation-source')).toHaveTextContent('Translation: Machine translation'))
+    await waitFor(() => expect(screen.getByTestId('lyrics-translation-source')).toHaveTextContent('Translated to English · Local AI'))
     await userEvent.click(screen.getByRole('button', { name: 'More lyrics options' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Hide translation' }))
     expect(screen.queryByTestId('lyric-translation')).toBeNull()
@@ -176,6 +177,35 @@ describe('translation', () => {
     h.api.lyricsTranslation.mockResolvedValueOnce({ source: 'genius', lang: 'en', lines: [{ text: 'a' }, { text: '' }, { text: 'b' }] })
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.getAllByTestId('lyric-translation')).toHaveLength(2))
+  })
+
+  it('falls back to English without an error when the lyrics are already in the app language', async () => {
+    setLanguagePref('es')
+    const err = Object.assign(new Error('same'), { serverCode: 'same_language', detected: 'es' })
+    h.api.lyricsTranslation.mockImplementation((_id: string, to: string) =>
+      to === 'es' ? Promise.reject(err) : Promise.resolve({ source: 'nllb', engine: 'nllb', lang: 'en', detected: 'es', lines: [{ text: 'one' }, { text: '' }, { text: 'two' }] })
+    )
+    render(<LyricsView track={T} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Más opciones de la letra' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Traducir' }))
+    await waitFor(() => expect(screen.getAllByTestId('lyric-translation')).toHaveLength(2))
+    expect(h.api.lyricsTranslation.mock.calls.map((c) => c[1])).toEqual(['es', 'en'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByTestId('lyrics-translation-source')).toHaveTextContent('Traducido del español al inglés · IA local')
+  })
+
+  it('"Translate to…" lists the server languages, requests the pick and remembers it', async () => {
+    h.caps = { lyricsTranslation: true, lyricsTranslationTargets: true }
+    h.api.lyricsTranslationLanguages.mockResolvedValue({ languages: [{ code: 'en', name: 'English' }, { code: 'fr', name: 'Français' }], gpu: true })
+    h.api.lyricsTranslation.mockResolvedValue({ source: 'nllb', engine: 'nllb', lang: 'fr', detected: 'en', lines: [{ text: 'un' }, { text: '' }, { text: 'deux' }] })
+    render(<LyricsView track={T} />)
+    await userEvent.click(screen.getByRole('button', { name: 'More lyrics options' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Translate to…' }))
+    await userEvent.click(await screen.findByTestId('ltr-lang-fr'))
+    await waitFor(() => expect(screen.getAllByTestId('lyric-translation')).toHaveLength(2))
+    expect(h.api.lyricsTranslation).toHaveBeenCalledWith('t1', 'fr', expect.anything())
+    expect(screen.getByTestId('lyrics-translation-source')).toHaveTextContent('Translated from English to French · Local AI')
+    expect(useTranslateTarget.getState().byUser).toEqual({ anon: 'fr' })
   })
 
   it('never requests a translation while the toggle is off or the server lacks the capability', () => {

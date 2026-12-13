@@ -19,6 +19,10 @@ export type ApiErrorCode =
   | 'email_taken'
 
 export class ApiError extends Error {
+  /** Raw `code` of the error body and, for translation `same_language`, the lyrics' detected language. */
+  serverCode?: string
+  detected?: string
+
   constructor(
     readonly code: ApiErrorCode,
     message: string,

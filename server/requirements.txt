@@ -24,12 +24,13 @@ PyJWT==2.15.1
 argon2-cffi==25.1.0
 pillow==13.0.0
 
-# Lyrics translation, offline (nocturne_api/lyrics_translate.py). argostranslate is installed
+# Lyrics translation: py3langid (language detection) + NLLB model in .nllb (CTranslate2); offline (nocturne_api/lyrics_translate.py). argostranslate is installed
 # with --no-deps on purpose: its stanza dependency pulls in PyTorch and is not needed (the
 # server translates one lyric line at a time with CTranslate2 + SentencePiece directly).
 #   pip install --no-deps argostranslate==1.9.6 sacremoses==0.0.53
 # Models (es<->en) are downloaded once into NOCTURNE_ARGOS_DIR:
 #   python -m nocturne_api.lyrics_translate install es en
+py3langid==0.4.0
 # argostranslate==1.9.6   (--no-deps)
 # sacremoses==0.0.53      (--no-deps)
 sentencepiece==0.2.3

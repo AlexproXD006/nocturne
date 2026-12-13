@@ -569,6 +569,40 @@ _MIGRATIONS: list[tuple[int, str]] = [
             PRIMARY KEY (track_id, content_hash)
         );
     """),
+    # 19: stem separation - ready separations (LRU eviction), per-user usage (daily rate
+    # limit) and per-track DJ metadata (BPM / musical key). The jobs themselves live in v1_jobs.
+    (19, """
+        CREATE TABLE IF NOT EXISTS v1_stems (
+            track_id     TEXT NOT NULL,
+            model        TEXT NOT NULL,
+            size_bytes   INTEGER NOT NULL DEFAULT 0,
+            duration     REAL,
+            device       TEXT,
+            gain         REAL NOT NULL DEFAULT 1.0,
+            created_at   TEXT NOT NULL,
+            created_by   TEXT,
+            last_used_at TEXT NOT NULL,
+            PRIMARY KEY (track_id, model)
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_stems_used ON v1_stems(last_used_at);
+
+        CREATE TABLE IF NOT EXISTS v1_stems_usage (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    TEXT NOT NULL,
+            track_id   TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_stems_usage_user ON v1_stems_usage(user_id, created_at);
+
+        CREATE TABLE IF NOT EXISTS v1_track_dj (
+            track_id    TEXT PRIMARY KEY,
+            bpm         REAL,
+            key         TEXT,
+            camelot     TEXT,
+            confidence  REAL,
+            analyzed_at TEXT NOT NULL
+        );
+    """),
 ]
 
 def migrate() -> None:

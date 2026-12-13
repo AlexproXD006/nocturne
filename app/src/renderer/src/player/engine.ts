@@ -56,6 +56,9 @@ export class AudioEngine {
   private active = 0
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
+  /** Created on first use by the stem mixer: decks -> mainBus -> master, silenced while the mixer is the audible source. */
+  private mainBus: GainNode | null = null
+  private mainMuted = false
   private analyser: AnalyserNode | null = null
   private eqGraph: EqGraph | null = null
   private eq: EqState = { ...DEFAULT_EQ, gains: [...DEFAULT_EQ.gains] }
@@ -162,6 +165,7 @@ export class AudioEngine {
     } catch {
       this.ctx = null
       this.master = null
+      this.mainBus = null
       this.analyser = null
       this.eqGraph = null
       this.reactiveMode = false
@@ -176,7 +180,7 @@ export class AudioEngine {
     deck.gain = this.ctx.createGain()
     deck.gain.gain.value = deck.fade
     deck.source.connect(deck.gain)
-    deck.gain.connect(this.master)
+    deck.gain.connect(this.mainBus ?? this.master)
     deck.el.volume = 1
   }
 
@@ -286,6 +290,7 @@ export class AudioEngine {
       void this.ctx.close().catch(() => undefined)
       this.ctx = null
       this.master = null
+      this.mainBus = null
       this.analyser = null
       this.eqGraph = null
     }
@@ -460,6 +465,33 @@ export class AudioEngine {
   /** True while the equalizer is actually in the signal path (Web Audio available and the EQ enabled). */
   get eqActive(): boolean {
     return this.eqGraph !== null && !this.eqGraph.isBypassed
+  }
+
+  /**
+   * Web Audio entry point for the stem mixer: its output joins `master` (so volume, equalizer and visualizer apply).
+   * Creates the graph if needed; null when Web Audio is unavailable (plain mode).
+   */
+  getMixerOutput(): { ctx: AudioContext; node: AudioNode } | null {
+    this.ensureGraph()
+    return this.ctx && this.master ? { ctx: this.ctx, node: this.master } : null
+  }
+
+  /** Silences (or restores) the normal decks while the stem mixer is the audible source; the decks keep running as the clock. */
+  setMainMuted(muted: boolean): void {
+    this.mainMuted = muted
+    if (!this.ctx || !this.master) return
+    if (!this.mainBus) {
+      if (!muted) return
+      const bus = this.ctx.createGain()
+      bus.connect(this.master)
+      for (const d of this.decks) {
+        if (!d.gain) continue
+        d.gain.disconnect(this.master)
+        d.gain.connect(bus)
+      }
+      this.mainBus = bus
+    }
+    this.mainBus.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.01)
   }
 
   /** Fills `out` with frequency data. Returns false when no analyser is available. */

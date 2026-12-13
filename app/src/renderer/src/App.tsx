@@ -22,6 +22,7 @@ import { DevicesSheet } from './components/Devices'
 import { useNowTrack } from './hooks/useNowPlaying'
 import { PlaylistPickerHost } from './components/Playlists'
 import { SongShareHost } from './components/SongShare'
+import { StemsHost } from './components/StemsSheet'
 import { LyricsEditorHost } from './components/LyricsEditorHost'
 import { TapSyncHost } from './components/TapSync'
 import { SpotifyImportsHost } from './components/Spotify'
@@ -190,6 +191,7 @@ function SignedInShell(): ReactNode {
       <DevicesSheet />
       <PlaylistPickerHost />
       <SongShareHost />
+      <StemsHost />
       <LyricsEditorHost />
       <TapSyncHost />
       <SpotifyImportsHost />

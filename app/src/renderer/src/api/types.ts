@@ -157,8 +157,14 @@ export interface ServerInfo {
     lyricsSearchByText?: boolean
     /** GET /v1/tracks/{id}/lyrics/translation. */
     lyricsTranslation?: boolean
+    /** GET /v1/lyrics/translation/languages and any `to` language on the translation route. */
+    lyricsTranslationTargets?: boolean
     /** POST /v1/tracks/{id}/lyrics/publish-lrclib. */
     lyricsPublish?: boolean
+    /** POST/GET /v1/tracks/{id}/stems: vocals / drums / bass / other + instrumental separation. */
+    stems?: boolean
+    /** The server separates on a GPU (fast); false = CPU fallback (slow). */
+    stemsGpu?: boolean
     /** Admin lyrics version history (list + revert). */
     lyricsHistory?: boolean
     likes?: boolean
@@ -425,7 +431,18 @@ export interface LyricsTranslation {
   /** 'genius' for human translations, anything else is treated as machine translation. */
   source: string
   lang: string
+  /** Engine that produced it: 'genius' | 'nllb' | 'argos'. */
+  engine?: string
+  /** ISO code of the original lyrics' language, when the server could tell. */
+  detected?: string | null
   lines: Array<{ text: string; start?: number | null }>
+}
+
+/** GET /v1/lyrics/translation/languages */
+export interface LyricsTranslationLanguages {
+  languages: Array<{ code: string; name: string }>
+  /** The server translates on a GPU. */
+  gpu: boolean
 }
 
 /** GET /v1/admin/lyrics/retry-status */
@@ -746,4 +763,36 @@ export interface EqPresetInput {
   name: string
   preamp: number
   gains: number[]
+}
+
+// ---- Stem separation (capabilities.stems) --------------------------------
+
+export type StemName = 'vocals' | 'drums' | 'bass' | 'other' | 'instrumental'
+export type StemFormat = 'flac' | 'wav' | 'mp3'
+export type StemsStatus = 'none' | 'queued' | 'running' | 'ready' | 'failed'
+
+export interface StemFile {
+  name: StemName
+  /** Signed URL (Range + CORS). `?format=wav|mp3` / `&dl=1` can be appended. */
+  url: string
+  size: number
+  format: StemFormat
+}
+
+export interface StemsInfo {
+  status: StemsStatus
+  /** 0..100 */
+  progress: number
+  model: string
+  stems: StemFile[]
+  createdAt: string | null
+  jobId?: string | null
+  error?: string | null
+  /** Signed ZIP URL; append `&format=flac|wav|mp3`. */
+  zipUrl?: string
+  formats?: StemFormat[]
+  /** BPM / musical key found while separating. */
+  dj?: { bpm: number | null; key: string | null; camelot: string | null } | null
+  /** Separations the user may still start today (null = unlimited). */
+  remaining?: number | null
 }

@@ -44,6 +44,8 @@ import type {
   LyricsReportReason,
   LyricsTextHit,
   LyricsTranslation,
+  StemsInfo,
+  LyricsTranslationLanguages,
   LyricsRetryStatus,
   LyricsVersion,
   SourceResult,
@@ -132,11 +134,15 @@ function retryAfterSeconds(res: Response): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined
 }
 
-async function readError(res: Response): Promise<{ message?: string; code?: string }> {
+async function readError(res: Response): Promise<{ message?: string; code?: string; detected?: string }> {
   try {
-    const body = (await res.json()) as { message?: unknown; error?: unknown; code?: unknown }
+    const body = (await res.json()) as { message?: unknown; error?: unknown; code?: unknown; detected?: unknown }
     const msg = body.message ?? body.error
-    return { message: typeof msg === 'string' ? msg : undefined, code: typeof body.code === 'string' ? body.code : undefined }
+    return {
+      message: typeof msg === 'string' ? msg : undefined,
+      code: typeof body.code === 'string' ? body.code : undefined,
+      detected: typeof body.detected === 'string' ? body.detected : undefined
+    }
   } catch {
     return {}
   }
@@ -163,7 +169,10 @@ async function rawRequest<T>(
   t.done()
   if (!res.ok) {
     const e = await readError(res)
-    throw ApiError.fromStatus(res.status, e.message, retryAfterSeconds(res), e.code)
+    const err = ApiError.fromStatus(res.status, e.message, retryAfterSeconds(res), e.code)
+    err.serverCode = e.code
+    err.detected = e.detected
+    throw err
   }
   if (res.status === 204) return undefined as T
   const type = res.headers.get('Content-Type') ?? ''
@@ -588,6 +597,21 @@ export class ApiClient {
   /** Translated lines aligned with the original lyrics (capability lyricsTranslation). */
   lyricsTranslation(trackId: string, to: string, signal?: AbortSignal): Promise<LyricsTranslation> {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/lyrics/translation`, { signal, query: { to } })
+  }
+
+  /** Languages the server can translate lyrics into (capability lyricsTranslationTargets). */
+  lyricsTranslationLanguages(signal?: AbortSignal): Promise<LyricsTranslationLanguages> {
+    return this.request('GET', '/v1/lyrics/translation/languages', { signal })
+  }
+
+  /** Stem separation status of a track (capability stems). */
+  stemsInfo(trackId: string, signal?: AbortSignal): Promise<StemsInfo> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/stems`, { signal })
+  }
+
+  /** Starts (or reuses) the separation job; returns the current status (capability stems). */
+  createStems(trackId: string): Promise<StemsInfo> {
+    return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/stems`)
   }
 
   /** Publishes the stored synced lyrics to LRCLIB (capability lyricsPublish). Public. */
