@@ -2,6 +2,14 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.5 — 2026-12-14
+
+**Karaoke sin cortes** · android, windows, linux, ios
+
+### Correcciones
+
+- El karaoke ya no petardea ni da tirones: la pista se sincroniza con correcciones suaves que no deforman el audio, y solo salta de posición cuando de verdad hace falta.
+
 ## 1.1.6-beta.4 — 2026-12-14
 
 **Stems con Mel-Band RoFormer** · android, windows, linux, ios

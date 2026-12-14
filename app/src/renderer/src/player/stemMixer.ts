@@ -8,7 +8,10 @@ import type { StemName } from '../api/types'
  * The normal player keeps running as the CLOCK (seek, pause, next track, remote control and media session all
  * work unchanged); the mixer silences it and slaves the stem elements to `host.currentTime()`:
  * start/seek/pause are mirrored immediately, and a drift loop (every `tickMs`) trims `playbackRate`
- * (+-3 %) for small offsets and re-seeks beyond `hardDriftS`. Result: stems stay within a few ms of each other.
+ * (at most +-`maxRateDelta`, pitch NOT preserved: a tiny resample is inaudible, while the browser's pitch-preserving
+ * time-stretch crackles) for offsets beyond the deadband, and re-seeks beyond `hardDriftS` (at most once per
+ * `seekCooldownMs`). Offsets are smoothed over a few ticks, because clocks report time in steps (the Android
+ * service position especially) and reacting to that jitter made the audio stutter.
  */
 export interface MixerHost {
   /** Master clock position in seconds. */
@@ -30,6 +33,10 @@ export interface MixerOptions {
   deadbandS?: number
   /** Give up waiting for all stems to buffer after this long (ms) and start anyway. */
   readyTimeoutMs?: number
+  /** Largest playbackRate correction (0.01 = +-1 %). */
+  maxRateDelta?: number
+  /** Minimum time between two re-seeks of the same stem (ms). */
+  seekCooldownMs?: number
 }
 
 interface Channel {
@@ -38,6 +45,9 @@ interface Channel {
   source: MediaElementAudioSourceNode
   gain: GainNode
   ready: boolean
+  /** Smoothed drift (s) or null right after a (re)seek. */
+  drift: number | null
+  lastSeek: number
 }
 
 export type MixerGains = Partial<Record<StemName, number>>
@@ -52,13 +62,17 @@ export class StemMixer {
   private readonly hardDrift: number
   private readonly deadband: number
   private readonly readyTimeout: number
+  private readonly maxRate: number
+  private readonly seekCooldown: number
 
   constructor(private readonly host: MixerHost, opts: MixerOptions = {}) {
     this.createAudio = opts.createAudio ?? (() => new Audio())
     this.tickMs = opts.tickMs ?? 200
     this.hardDrift = opts.hardDriftS ?? 0.12
-    this.deadband = opts.deadbandS ?? 0.012
+    this.deadband = opts.deadbandS ?? 0.025
     this.readyTimeout = opts.readyTimeoutMs ?? 15000
+    this.maxRate = opts.maxRateDelta ?? 0.01
+    this.seekCooldown = opts.seekCooldownMs ?? 2000
   }
 
   get active(): boolean {
@@ -85,13 +99,18 @@ export class StemMixer {
       const el = this.createAudio()
       el.crossOrigin = 'anonymous'
       el.preload = 'auto'
+      // Rate corrections must resample, not time-stretch (the stretcher crackles at 0.99x / 1.01x).
+      const pp = el as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean }
+      pp.preservesPitch = false
+      pp.webkitPreservesPitch = false
+      pp.mozPreservesPitch = false
       el.src = url
       const source = ctx.createMediaElementSource(el)
       const gain = ctx.createGain()
       gain.gain.value = clamp01(gains[name] ?? 1)
       source.connect(gain)
       gain.connect(node)
-      const ch: Channel = { name, el, source, gain, ready: false }
+      const ch: Channel = { name, el, source, gain, ready: false, drift: null, lastSeek: 0 }
       const onReady = (): void => {
         ch.ready = true
       }
@@ -142,7 +161,7 @@ export class StemMixer {
   }
 
   /** One drift-correction / transport-mirroring pass (also called by the interval). */
-  tick(): void {
+  tick(force = false): void {
     if (this.disposed) return
     const t = this.host.currentTime()
     const playing = this.host.isPlaying()
@@ -153,18 +172,27 @@ export class StemMixer {
       if (!playing) {
         if (!el.paused) el.pause()
         if (Math.abs(el.currentTime - target) > this.deadband * 3) safeSeek(el, target)
-        if (el.playbackRate !== 1) el.playbackRate = 1
+        setRate(el, 1)
+        c.drift = null
         continue
       }
-      const drift = el.currentTime - target
-      if (Math.abs(drift) > this.hardDrift) {
+      const raw = el.currentTime - target
+      const now = Date.now()
+      if (Math.abs(raw) > this.hardDrift && (force || now - c.lastSeek >= this.seekCooldown)) {
+        // A real jump (seek, next track, long stall): re-align once, then let the smoothing settle.
         safeSeek(el, target)
-        el.playbackRate = 1
-      } else if (Math.abs(drift) > this.deadband) {
-        // ahead (drift > 0): slow down, behind: speed up
-        el.playbackRate = 1 - Math.max(-0.03, Math.min(0.03, drift * 0.5))
-      } else if (el.playbackRate !== 1) {
-        el.playbackRate = 1
+        setRate(el, 1)
+        c.drift = null
+        c.lastSeek = now
+      } else {
+        c.drift = c.drift === null ? raw : c.drift * 0.7 + raw * 0.3
+        const d = c.drift
+        if (Math.abs(d) > this.deadband) {
+          // ahead (d > 0): slow down, behind: speed up. Quantised so tiny changes do not touch the element.
+          setRate(el, 1 - Math.max(-this.maxRate, Math.min(this.maxRate, d * 0.5)))
+        } else if (Math.abs(d) < this.deadband / 2) {
+          setRate(el, 1)
+        }
       }
       if (el.paused) void el.play().catch(() => undefined)
     }
@@ -172,7 +200,7 @@ export class StemMixer {
 
   /** The clock jumped (seek / next track): re-align immediately instead of waiting for the next tick. */
   resync(): void {
-    this.tick()
+    this.tick(true)
   }
 
   stop(): void {
@@ -195,6 +223,11 @@ export class StemMixer {
     if (this.muted || wasActive) this.host.muteMain(false)
     this.muted = false
   }
+}
+
+function setRate(el: HTMLAudioElement, rate: number): void {
+  const q = Math.round(rate * 400) / 400 // 0.25 % steps
+  if (Math.abs(el.playbackRate - q) > 1e-6) el.playbackRate = q
 }
 
 function safeSeek(el: HTMLAudioElement, t: number): void {

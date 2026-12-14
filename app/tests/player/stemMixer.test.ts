@@ -106,12 +106,55 @@ describe('StemMixer', () => {
     els[1]!.currentTime = 29.95 // behind
     els[2]!.currentTime = 30.004 // inside the deadband
     els[3]!.currentTime = 30
-    mixer.tick()
+    // Offsets are smoothed: a persistent drift is corrected within a few ticks.
+    for (let i = 0; i < 4; i++) mixer.tick()
     expect(els[0]!.playbackRate).toBeLessThan(1)
     expect(els[1]!.playbackRate).toBeGreaterThan(1)
     expect(els[2]!.playbackRate).toBe(1)
     expect(els[0]!.currentTime).toBe(30.06) // nudged, not seeked
-    for (const e of els) expect(Math.abs(e.playbackRate - 1)).toBeLessThanOrEqual(0.03)
+    for (const e of els) expect(Math.abs(e.playbackRate - 1)).toBeLessThanOrEqual(0.01 + 1e-9)
+    mixer.stop()
+  })
+
+  it('corrects by resampling (pitch not preserved), never by time-stretching', async () => {
+    const { mixer, els } = setup()
+    const p = mixer.start(URLS, {})
+    await vi.advanceTimersByTimeAsync(10)
+    await p
+    for (const e of els) expect((e as unknown as { preservesPitch?: boolean }).preservesPitch).toBe(false)
+    mixer.stop()
+  })
+
+  it('ignores clock jitter: a one-tick jump of the clock does not seek or swing the rate', async () => {
+    const { mixer, els, clock } = setup()
+    const p = mixer.start(URLS, {})
+    await vi.advanceTimersByTimeAsync(10)
+    await p
+    clock.t = 30
+    for (const e of els) e.currentTime = 30
+    mixer.tick()
+    clock.t = 30.05 // the clock reports a 50 ms step, the stems are fine
+    mixer.tick()
+    for (const e of els) {
+      expect(e.currentTime).toBe(30)
+      expect(e.playbackRate).toBe(1)
+    }
+    mixer.stop()
+  })
+
+  it('automatic re-seeks are rate-limited; an explicit resync always re-aligns', async () => {
+    const { mixer, els, clock } = setup()
+    const p = mixer.start(URLS, {})
+    await vi.advanceTimersByTimeAsync(10)
+    await p
+    clock.t = 50
+    mixer.tick()
+    expect(els[0]!.currentTime).toBe(50)
+    clock.t = 60
+    mixer.tick() // within the cooldown: no second automatic seek
+    expect(els[0]!.currentTime).toBe(50)
+    mixer.resync() // the user seeked
+    expect(els[0]!.currentTime).toBe(60)
     mixer.stop()
   })
 
