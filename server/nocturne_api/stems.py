@@ -480,6 +480,8 @@ def run_worker(input_path: str, outdir: str, model: str, *, cancelled: Callable[
     """Run stems_worker.py in the stems venv and return its RESULT dict."""
     cmd = [config.STEMS_PYTHON, WORKER_SCRIPT, "--input", input_path, "--outdir", outdir,
            "--model", model, "--models-dir", config.STEMS_MODELS_DIR]
+    if model == "melband_htdemucs":
+        cmd += ["--roformer-python", config.STEMS_ROFORMER_PYTHON]
     env = dict(os.environ, PYTHONUNBUFFERED="1", OMP_NUM_THREADS="4", HF_HOME=os.path.join(config.STEMS_MODELS_DIR, "huggingface"),
                HF_HUB_DISABLE_TELEMETRY="1")
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

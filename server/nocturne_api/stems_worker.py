@@ -51,7 +51,7 @@ def write_flac(path: str, audio) -> None:
         raise RuntimeError("ffmpeg encode failed: " + p.stderr.decode("utf8", "replace")[-300:])
 
 
-def separate(mix, model_name: str, models_dir: str, device: str):
+def separate(mix, model_name: str, models_dir: str, device: str, p0: float = 5, span: float = 80):
     import torch
     os.environ["HF_HOME"] = os.path.join(models_dir, "huggingface")
     os.environ["TORCH_HOME"] = models_dir
@@ -73,7 +73,7 @@ def separate(mix, model_name: str, models_dir: str, device: str):
         m = info.get("model_idx_in_bag", 0)
         off = info.get("segment_offset", 0)
         frac = (m + min(1.0, (off + 0) / max(1, length))) / n_models
-        pct = 5 + 80 * frac
+        pct = p0 + span * frac
         if pct - state["done"] >= 1.0:
             state["done"] = pct
             say("PROGRESS", f"{pct:.1f}")
@@ -94,6 +94,43 @@ def separate(mix, model_name: str, models_dir: str, device: str):
     return {s: out[i].cpu().numpy() for i, s in enumerate(sources)}
 
 
+DEMUCS_FOR = {"melband_htdemucs": "htdemucs_ft"}
+
+
+def roformer_vocals(mix, a, device: str, p0: float, span: float):
+    """Vocals + instrumental from Mel-Band RoFormer (roformer_worker.py in its own venv). None on failure."""
+    import numpy as np
+    import shutil
+    import tempfile
+    exe = getattr(a, "roformer_python", None)
+    if not exe or not os.path.isfile(exe):
+        print("WARNING: RoFormer venv missing, using Demucs vocals", file=sys.stderr, flush=True)
+        return None
+    tmp = tempfile.mkdtemp(prefix="roformer-", dir=a.outdir)
+    try:
+        np.save(os.path.join(tmp, "mix.npy"), mix.astype("float32"))
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roformer_worker.py")
+        cmd = [exe, script, "--input", os.path.join(tmp, "mix.npy"), "--outdir", tmp,
+               "--models-dir", a.models_dir, "--device", device]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                env=dict(os.environ, PYTHONUNBUFFERED="1"))
+        for line in proc.stdout:                       # type: ignore[union-attr]
+            kind, _, val = line.strip().partition(" ")
+            if kind == "PROGRESS":
+                try:
+                    say("PROGRESS", f"{p0 + span * float(val) / 100:.1f}")
+                except ValueError:
+                    pass
+        err = proc.stderr.read() if proc.stderr else ""
+        if proc.wait() != 0:
+            print(f"WARNING: RoFormer failed, using Demucs vocals: {err.strip().splitlines()[-1:] or ''}",
+                  file=sys.stderr, flush=True)
+            return None
+        return np.load(os.path.join(tmp, "vocals.npy")), np.load(os.path.join(tmp, "instrumental.npy"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True)
@@ -102,6 +139,7 @@ def main() -> int:
     ap.add_argument("--models-dir", required=True)
     ap.add_argument("--device", default="auto")
     ap.add_argument("--no-analysis", action="store_true")
+    ap.add_argument("--roformer-python", default=None)
     a = ap.parse_args()
 
     import numpy as np
@@ -120,17 +158,31 @@ def main() -> int:
     duration = mix.shape[1] / SR
     say("PROGRESS", "3")
     say("STATUS", "separating")
-    stems = separate(mix, a.model, a.models_dir, device)
+    hybrid = a.model in DEMUCS_FOR
+    demucs_model = DEMUCS_FOR.get(a.model, a.model)
+    stems = separate(mix, demucs_model, a.models_dir, device, 5, 50 if hybrid else 80)
     peak_vram = 0
     if device == "cuda":
         peak_vram = int(torch.cuda.max_memory_allocated())
         torch.cuda.empty_cache()
+    vocal_model = demucs_model
+    rof = None
+    if hybrid:
+        say("STATUS", "separating vocals")
+        rof = roformer_vocals(mix, a, device, 56, 29)
+        if rof is not None:
+            vocal_model = "mel_band_roformer_kj"
     say("PROGRESS", "86")
 
-    n = min(mix.shape[1], *(s.shape[1] for s in stems.values()))
+    n = min(mix.shape[1], *(s.shape[1] for s in stems.values()), *((r.shape[1] for r in rof) if rof else ()))
     mix = mix[:, :n]
     stems = {k: v[:, :n] for k, v in stems.items()}
-    instrumental = mix - stems["vocals"]
+    if rof is not None:
+        # Cleaner vocals and instrumental from the RoFormer; drums/bass/other stay from Demucs.
+        stems["vocals"] = rof[0][:, :n]
+        instrumental = rof[1][:, :n]
+    else:
+        instrumental = mix - stems["vocals"]
     outs = dict(stems)
     outs["instrumental"] = instrumental
     peak = max(float(np.abs(v).max()) for v in outs.values())
@@ -155,7 +207,7 @@ def main() -> int:
     say("PROGRESS", "100")
     say("RESULT", json.dumps({
         "files": files, "device": device, "duration": duration, "gain": gain,
-        "peakVramBytes": peak_vram, "model": a.model, **dj,
+        "peakVramBytes": peak_vram, "model": a.model, "vocalModel": vocal_model, **dj,
     }))
     return 0
 

@@ -37,6 +37,7 @@ def stems_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STEMS_DIR", str(tmp_path / "stems"))
     monkeypatch.setattr(config, "STEMS_MAX_GB", 20)
     monkeypatch.setattr(config, "STEMS_DAILY_LIMIT", 3)
+    monkeypatch.setattr(config, "STEMS_MODEL", "htdemucs_ft")   # these tests use the Demucs-only id
     monkeypatch.setattr(stems, "available", lambda: True)
     audio = tmp_path / "song.mp3"
     audio.write_bytes(b"x" * 100)
@@ -313,3 +314,47 @@ async def test_worker_output_parsing(stems_env, tmp_path):
             stems_env.run_worker("in", "out", "m", cancelled=lambda: False, on_progress=lambda p, s: None, timeout=1)
     finally:
         config.STEMS_PYTHON, stems_env.WORKER_SCRIPT = orig
+
+
+
+# ── Mel-Band RoFormer hybrid (vocals/instrumental) ──────────────────────────
+
+def test_default_model_is_hybrid():
+    import importlib
+    from nocturne_api import config
+    src = open(config.__file__, encoding="utf-8").read()
+    assert '"NOCTURNE_STEMS_MODEL", "melband_htdemucs"' in src
+
+
+async def test_hybrid_passes_roformer_python(stems_env, tmp_path, monkeypatch):
+    import sys
+    from nocturne_api import config
+    script = tmp_path / "w.py"
+    script.write_text("import sys, json\nprint('RESULT ' + json.dumps({'argv': sys.argv[1:]}), flush=True)\n")
+    monkeypatch.setattr(config, "STEMS_PYTHON", sys.executable)
+    monkeypatch.setattr(config, "STEMS_ROFORMER_PYTHON", "/opt/x/roformer/bin/python")
+    monkeypatch.setattr(stems_env, "WORKER_SCRIPT", str(script))
+    res = stems_env.run_worker("in", "out", "melband_htdemucs", cancelled=lambda: False, on_progress=lambda p, s: None, timeout=30)
+    argv = res["argv"]
+    assert argv[argv.index("--model") + 1] == "melband_htdemucs"
+    assert argv[argv.index("--roformer-python") + 1] == "/opt/x/roformer/bin/python"
+    res = stems_env.run_worker("in", "out", "htdemucs_ft", cancelled=lambda: False, on_progress=lambda p, s: None, timeout=30)
+    assert "--roformer-python" not in res["argv"]
+
+
+def test_worker_roformer_missing_venv_falls_back(tmp_path):
+    import sys, types
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+    import stems_worker
+    a = types.SimpleNamespace(roformer_python=str(tmp_path / "nope" / "python"), outdir=str(tmp_path), models_dir=str(tmp_path))
+    assert stems_worker.roformer_vocals(None, a, "cpu", 56, 29) is None
+
+
+def test_roformer_chunk_schedule_covers_input_without_repeats():
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+    import roformer_worker as rw
+    assert rw.chunk_starts(100, 40, 20) == [0, 20, 40, 60]
+    assert rw.chunk_starts(30, 40, 20) == [0]
+    s = rw.chunk_starts(1000, 300, 150)
+    assert s[-1] == 700 and len(set(s)) == len(s)

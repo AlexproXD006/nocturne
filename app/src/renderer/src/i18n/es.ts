@@ -699,6 +699,7 @@ export const es: Record<MessageKey, string> = {
   'set.about': 'Acerca de',
   'set.version': 'Versión {version}',
   'set.beta': 'BETA',
+  'set.stemsBy': 'Separación de pistas:',
   'set.lyricsBy': 'Las letras las proporciona {source}, una base de datos de letras libre y abierta.',
   // Adaptive background settings
   'ad.title': 'Fondo adaptativo',

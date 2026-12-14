@@ -6,6 +6,7 @@ Hosts the product landing at / and the Nocturne SPA (web player) at /app.
 """
 from __future__ import annotations
 
+import re
 import os
 from pathlib import Path
 
@@ -38,23 +39,69 @@ def _add_security(response: Response) -> Response:
     return response
 
 
+_ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
+
+
+def _older_release_asset(web_dir, name: str):
+    """assets/<name> from another installed web release, or None.
+
+    Only for the release layout (WEB_DIR is a symlink to web-releases/<version>): the sibling folders of its
+    target are the other releases. The name must be a plain file name (no folders, no dot-dot)."""
+    if not _ASSET_NAME_RE.match(name or "") or ".." in name:
+        return None
+    wd = Path(web_dir)
+    if not wd.is_symlink():
+        return None
+    try:
+        current = wd.resolve()
+        releases = current.parent
+        candidates = sorted((d for d in releases.iterdir() if d.is_dir() and d != current and (d / "index.html").is_file()),
+                            key=lambda d: d.name, reverse=True)
+    except OSError:
+        return None
+    for d in candidates:
+        f = d / "assets" / name
+        try:
+            if f.is_file() and f.resolve().parent == (d / "assets").resolve():
+                return f
+        except OSError:
+            continue
+    return None
+
+
 class _SPAFiles(StaticFiles):
     """StaticFiles that falls back to index.html for unknown paths."""
 
     async def get_response(self, path: str, scope):
+        p = path.replace("\\", "/").lstrip("/")
+        is_asset = p.startswith("assets/")
         try:
             resp = await super().get_response(path, scope)
             # If the file was found (not 404), return it
             if resp.status_code == 200:
-                # Long-lived cache for hashed assets (e.g. /assets/main.abc123.js)
-                if "/assets/" in path:
+                if is_asset:
+                    # Hashed build output (assets/index-abc123.js): never changes.
                     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                elif p in ("", ".", "index.html") or p.endswith(".html"):
+                    # The page names the current hashed assets: always revalidate, or a browser keeps an
+                    # old page that asks for assets the next release no longer has.
+                    resp.headers["Cache-Control"] = "no-cache"
                 else:
                     resp.headers["Cache-Control"] = "public, max-age=86400"
                 _add_security(resp)
             return resp
         except Exception:
             pass
+        if is_asset:
+            # A tab still running an older release asks for its own hashed files: serve them from that
+            # release's folder if it is still installed. Never answer an asset with the HTML page.
+            old = _older_release_asset(self.directory, p[len("assets/"):])
+            if old is not None:
+                resp = FileResponse(str(old))
+                resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                _add_security(resp)
+                return resp
+            return Response(content="Not found", status_code=404, headers={"Cache-Control": "no-store"})
         # Fallback to index.html (SPA routing)
         if _INDEX.exists():
             resp = FileResponse(str(_INDEX), media_type="text/html")

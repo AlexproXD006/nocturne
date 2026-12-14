@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { create } from 'zustand'
 import { SearchPage } from '@/pages/Search'
@@ -12,7 +12,8 @@ const h = vi.hoisted(() => ({
   me: { canStreamYoutube: true },
   api: { search: vi.fn(), searchLyricsText: vi.fn(), youtubeSearch: vi.fn(), youtubeSave: vi.fn(), youtubeJob: vi.fn(), track: vi.fn(), me: vi.fn() },
   playTracks: vi.fn(),
-  addToQueue: vi.fn()
+  addToQueue: vi.fn(),
+  warm: vi.fn()
 }))
 
 vi.mock('@/components/TrackList', () => ({ TrackList: ({ tracks }: { tracks: Array<{ title: string }> }) => <ul>{tracks.map((t) => <li key={t.title}>{t.title}</li>)}</ul> }))
@@ -24,7 +25,7 @@ vi.mock('@/services', () => {
   const useOffline = create(() => ({ tracks: {}, available: {} }))
   return {
     api: h.api,
-    playback: { playTracks: h.playTracks, addToQueue: h.addToQueue },
+    playback: { playTracks: h.playTracks, addToQueue: h.addToQueue, warm: h.warm },
     usePlayer: { getState: () => ({ status: 'idle' }) },
     useConnectivity,
     useOffline,
@@ -79,6 +80,18 @@ describe('Search: En YouTube', () => {
     await userEvent.click(screen.getByRole("button", { name: /Play "Song bbbbbbbbbbb"/ }))
     await waitFor(() => expect(h.playTracks).toHaveBeenCalled())
     expect(h.playTracks.mock.calls[0]![0][1]).toMatchObject({ id: 'lib9' })
+  })
+
+  it('warms a result on mouse rest or finger press (the server resolves it meanwhile)', async () => {
+    h.warm.mockClear()
+    h.api.youtubeSearch.mockResolvedValue({ results: [yt('aaaaaaaaaaa'), yt('ccccccccccc')] })
+    render(<SearchPage initial="enchule" />)
+    const a = await screen.findByRole('button', { name: /Play "Song aaaaaaaaaaa" from YouTube/ })
+    fireEvent.pointerEnter(a, { pointerType: 'mouse' })
+    await waitFor(() => expect(h.warm).toHaveBeenCalledWith('yt:aaaaaaaaaaa'))
+    const c = screen.getByRole('button', { name: /Play "Song ccccccccccc" from YouTube/ })
+    fireEvent.pointerDown(c, { pointerType: 'touch' })
+    await waitFor(() => expect(h.warm).toHaveBeenCalledWith('yt:ccccccccccc'))
   })
 
   it('menu: add to library saves (no entry for songs already in the library), add to queue, share', async () => {

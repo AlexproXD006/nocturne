@@ -2,6 +2,20 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.4 — 2026-12-14
+
+**Stems con Mel-Band RoFormer** · android, windows, linux, ios
+
+### Novedades
+
+- Stems de mucha más calidad: la voz y el instrumental (karaoke) se separan con Mel-Band RoFormer de Kimberley Jensen (MIT); batería, bajo y otros siguen con Demucs.
+- Resultados de YouTube: al pasar el ratón o empezar a pulsar uno, el servidor lo prepara para que empiece antes.
+- Créditos de los modelos de separación en Ajustes → Acerca de.
+
+### Correcciones
+
+- La web ya no se queda con una versión vieja en caché (pantalla en blanco tras actualizar el servidor).
+
 ## 1.1.6-beta.3 — 2026-12-14
 
 **Actualizaciones de betas en el PC** · android, windows, linux, ios

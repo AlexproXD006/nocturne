@@ -439,6 +439,12 @@ export function SettingsPage(): ReactNode {
           <p className="text-sm text-fg-muted">
             {tr('set.lyricsBy', { source: '\u0000' }).split('\u0000').flatMap((part, i) => (i === 0 ? [part] : [<ExternalLink key="l" href="https://lrclib.net">LRCLIB</ExternalLink>, part]))}
           </p>
+          <p className="text-sm text-fg-muted" data-testid="stems-credits">
+            {tr('set.stemsBy')}{' '}
+            <ExternalLink href="https://huggingface.co/KimberleyJSN/melbandroformer">Mel-Band RoFormer</ExternalLink> (Kimberley Jensen,{' '}
+            <ExternalLink href="https://github.com/lucidrains/BS-RoFormer">lucidrains</ExternalLink>) ·{' '}
+            <ExternalLink href="https://github.com/facebookresearch/demucs">Demucs</ExternalLink> (Meta AI)
+          </p>
         </Section>
       </div>
     </Page>

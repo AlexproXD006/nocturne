@@ -187,7 +187,10 @@ SPOTIFY_IMPORT_CONCURRENCY: int = spotify_import_concurrency()
 # Runs Demucs in a subprocess of a dedicated venv (torch+CUDA) so the API venv stays light.
 STEMS_DIR: str = _optional("NOCTURNE_STEMS_DIR", str(Path(MUSIC_ROOT) / ".stems"))
 STEMS_MAX_GB: float = float(_optional("NOCTURNE_STEMS_MAX_GB", "20") or 20)
-STEMS_MODEL: str = _optional("NOCTURNE_STEMS_MODEL", "htdemucs_ft")
+# "melband_htdemucs": vocals/instrumental from Mel-Band RoFormer (Kimberley Jensen, MIT), drums/bass/other
+# from Demucs htdemucs_ft (MIT). "htdemucs_ft": Demucs alone (the 1.1.5 behaviour).
+STEMS_MODEL: str = _optional("NOCTURNE_STEMS_MODEL", "melband_htdemucs")
+STEMS_ROFORMER_PYTHON: str = _optional("NOCTURNE_STEMS_ROFORMER_PYTHON", "/opt/music-server/roformer-venv/bin/python")
 STEMS_MODELS_DIR: str = _optional("NOCTURNE_STEMS_MODELS_DIR", "/opt/music-server/.stems-models")
 STEMS_PYTHON: str = _optional("NOCTURNE_STEMS_PYTHON", "/opt/music-server/stems-venv/bin/python")
 STEMS_DAILY_LIMIT: int = int(_optional("NOCTURNE_STEMS_DAILY_LIMIT", "10") or 10)

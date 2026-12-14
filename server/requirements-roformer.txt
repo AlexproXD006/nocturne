@@ -1,0 +1,18 @@
+# Optional: Mel-Band RoFormer vocal/instrumental separation for stems (own venv, never the API venv).
+#
+#   python3 -m venv /opt/music-server/roformer-venv
+#   /opt/music-server/roformer-venv/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
+#   /opt/music-server/roformer-venv/bin/pip install --no-deps audio-separator
+#   /opt/music-server/roformer-venv/bin/pip install -r requirements-roformer.txt
+#
+# Model (MIT, Kimberley Jensen): download MelBandRoformer.ckpt from
+# https://huggingface.co/KimberleyJSN/melbandroformer and save it as
+# <NOCTURNE_STEMS_MODELS_DIR>/roformer/vocals_mel_band_roformer.ckpt, next to vocals_mel_band_roformer.yaml.
+# Without this venv the stems worker falls back to Demucs vocals. onnxruntime is NOT needed.
+beartype>=0.18.5,<0.19.0
+einops>=0.7
+librosa>=0.10
+numpy>=2
+pyyaml
+rotary-embedding-torch>=0.6.1,<0.7.0
+scipy>=1.13.0,<2.0.0

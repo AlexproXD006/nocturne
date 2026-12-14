@@ -698,6 +698,7 @@ export const en = {
   'set.about': 'About',
   'set.version': 'Version {version}',
   'set.beta': 'BETA',
+  'set.stemsBy': 'Stem separation:',
   'set.lyricsBy': 'Lyrics are provided by {source}, a free and open lyrics database.',
   // Adaptive background settings
   'ad.title': 'Adaptive background',

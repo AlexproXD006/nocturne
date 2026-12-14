@@ -182,3 +182,31 @@ async def test_sw_killswitch_all_hosts_exempt_from_redirect(client):
     # sanity: page routes on the legacy host still redirect
     r = await client.get("/", headers={"Host": "spotify.alexcloudweb.es"}, follow_redirects=False)
     assert r.status_code == 301
+
+
+async def test_index_not_cached_assets_immutable_missing_asset_404(client):
+    r = await client.get("/app/")
+    assert r.headers["cache-control"] == "no-cache"
+    r = await client.get("/app/assets/a.js")
+    assert "immutable" in r.headers["cache-control"]
+    r = await client.get("/app/assets/index-gone.js")
+    assert r.status_code == 404 and "SPA" not in r.text      # never the HTML page for a script
+
+
+async def test_old_release_assets_still_served(tmp_path):
+    rel = tmp_path / "web-releases"
+    for v, f in (("1.0.0-a", "index-old.js"), ("1.0.1-b", "index-new.js")):
+        (rel / v / "assets").mkdir(parents=True)
+        (rel / v / "index.html").write_text(f"<html>{v}</html>")
+        (rel / v / "assets" / f).write_text(f)
+    (tmp_path / "secret.txt").write_text("no")
+    web = tmp_path / "web"
+    web.symlink_to(rel / "1.0.1-b")
+    app = FastAPI()
+    mount_spa(app, str(web))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/app/assets/index-new.js")).text == "index-new.js"
+        r = await c.get("/app/assets/index-old.js")              # a tab still on 1.0.0
+        assert r.status_code == 200 and r.text == "index-old.js" and "immutable" in r.headers["cache-control"]
+        assert (await c.get("/app/assets/missing.js")).status_code == 404
+        assert (await c.get("/app/assets/..%2F..%2Fsecret.txt")).text != "no"   # traversal never leaks a file

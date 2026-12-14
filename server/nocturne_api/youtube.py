@@ -14,6 +14,7 @@ import asyncio
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
@@ -215,9 +216,24 @@ def _resolve_raw(video_id: str, fmt: str) -> dict:
     the chosen format plus title/channel/duration."""
     import yt_dlp  # type: ignore
     sel = {"m4a": "bestaudio[ext=m4a]/bestaudio", "opus": "bestaudio[ext=webm]/bestaudio"}.get(fmt, "bestaudio")
-    with yt_dlp.YoutubeDL({**_ydl_base(), "format": sel}) as y:
+    # One YoutubeDL per worker thread and format, reused (its caches survive between calls), and no
+    # DASH/HLS manifests or translated subtitles (we only use the plain audio formats): ~0.3 s faster.
+    ydls = getattr(_tl, "ydls", None)
+    if ydls is None:
+        ydls = _tl.ydls = {}
+    y = ydls.get(sel)
+    if y is None:
+        y = ydls[sel] = yt_dlp.YoutubeDL({**_ydl_base(), "format": sel,
+                                          "extractor_args": {"youtube": {"skip": ["dash", "hls", "translated_subs"]}}})
+    try:
         info = y.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+    except Exception:
+        ydls.pop(sel, None)   # a failed instance is not reused
+        raise
     return info or {}
+
+
+_tl = threading.local()
 
 
 async def _fetch_chunk(url: str, headers: dict, start: int, end: int) -> bytes:
@@ -422,10 +438,10 @@ async def resolve(video_id: str, fmt: str = "m4a", force: bool = False) -> Resol
 
 # ── Warm-up: resolve likely picks ahead of the tap ───────────────────────────
 # Resolving a video (yt-dlp extraction) is most of the ~2.7 s before the first byte. After a search the
-# first results are resolved in the background (2 at a time) so a tap on one starts in well under a second.
+# first results are resolved in the background (3 at a time) so a tap on one starts in well under a second.
 # Only the stream URL is resolved here: no audio is downloaded until the user actually plays it.
 
-WARM_TOP = 3
+WARM_TOP = 5
 WARM_ENABLED = True   # tests switch it off unless they exercise it
 _warming: set[str] = set()
 _warm_sem: Optional[asyncio.Semaphore] = None
@@ -442,7 +458,7 @@ def _is_warm(video_id: str, fmt: str) -> bool:
 async def _warm_one(video_id: str, fmt: str) -> None:
     global _warm_sem
     if _warm_sem is None:
-        _warm_sem = asyncio.Semaphore(2)
+        _warm_sem = asyncio.Semaphore(3)
     try:
         async with _warm_sem:
             if not _is_warm(video_id, fmt):

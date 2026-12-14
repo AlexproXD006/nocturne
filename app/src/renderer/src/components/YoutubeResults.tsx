@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BadgeCheck, Check, ExternalLink, Library, ListEnd, ListMusic, MoreHorizontal, MonitorPlay } from 'lucide-react'
 import { api, playback } from '../services'
 import { describeError, isAbort } from '../api/errors'
@@ -23,6 +23,21 @@ function YoutubeRow({ r, onPlay }: { r: YoutubeResult; onPlay: () => void }): Re
   const saved = useYoutubeSaves((s) => s.saved[r.id])
   const busy = useYoutubeSaves((s) => s.busy[r.id])
   const inLibrary = Boolean(r.inLibrary || saved)
+  // Intent to play (mouse resting / finger pressing): the server resolves the video meanwhile (~2 s of
+  // YouTube extraction) and the player buffers its start, so the tap that follows starts much sooner.
+  const warmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const warmSoon = (delay: number): void => {
+    if (warmTimer.current) clearTimeout(warmTimer.current)
+    warmTimer.current = setTimeout(() => {
+      warmTimer.current = null
+      playback.warm(track.id)
+    }, delay)
+  }
+  const warmCancel = (): void => {
+    if (warmTimer.current) clearTimeout(warmTimer.current)
+    warmTimer.current = null
+  }
+  useEffect(() => warmCancel, [])
   const items = [
     ...(inLibrary ? [] : [{ label: tr('yt.addToLibrary'), icon: <Library />, onSelect: () => void saveToLibrary(track), disabled: busy !== undefined }]),
     ...(playlists ? [{ label: tr('tl.addToPlaylist'), icon: <ListMusic />, onSelect: () => usePlaylistUi.getState().openPicker([track]) }] : []),
@@ -35,7 +50,16 @@ function YoutubeRow({ r, onPlay }: { r: YoutubeResult; onPlay: () => void }): Re
   ]
   return (
     <li className="group flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[0.07]" data-testid="yt-row" onContextMenu={(e) => (e.preventDefault(), open(e.clientX, e.clientY))}>
-      <button type="button" aria-label={tr('yt.play', { title: r.title })} onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+      <button
+        type="button"
+        aria-label={tr('yt.play', { title: r.title })}
+        onClick={onPlay}
+        onPointerEnter={(e) => e.pointerType === 'mouse' && warmSoon(120)}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && warmCancel()}
+        onPointerDown={(e) => e.pointerType !== 'mouse' && warmSoon(60)}
+        onPointerCancel={warmCancel}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+      >
         <Artwork images={track.artwork} size={48} className="h-12 w-12 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{r.title}</span>

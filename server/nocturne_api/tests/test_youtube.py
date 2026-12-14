@@ -391,13 +391,13 @@ async def test_search_warms_top_results_not_in_library(client, enabled, admin_to
     r = await client.get("/youtube/search?q=warm", headers=H(admin_token))
     assert r.status_code == 200
     await _drain()
-    # VID is already in the library (plays from disk): skipped. Only the first 3 others are resolved.
-    assert sorted(resolved) == ids[:3]
+    # VID is already in the library (plays from disk): skipped. Only the first WARM_TOP others are resolved.
+    assert sorted(resolved) == ids[:yt.WARM_TOP]
     # A second identical search does not resolve again (cached and still valid).
     yt._search_cache.clear()
     await client.get("/youtube/search?q=warm", headers=H(admin_token))
     await _drain()
-    assert sorted(resolved) == ids[:3]
+    assert sorted(resolved) == ids[:yt.WARM_TOP]
 
 
 async def test_stream_info_warms_and_play_reuses_it(client, enabled, admin_token, upstream, monkeypatch):
