@@ -2,6 +2,14 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.6 — 2026-12-14
+
+**Guardar MP3 en el dispositivo** · android, windows, linux, ios
+
+### Novedades
+
+- «Guardar MP3 en el dispositivo» en el menú de cada canción: descarga la canción entera a la carpeta de Descargas del equipo, con título, artista, álbum y portada. Si el original ya es MP3 se entrega tal cual; si no, se convierte a 320 kbps.
+
 ## 1.1.6-beta.5 — 2026-12-14
 
 **Karaoke sin cortes** · android, windows, linux, ios

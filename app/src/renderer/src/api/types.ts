@@ -173,6 +173,8 @@ export interface ServerInfo {
     lyricsPublish?: boolean
     /** POST/GET /v1/tracks/{id}/stems: vocals / drums / bass / other + instrumental separation. */
     stems?: boolean
+    /** GET /v1/tracks/{id}/download: save the whole song (MP3 or original file) to the device. */
+    trackDownload?: boolean
     /** The server separates on a GPU (fast); false = CPU fallback (slow). */
     stemsGpu?: boolean
     /** Admin lyrics version history (list + revert). */
@@ -844,4 +846,14 @@ export interface StemsInfo {
   dj?: { bpm: number | null; key: string | null; camelot: string | null } | null
   /** Separations the user may still start today (null = unlimited). */
   remaining?: number | null
+}
+
+/** GET /v1/tracks/{id}/download: a signed link to the whole song as an attachment. */
+export interface TrackDownloadInfo {
+  url: string
+  filename: string
+  format: string
+  mimeType: string
+  /** True when the server converts the file to MP3 first (a few seconds). */
+  converted: boolean
 }

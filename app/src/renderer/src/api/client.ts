@@ -2,6 +2,7 @@ import { ApiError } from './errors'
 import { t as tl } from '../i18n'
 import { buildUrl } from '../lib/url'
 import type {
+  TrackDownloadInfo,
   EqPresetInput,
   EqPresetWire,
   EqStateWire,
@@ -605,6 +606,11 @@ export class ApiClient {
   /** Languages the server can translate lyrics into (capability lyricsTranslationTargets). */
   lyricsTranslationLanguages(signal?: AbortSignal): Promise<LyricsTranslationLanguages> {
     return this.request('GET', '/v1/lyrics/translation/languages', { signal })
+  }
+
+  /** Signed link to save the whole song on this device (capability trackDownload). */
+  trackDownload(trackId: string, format: 'mp3' | 'original' = 'mp3'): Promise<TrackDownloadInfo> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/download`, { query: { format } })
   }
 
   /** Stem separation status of a track (capability stems). */

@@ -48,6 +48,7 @@ async def server_info():
             "lyricsSearchByText": True,
             "lyricsTranslation": True,
             "stems": stems.available(),
+            "trackDownload": True,
             "stemsGpu": stems.available() and stems.gpu_available(),
             "lyricsTranslationTargets": True,
             "lyricsPublish": lyrics_publish.enabled(),

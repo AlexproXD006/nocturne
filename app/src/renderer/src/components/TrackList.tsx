@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, Check, Library, Clock3, Disc3, GripVertical, Layers, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, MoreHorizontal, Pause, Play, Share2, UserRound } from 'lucide-react'
+import { ArrowDownToLine, Check, FileDown, Library, Clock3, Disc3, GripVertical, Layers, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, MoreHorizontal, Pause, Play, Share2, UserRound } from 'lucide-react'
 import type { Track } from '../api/types'
 import type { QueueContext } from '../player/queue'
 import { playback, useOffline } from '../services'
@@ -14,6 +14,7 @@ import { useSongShare } from '../store/songShare'
 import { useStems, useStemsEnabled } from '../stemsService'
 import { isStreamed } from '../lib/streamed'
 import { saveToLibrary, shareStreamed } from '../lib/youtube'
+import { saveTrackMp3, useTrackDownloadEnabled } from '../lib/saveTrack'
 import { useLyricsEditor, useLyricsEditorEnabled } from '../store/lyricsEditor'
 import { usePlaylistsEnabled } from './Playlists'
 import { usePlaylistUi } from '../store/playlists'
@@ -87,6 +88,7 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
   const playlists = usePlaylistsEnabled()
   const lyricsEditor = useLyricsEditorEnabled()
   const stemsOn = useStemsEnabled()
+  const saveFileOn = useTrackDownloadEnabled()
   const avail = useAvailability(track.id)
   const pinned = useOffline((s) => s.available[track.id] === 'pinned')
   const streamed = isStreamed(track)
@@ -111,6 +113,7 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
       : [pinned
       ? { label: tr('dl.remove'), icon: <ArrowDownToLine />, onSelect: () => void useOffline.getState().removeTrack(track.id) }
       : { label: tr('dl.download'), icon: <ArrowDownToLine />, onSelect: () => (void useOffline.getState().downloadTracks([track]), toast(tr('dl.queued', { count: 1 }))) }]),
+    ...(saveFileOn && !streamed ? [{ label: tr('dl.saveMp3'), icon: <FileDown />, onSelect: () => void saveTrackMp3(track) }] : []),
     ...(playlists ? [{ label: tr('tl.addToPlaylist'), icon: <ListMusic />, onSelect: () => usePlaylistUi.getState().openPicker([track]) }] : []),
     ...(playlists && onRemove ? [{ label: tr('tl.removeFromPlaylist'), icon: <ListMinus />, onSelect: () => onRemove(index) }] : []),
     ...(lyricsEditor && !streamed ? [{ label: tr('lyr.edit'), icon: <Mic2 />, onSelect: () => useLyricsEditor.getState().open(track) }] : []),
