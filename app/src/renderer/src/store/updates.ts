@@ -35,13 +35,13 @@ function installedVersion(): string {
 
 /**
  * The feed to query, or null when updates don't apply (hosted/self-hosted web).
- * Pre-release Android/iOS builds follow the beta channel (`android-beta` / `ios-beta`), whose
+ * Pre-release Android/iOS/desktop builds follow the beta channel (`android-beta` / `ios-beta`), whose
  * feed always points at the newest of the latest beta and the latest stable.
  */
 export function targetPlatform(installed: string = installedVersion()): string | null {
   if (platform.hostedOrigin) return null
   if (platform.kind === 'android') return isPrerelease(installed) ? 'android-beta' : 'android'
-  if (platform.kind === 'desktop') return 'desktop'
+  if (platform.kind === 'desktop') return isPrerelease(installed) ? 'desktop-beta' : 'desktop'
   // iOS has its own feed (`ios` / `ios-beta`, like Android). The download link is overridden below
   // (release page / AltStore source), so only the version number is used.
   if (platform.kind === 'ios') return isPrerelease(installed) ? 'ios-beta' : 'ios'
@@ -65,7 +65,11 @@ export const useUpdates = create<UpdatesState>((set, get) => ({
     }
     set({ checking: true })
     try {
-      const latest = await api.checkUpdate(target)
+      // Servers older than 1.1.6-beta.3 have no desktop beta feed (404): ask the stable one instead.
+      const latest = await api.checkUpdate(target).catch((e: unknown) => {
+        if (target === 'desktop-beta') return api.checkUpdate('desktop')
+        throw e
+      })
       const s = useSession.getState()
       const serverUrl = s.session?.serverUrl || s.lastServerUrl
       const available = isNewerVersion(latest.version, installedVersion())

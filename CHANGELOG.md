@@ -2,6 +2,14 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.3 — 2026-12-14
+
+**Actualizaciones de betas en el PC** · android, windows, linux, ios
+
+### Correcciones
+
+- La app de PC con una beta instalada ya encuentra las nuevas betas (antes solo miraba las versiones estables y decía «estás al día»).
+
 ## 1.1.6-beta.2 — 2026-12-14
 
 **Canciones que empiezan antes** · android, windows, linux, ios

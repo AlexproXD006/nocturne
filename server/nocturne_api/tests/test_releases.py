@@ -413,3 +413,24 @@ async def test_descargar_ios_redirects_to_release_page(web_client, github):
     r = await web_client.get("/descargar/ios-beta", follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"] == f"https://github.com/{REPO}/releases/tag/v1.1.0-beta.1"
+
+
+@pytest.mark.parametrize("platform", ["windows-beta", "desktop-beta"])
+async def test_updates_desktop_beta_feed(client, github, downloads, platform):
+    r = await client.get(f"/updates/{platform}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["version"] == "1.0.6-beta.1" and body["url"] == "/descargar/windows-beta"
+
+
+async def test_updates_desktop_beta_falls_back_to_stable(client, downloads, monkeypatch):
+    from nocturne_api import releases
+    stable_only = await releases.get_releases()
+    async def no_beta():
+        d = dict(stable_only or {})
+        d.pop("beta", None)
+        return d
+    monkeypatch.setattr(releases, "get_releases", no_beta)
+    r = await client.get("/updates/desktop-beta")
+    assert r.status_code == 200
+    assert r.json() == (await client.get("/updates/desktop")).json()

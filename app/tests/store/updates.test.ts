@@ -24,6 +24,7 @@ beforeEach(() => {
 describe('targetPlatform', () => {
   it('maps the build to its feed', () => {
     expect(targetPlatform('1.0.0')).toBe('desktop')
+    expect(targetPlatform('1.1.6-beta.1')).toBe('desktop-beta')
     svc.platform.kind = 'android'
     expect(targetPlatform('1.0.0')).toBe('android')
     expect(targetPlatform('1.0.1-beta.2')).toBe('android-beta')
@@ -39,6 +40,21 @@ describe('targetPlatform', () => {
 })
 
 describe('useUpdates.check', () => {
+  it('desktop betas ask the beta feed and fall back to the stable one on older servers', async () => {
+    vi.stubGlobal('__APP_VERSION__', '1.1.6-beta.3')
+    try {
+      svc.checkUpdate.mockImplementation(async (p: string) => {
+        if (p === 'desktop-beta') throw new Error('404')
+        return { version: '1.1.6', url: '/descargar/windows' }
+      })
+      await useUpdates.getState().check()
+      expect(svc.checkUpdate.mock.calls.map((c) => c[0])).toEqual(['desktop-beta', 'desktop'])
+      expect(useUpdates.getState().available).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('flags a newer version and builds the absolute download URL', async () => {
     svc.checkUpdate.mockResolvedValue({ version: '99.0.0', url: '/dl/app.exe' })
     await useUpdates.getState().check()

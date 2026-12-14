@@ -1,8 +1,8 @@
 """
 GET /v1/updates/{platform}
 
-Public (no auth) in-app update feed. Reads <NOCTURNE_DOWNLOADS_DIR>/latest.json
-(default /opt/nocturne/downloads/latest.json; edited by hand on each release) and returns the entry for the requested
+Public (no auth) in-app update feed. Reads /opt/nocturne/downloads/latest.json
+(edited by hand on each release) and returns the entry for the requested
 platform. Platforms: android, android-beta, ios, ios-beta, windows, desktop.
 
 "android-beta" is the feed pre-release Android builds follow; it should always
@@ -35,16 +35,16 @@ import os
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
-from . import config, releases
+from . import releases
 
 logger = logging.getLogger("nocturne")
 
 router = APIRouter(tags=["updates"])
 
-LATEST_PATH = os.path.join(config.DOWNLOADS_DIR, "latest.json")
+LATEST_PATH = "/opt/nocturne/downloads/latest.json"
 
 # The only platforms we publish builds for.
-KNOWN_PLATFORMS = {"android", "android-beta", "ios", "ios-beta", "windows", "desktop"}
+KNOWN_PLATFORMS = {"android", "android-beta", "ios", "ios-beta", "windows", "desktop", "windows-beta", "desktop-beta"}
 
 
 def _load_latest() -> dict:
@@ -70,7 +70,12 @@ _FEED_SOURCES = {
     "ios-beta": ("beta", "ios", "ios-beta"),
     "windows": ("stable", "windows", "windows"),
     "desktop": ("stable", "windows", "windows"),
+    # Pre-release desktop builds (1.1.6-beta.3+) follow the beta channel, like Android/iOS.
+    "windows-beta": ("beta", "windows", "windows-beta"),
+    "desktop-beta": ("beta", "windows", "windows-beta"),
 }
+# A beta feed with no beta build to offer falls back to the stable one.
+_BETA_FALLBACK = {"windows-beta": "windows", "desktop-beta": "desktop"}
 
 _NOTES_MAX = 4000
 
@@ -107,6 +112,8 @@ async def platform_update(platform: str):
     gh = await releases.get_releases()
     rel = (gh or {}).get(channel)
     asset = (rel or {}).get("assets", {}).get(asset_key)
+    if (not rel or not asset) and platform in _BETA_FALLBACK:
+        return await platform_update(_BETA_FALLBACK[platform])
     if not rel or not asset:
         # No GitHub build for this channel: unchanged latest.json behaviour.
         return _local_entry(platform)
