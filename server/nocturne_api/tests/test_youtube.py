@@ -28,7 +28,8 @@ def entry(i, title, channel, dur=200, verified=False, url=None):
 @pytest.fixture(autouse=True)
 def yt_env(app, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "YT_CACHE_DIR", str(tmp_path / "ytcache"))
-    yt._search_cache.clear(); yt._resolved.clear(); yt._meta.clear(); yt._filling.clear()
+    yt._search_cache.clear(); yt._resolved.clear(); yt._meta.clear(); yt._filling.clear(); yt._warming.clear()
+    monkeypatch.setattr(yt, "WARM_ENABLED", False)
     with connect() as c:
         c.execute("DELETE FROM v1_yt_usage"); c.execute("DELETE FROM v1_yt_map")
         c.execute("DELETE FROM v1_settings"); c.execute("UPDATE v1_accounts SET can_stream_youtube=0")
@@ -369,3 +370,48 @@ async def test_search_results_carry_square_artwork(client, enabled, admin_token,
     monkeypatch.setattr(yt, "_search_raw", lambda q, n: [entry(VID, "A - B", "A")])
     res = (await client.get("/youtube/search?q=art", headers=H(admin_token))).json()["results"][0]
     assert res["artwork"][0]["url"].startswith("http://testserver/v1/youtube/") and res["artwork"][1]["width"] == 640
+
+
+# ── warm-up (resolve the likely picks ahead of the tap) ─────────────────────
+
+async def _drain():
+    for _ in range(20):
+        if not yt._warming:
+            return
+        await asyncio.sleep(0.01)
+
+
+async def test_search_warms_top_results_not_in_library(client, enabled, admin_token, monkeypatch):
+    monkeypatch.setattr(yt, "WARM_ENABLED", True)
+    ids = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd", "eeeeeeeeeee"]
+    monkeypatch.setattr(yt, "_search_raw", lambda q, n: [entry(VID, "Test Artist - Test Track", "Test Artist", dur=180)]
+                        + [entry(i, f"Other - Song {i}", "Other", dur=200 + k) for k, i in enumerate(ids)])
+    resolved = []
+    monkeypatch.setattr(yt, "_resolve_raw", lambda v, fmt: (resolved.append(v), {**fake_info(), "id": v})[1])
+    r = await client.get("/youtube/search?q=warm", headers=H(admin_token))
+    assert r.status_code == 200
+    await _drain()
+    # VID is already in the library (plays from disk): skipped. Only the first 3 others are resolved.
+    assert sorted(resolved) == ids[:3]
+    # A second identical search does not resolve again (cached and still valid).
+    yt._search_cache.clear()
+    await client.get("/youtube/search?q=warm", headers=H(admin_token))
+    await _drain()
+    assert sorted(resolved) == ids[:3]
+
+
+async def test_stream_info_warms_and_play_reuses_it(client, enabled, admin_token, upstream, monkeypatch):
+    monkeypatch.setattr(yt, "WARM_ENABLED", True)
+    r = await client.get(f"/tracks/yt:{VID}/stream", headers=H(admin_token))
+    assert r.status_code == 200, r.text
+    await _drain()
+    n = upstream["resolve"]
+    assert n >= 1
+    url = r.json()["url"]
+    s = await client.get(url.split("/v1", 1)[-1] if url.startswith("http") else url.replace("/v1", "", 1), headers={"Range": "bytes=0-1023"})
+    assert s.status_code == 206
+    assert upstream["resolve"] == n              # the warm resolve was reused
+
+
+def test_warm_ignores_bad_ids_and_respects_limit():
+    assert yt.warm(["../etc", 5, "short"]) == 0

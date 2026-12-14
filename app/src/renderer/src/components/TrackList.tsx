@@ -126,6 +126,22 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
     else onPlay(index)
   }
   const pick = (shift: boolean): void => onSelect?.(index, shift)
+  // Intent to play: a mouse resting ~150 ms on the row, or a finger starting to press it, pre-buffers the
+  // start of the song, so the double-click / tap that follows plays almost instantly.
+  const warmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const warmSoon = (delay: number): void => {
+    if (selecting || unavailable || isCurrent) return
+    if (warmTimer.current) clearTimeout(warmTimer.current)
+    warmTimer.current = setTimeout(() => {
+      warmTimer.current = null
+      playback.warm(track.id)
+    }, delay)
+  }
+  const warmCancel = (): void => {
+    if (warmTimer.current) clearTimeout(warmTimer.current)
+    warmTimer.current = null
+  }
+  useEffect(() => warmCancel, [])
   const quickQueue = (): void => {
     const undo = playback.addToQueue([track])
     toast(tr('tl.addedToQueue'), 'info', undo ? { action: { label: tr('tl.undo'), run: undo } } : undefined)
@@ -137,9 +153,12 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
       tabIndex={0}
       aria-current={isCurrent || undefined}
       aria-selected={selecting ? Boolean(selected) : undefined}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && warmSoon(150)}
+      onPointerLeave={warmCancel}
       onPointerDown={
         onLongPress
           ? (e) => {
+              if (e.pointerType !== 'mouse') warmSoon(80)
               touched.current = e.pointerType === 'touch'
               if (e.pointerType !== 'touch' || selecting) return
               cancelPress()
@@ -153,13 +172,13 @@ const TrackRow = memo(function TrackRow({ track, index, showArt, showAlbum, isCu
                 }, 450)
               }
             }
-          : undefined
+          : (e) => e.pointerType !== 'mouse' && warmSoon(80)
       }
       onPointerMove={(e) => {
         if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 8) cancelPress()
       }}
       onPointerUp={cancelPress}
-      onPointerCancel={cancelPress}
+      onPointerCancel={() => (cancelPress(), warmCancel())} // a scroll gesture cancels the press: not an intent to play
       draggable={dnd ? armed : undefined}
       onDragStart={
         dnd &&

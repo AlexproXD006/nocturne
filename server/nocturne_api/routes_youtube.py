@@ -98,7 +98,7 @@ def wire_track(meta: dict, user_id: str, in_library: Optional[str] = None, fmt: 
 # ── Search ───────────────────────────────────────────────────────────────────
 
 @router.get("/youtube/search")
-async def search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=30),
+async def search(request: Request, q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=30),
                  account: dict = Depends(require_youtube)):
     try:
         yt.usage_hit(account["id"], "search", config.YT_SEARCHES_PER_HOUR, 3600)
@@ -109,6 +109,8 @@ async def search(q: str = Query(..., min_length=1, max_length=200), limit: int =
     for r in results:
         r["inLibrary"] = lib.get(r["id"])
         r["artwork"] = _artwork(r["id"])
+    # Pre-resolve the likely picks (not the ones already in the library: those play from disk).
+    yt.warm([r["id"] for r in results if not r.get("inLibrary")], yt.choose_fmt(None, request.headers.get("user-agent", "")))
     return {"results": results}
 
 
@@ -295,6 +297,8 @@ async def item_wire(video_id: str, request: Request, fmt: Optional[str], account
 async def stream_info_for(video_id: str, request: Request, account: dict) -> dict:
     """StreamInfo ({url, expiresAt, mimeType}) of a YouTube item (GET /v1/tracks/yt:<id>/stream)."""
     w = await item_wire(video_id, request, None, account)
+    # The client asks for this right before playing (or on press intent): resolve meanwhile.
+    yt.warm([_vid(video_id)], yt.choose_fmt(None, request.headers.get("user-agent", "")), limit=1)
     return {"url": w["streamUrl"], "expiresAt": w["streamExpiresAt"], "mimeType": w["mimeType"]}
 
 

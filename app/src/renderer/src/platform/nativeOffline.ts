@@ -14,6 +14,7 @@ export interface NocturneOfflinePlugin {
   cancel(args: { ids: string[] }): Promise<void>
   removeAll(): Promise<void>
   clearCache(): Promise<void>
+  prefetch(args: { trackId: string }): Promise<void>
   state(): Promise<unknown>
   availability(args: { ids: string[] }): Promise<{ available?: string[]; pinned?: string[] }>
   network(): Promise<{ online?: boolean; unmetered?: boolean }>
@@ -99,6 +100,7 @@ export function createNativeOffline(box: Promise<{ plugin: NocturneOfflinePlugin
     cancel: (ids) => quiet((p) => p.cancel({ ids })),
     removeAll: () => quiet((p) => p.removeAll()),
     clearCache: () => quiet((p) => p.clearCache()),
+    prefetch: (trackId) => quiet((p) => p.prefetch({ trackId })),
     async state() {
       try {
         return parseState(await withPlugin((p) => p.state()))

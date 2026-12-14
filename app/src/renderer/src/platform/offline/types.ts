@@ -86,6 +86,8 @@ export interface NativeOffline {
   cancel(ids: string[]): Promise<void>
   removeAll(): Promise<void>
   clearCache(): Promise<void>
+  /** Caches the first bytes of a track the user is about to play (press/hover intent). */
+  prefetch?(trackId: string): Promise<void>
   state(): Promise<NativeOfflineState>
   availability(ids: string[]): Promise<{ available: string[]; pinned: string[] }>
   network(): Promise<{ online: boolean; unmetered: boolean }>

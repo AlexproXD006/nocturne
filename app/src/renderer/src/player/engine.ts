@@ -316,10 +316,11 @@ export class AudioEngine {
     this.transitioning = false
     const standby = this.deck(this.standbyIndex())
     const current = this.deck()
-    if (standby.key === key && standby.url) {
+    if (standby.url && (standby.key === key || standby.url === url)) {
       current.el.pause()
       void this.setFade(current, 0, 0)
       this.active = this.standbyIndex()
+      this.deck().key = key // may have been warmed under an intent key
     } else {
       current.el.pause()
       this.assign(current, key, url)

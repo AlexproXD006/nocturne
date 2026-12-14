@@ -420,6 +420,57 @@ async def resolve(video_id: str, fmt: str = "m4a", force: bool = False) -> Resol
         return r
 
 
+# ── Warm-up: resolve likely picks ahead of the tap ───────────────────────────
+# Resolving a video (yt-dlp extraction) is most of the ~2.7 s before the first byte. After a search the
+# first results are resolved in the background (2 at a time) so a tap on one starts in well under a second.
+# Only the stream URL is resolved here: no audio is downloaded until the user actually plays it.
+
+WARM_TOP = 3
+WARM_ENABLED = True   # tests switch it off unless they exercise it
+_warming: set[str] = set()
+_warm_sem: Optional[asyncio.Semaphore] = None
+
+
+def _is_warm(video_id: str, fmt: str) -> bool:
+    cur = _resolved.get((video_id, fmt))
+    if cur and cur.expires > time.time() + 120:
+        return True
+    d = Path(config.YT_CACHE_DIR)
+    return any((d / f"{video_id}.{e}").exists() for e in ("m4a", "webm", "mp4", "opus"))
+
+
+async def _warm_one(video_id: str, fmt: str) -> None:
+    global _warm_sem
+    if _warm_sem is None:
+        _warm_sem = asyncio.Semaphore(2)
+    try:
+        async with _warm_sem:
+            if not _is_warm(video_id, fmt):
+                await resolve(video_id, fmt)
+    except Exception as e:  # best effort: the real request resolves again and reports errors
+        logger.debug("warm %s skipped: %s", video_id, type(e).__name__)
+    finally:
+        _warming.discard(video_id)
+
+
+def warm(video_ids, fmt: str = "m4a", limit: int = WARM_TOP) -> int:
+    """Schedules background resolves of up to `limit` ids. Returns how many were scheduled."""
+    n = 0
+    if not WARM_ENABLED:
+        return 0
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return 0
+    for vid in list(video_ids)[: max(0, limit)]:
+        if not isinstance(vid, str) or not VIDEO_ID_RE.match(vid) or vid in _warming or _is_warm(vid, fmt):
+            continue
+        _warming.add(vid)
+        loop.create_task(_warm_one(vid, fmt))
+        n += 1
+    return n
+
+
 def meta_for(video_id: str) -> Optional[dict]:
     return _meta.get(video_id)
 

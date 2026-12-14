@@ -200,6 +200,7 @@ export const usePlayer = createPlayerStore({
   },
   dropListen: (playId) => playQueue.drop(playId),
   getCrossfade: () => useSettings.getState().crossfade,
+  prefetchNative: (trackId) => void platform.offline?.native?.prefetch?.(trackId),
   getAutoplay: () => useSettings.getState().autoplay,
   fetchAutoplay: async (seedId, exclude) => (useSession.getState().server?.capabilities?.radio === false ? [] : api.radio(seedId, exclude, 20)),
   loadSession: loadSavedSession,

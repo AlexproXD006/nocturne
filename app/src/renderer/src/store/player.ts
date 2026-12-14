@@ -68,6 +68,8 @@ export interface PlayerState {
   /** Empties the Autoplay section of the queue. */
   clearAutoplay(): void
   stop(): void
+  /** Intent to play (hover / press): resolve the stream and start buffering its first bytes. Best effort. */
+  warm(trackId: string): void
 }
 
 export interface PlayerDeps {
@@ -94,6 +96,8 @@ export interface PlayerDeps {
   /** The listen ended without counting as a play: forget its persisted entry. */
   dropListen?(playId: string): void
   getCrossfade(): number
+  /** Android: warm a track natively (first bytes into the Media3 cache) when the user shows intent to play it. */
+  prefetchNative?(trackId: string): void
   /**
    * Android: the Media3 service plays the queue (and reports plays itself). The store keeps the queue
    * model and mirrors the service's state; crossfade is not applied on this path.
@@ -237,6 +241,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
   }
 
   let preloadingKey: string | null = null
+  let warmingId: string | null = null
 
   async function maybePreload(c: number, d: number): Promise<void> {
     const { queue } = store.getState()
@@ -618,6 +623,28 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       engine.stop()
       nativeSig = ''
       set({ queue: { ...Q.emptyQueue, repeat: get().queue.repeat, shuffle: get().queue.shuffle }, status: 'idle', position: 0, duration: 0, error: null, sleepAfterTrack: false })
+    },
+
+    warm(trackId) {
+      if (!trackId || Q.currentItem(get().queue)?.track.id === trackId) return
+      if (deps.isPlayable && !deps.isPlayable(trackId)) return
+      if (native) {
+        deps.prefetchNative?.(trackId)
+        return
+      }
+      if (warmingId === trackId) return
+      // Keep the standby deck for the upcoming track once it is close to starting (gapless / crossfade).
+      const { position, duration, status } = get()
+      if (status === 'playing' && duration > 0 && duration - position <= PRELOAD_WINDOW) return
+      warmingId = trackId
+      void resolveUrl(trackId)
+        .then((url) => {
+          if (warmingId === trackId) engine.preload(`warm:${trackId}`, url)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (warmingId === trackId) warmingId = null
+        })
     }
   }))
 

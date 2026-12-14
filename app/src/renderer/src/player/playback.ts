@@ -13,6 +13,8 @@ import { cycleRepeat, type QueueContext } from './queue'
 export interface Playback {
   /** True while actions are routed to a remote session. */
   isRemote(): boolean
+  /** Intent to play (hover / press start): pre-buffer locally. No-op while controlling another device. */
+  warm(trackId: string): void
   playTracks(tracks: Track[], startIndex?: number, context?: QueueContext | null, opts?: { shuffle?: boolean }): Promise<void>
   /** Adds to the end of the user queue. Returns an undo function (local only), else null. */
   addToQueue(tracks: Track[]): (() => void) | null
@@ -61,6 +63,10 @@ export function createPlayback({ player, connect }: PlaybackDeps): Playback {
 
   const api: Playback = {
     isRemote: remote,
+
+    warm(trackId) {
+      if (!remote()) p().warm?.(trackId)
+    },
 
     async playTracks(...args) {
       const [tracks, startIndex = 0, context = null, opts = {}] = args

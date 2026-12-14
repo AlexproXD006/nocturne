@@ -185,6 +185,7 @@ public final class NocturneMediaService extends MediaLibraryService {
                     /* handleAudioFocus= */ true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
+                .setLoadControl(fastStartLoadControl())
                 .build();
             restoreSession(p);
             p.addListener(new PlayerEvents());
@@ -532,6 +533,18 @@ public final class NocturneMediaService extends MediaLibraryService {
     }
 
     /** Loads the saved session into the (idle) player, paused: the user presses play to continue. */
+    /** Starts after 1 s of audio (default 2.5 s): a tap plays sooner on mobile data. Rebuffers keep the safer 2.5 s. */
+    private static androidx.media3.exoplayer.LoadControl fastStartLoadControl() {
+        return new androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                1000,
+                androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build();
+    }
+
     private void restoreSession(ExoPlayer p) {
         try {
             SessionStore.Restored r = SessionStore.parse(SessionStore.load(this));

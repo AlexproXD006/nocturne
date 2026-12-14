@@ -136,6 +136,40 @@ public class NocturneOfflinePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Prefetch the first bytes of a track the user is about to play (press / hover intent), so it starts from
+     *  the cache. Streamed YouTube items only warm the signed URL (the server resolves them meanwhile). */
+    @PluginMethod
+    public void prefetch(PluginCall call) {
+        final String id = call.getString("trackId", "");
+        if (id == null || id.isEmpty() || id.length() > 200) {
+            call.reject("bad track id");
+            return;
+        }
+        final Context ctx = getContext();
+        call.resolve();
+        io(() -> {
+            try {
+                if (id.startsWith("yt:")) {
+                    NocturneApi.get(ctx).streamUrl(id);
+                    return;
+                }
+                OfflineCache oc = OfflineCache.get(ctx);
+                if (oc.cache().isCached(id, 0, PREFETCH_BYTES)) return;
+                androidx.media3.datasource.DataSpec spec = new androidx.media3.datasource.DataSpec.Builder()
+                    .setUri(android.net.Uri.parse("nocturne://track/" + android.net.Uri.encode(id)))
+                    .setKey(id)
+                    .setPosition(0)
+                    .setLength(PREFETCH_BYTES)
+                    .build();
+                new androidx.media3.datasource.cache.CacheWriter(oc.dataSources().createDataSource(), spec, null, null).cache();
+            } catch (Exception e) {
+                AppLog.w(TAG, "prefetch skipped: " + e.getClass().getSimpleName());
+            }
+        });
+    }
+
+    private static final long PREFETCH_BYTES = 384 * 1024;
+
     @PluginMethod
     public void clearCache(PluginCall call) {
         final Context ctx = getContext();

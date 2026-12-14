@@ -2,6 +2,19 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.2 — 2026-12-14
+
+**Canciones que empiezan antes** · android, windows, linux, ios
+
+### Novedades
+
+- Precarga por intención: al pasar el ratón por una canción (PC) o al empezar a pulsarla (móvil), ya se descarga su principio, así que suena casi al instante.
+- YouTube: el servidor prepara en segundo plano los primeros resultados de cada búsqueda; al tocar uno empieza mucho antes.
+
+### Correcciones
+
+- Android empieza a reproducir con 1 s de audio en vez de 2,5 s: se nota sobre todo con datos móviles.
+
 ## 1.1.6-beta.1 — 2026-12-13
 
 **Clear Glass y streaming desde YouTube** · android, windows, linux, ios
