@@ -24,6 +24,8 @@ export interface NativeKaraokeDeps {
   isPlaying(): boolean
   /** Sets the Media3 service volume (0..1). */
   setNativeVolume(v: number): void
+  /** Karaoke on/off in the service: it must not pause when the WebView audio takes the focus. */
+  setNativeKaraoke?(on: boolean): void
   /** The user's current output volume (0..1, 0 when muted). */
   userVolume(): number
   AudioContextCtor?: typeof AudioContext | null
@@ -64,6 +66,8 @@ export function nativeKaraokeHost(deps: NativeKaraokeDeps): NativeMixerHost {
       return { ctx, node: vol! }
     },
     muteMain(muted) {
+      // Before the WebView starts playing (it takes the audio focus): the service must not pause on that.
+      deps.setNativeKaraoke?.(muted)
       deps.setNativeVolume(muted ? 0 : deps.userVolume())
       if (!muted && ctx) {
         void ctx.close().catch(() => undefined)

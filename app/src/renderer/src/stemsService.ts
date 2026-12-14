@@ -26,6 +26,7 @@ function createMixer(mode: 'mixer' | 'karaoke'): MixerHandle | null {
       clock,
       isPlaying: () => usePlayer.getState().status === 'playing',
       setNativeVolume: (v) => native.setVolume(v),
+      setNativeKaraoke: (on) => native.setKaraoke?.(on),
       userVolume: volume
     })
     // The service reports its position in steps: wider margins, so the karaoke track is never chased.

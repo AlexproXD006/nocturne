@@ -68,6 +68,22 @@ describe('Android karaoke host', () => {
     expect(FakeAudioContext.instances[0]!.close).toHaveBeenCalled()
   })
 
+  it('turns the service karaoke mode on before the instrumental plays, and off when karaoke stops', () => {
+    const calls: string[] = []
+    const host = nativeKaraokeHost({
+      clock: { currentTime: 10 },
+      isPlaying: () => true,
+      setNativeVolume: (v) => calls.push(`vol:${v}`),
+      setNativeKaraoke: (on) => calls.push(`karaoke:${on}`),
+      userVolume: () => 0.5,
+      AudioContextCtor: FakeAudioContext as unknown as typeof AudioContext
+    })
+    host.output()
+    host.muteMain(true)
+    host.muteMain(false)
+    expect(calls).toEqual(['karaoke:true', 'vol:0', 'karaoke:false', 'vol:0.5'])
+  })
+
   it('has no output without AudioContext', () => {
     const host = nativeKaraokeHost({ clock: { currentTime: 0 }, isPlaying: () => false, setNativeVolume: vi.fn(), userVolume: () => 1, AudioContextCtor: null })
     expect(host.output()).toBeNull()

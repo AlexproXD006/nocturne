@@ -2,6 +2,14 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.7 — 2026-12-14
+
+**Karaoke que no se para** · android, windows, linux, ios
+
+### Correcciones
+
+- Android: el karaoke ya no se para al medio segundo en algunas canciones (el reproductor se pausaba al ceder el foco de audio a la pista instrumental).
+
 ## 1.1.6-beta.6 — 2026-12-14
 
 **Guardar MP3 en el dispositivo** · android, windows, linux, ios

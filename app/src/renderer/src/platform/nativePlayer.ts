@@ -22,6 +22,7 @@ export interface NocturneNativePlugin {
   pause(): Promise<void>
   seek(args: { position: number }): Promise<void>
   setVolume(args: { volume: number }): Promise<void>
+  setKaraoke(args: { on: boolean }): Promise<void>
   setRepeat(args: { mode: NativeRepeat }): Promise<void>
   setShuffle(args: { on: boolean }): Promise<void>
   setPauseAtEnd(args: { on: boolean }): Promise<void>
@@ -160,6 +161,7 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
     pause: () => call((p) => p.pause()),
     seek: (position) => call((p) => p.seek({ position })),
     setVolume: (volume) => call((p) => p.setVolume({ volume })),
+    setKaraoke: (on) => call((p) => p.setKaraoke({ on })),
     setRepeat: (mode) => call((p) => p.setRepeat({ mode })),
     setShuffle: (on) => call((p) => p.setShuffle({ on })),
     setPauseAtEnd: (on) => call((p) => p.setPauseAtEnd({ on })),

@@ -101,6 +101,8 @@ export interface NativePlayer {
   pause(): void
   seek(seconds: number): void
   setVolume(volume: number): void
+  /** Karaoke on: the player ignores audio focus (the WebView plays the instrumental and takes it). */
+  setKaraoke?(on: boolean): void
   setRepeat(mode: NativeRepeat): void
   /** Display flag for the shuffle button (the WebView owns the shuffled order). */
   setShuffle(on: boolean): void

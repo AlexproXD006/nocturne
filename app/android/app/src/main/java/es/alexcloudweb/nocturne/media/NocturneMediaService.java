@@ -180,9 +180,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             };
             ExoPlayer p = new ExoPlayer.Builder(this, renderers)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSources))
-                .setAudioAttributes(
-                    new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                    /* handleAudioFocus= */ true)
+                .setAudioAttributes(MUSIC_ATTRS, /* handleAudioFocus= */ true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .setLoadControl(fastStartLoadControl())
@@ -389,6 +387,18 @@ public final class NocturneMediaService extends MediaLibraryService {
             t == null ? "" : t.optString("artist", ""),
             t == null ? "" : t.optString("album", ""),
             t == null ? "" : t.optString("artworkUrl", "")));
+    }
+
+    private static final AudioAttributes MUSIC_ATTRS =
+        new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build();
+
+    /**
+     * Karaoke on: the WebView plays the instrumental itself and takes the audio focus, which made ExoPlayer (the
+     * muted clock) pause half a second in. While karaoke is on the player ignores audio focus; off restores it.
+     */
+    void cmdSetKaraoke(boolean on) {
+        ExoPlayer p = player;
+        if (p != null) p.setAudioAttributes(MUSIC_ATTRS, /* handleAudioFocus= */ !on);
     }
 
     void cmdSetVolume(double volume) {

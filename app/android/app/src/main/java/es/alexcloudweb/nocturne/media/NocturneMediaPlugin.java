@@ -114,6 +114,13 @@ public class NocturneMediaPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setKaraoke(PluginCall call) {
+        final boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetKaraoke(on));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void setVolume(PluginCall call) {
         final double volume = call.getDouble("volume", 1.0);
         if (EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetVolume(volume));
