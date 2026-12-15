@@ -2,6 +2,14 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.9 — 2026-12-15
+
+**Actualizar desde la app** · android, windows, linux, ios
+
+### Novedades
+
+- Android y Windows: al pulsar el aviso de nueva versión, la app descarga la actualización ella misma (con barra de progreso), comprueba su huella SHA-256 y solo te pide confirmar la instalación. En Android se abre el instalador del sistema; en Windows, «Instalar y reiniciar» instala en silencio y vuelve a abrir Nocturne.
+
 ## 1.1.6-beta.8 — 2026-12-15
 
 **Widget de letra** · android, windows, linux, ios

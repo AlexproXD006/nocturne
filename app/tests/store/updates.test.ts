@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const svc = vi.hoisted(() => ({
-  platform: { kind: 'desktop' as 'desktop' | 'android' | 'ios' | 'web', hostedOrigin: null as string | null },
+  platform: {
+    kind: 'desktop' as 'desktop' | 'android' | 'ios' | 'web',
+    hostedOrigin: null as string | null,
+    openExternal: vi.fn(async (_url: string) => undefined),
+    selfUpdate: null as null | {
+      supported: () => Promise<boolean>
+      download: (req: unknown, onProgress: (f: number | null) => void) => Promise<void>
+      install: (opts?: { ask?: boolean }) => Promise<'started' | 'needsPermission'>
+    }
+  },
   checkUpdate: vi.fn(),
   session: { session: { serverUrl: 'https://music.example.com' } as { serverUrl: string } | null, lastServerUrl: '' }
 }))
@@ -18,7 +27,9 @@ beforeEach(() => {
   svc.platform.hostedOrigin = null
   svc.session = { session: { serverUrl: 'https://music.example.com' }, lastServerUrl: '' }
   svc.checkUpdate.mockReset()
-  useUpdates.setState({ available: false, latest: null, downloadUrl: null, checking: false, checked: false })
+  svc.platform.openExternal.mockClear()
+  svc.platform.selfUpdate = null
+  useUpdates.setState({ available: false, latest: null, downloadUrl: null, checking: false, checked: false, phase: 'idle', progress: null })
 })
 
 describe('targetPlatform', () => {
@@ -94,5 +105,85 @@ describe('useUpdates.check', () => {
     useUpdates.getState().autoCheck()
     expect(svc.checkUpdate).toHaveBeenCalledTimes(1)
     expect(useUpdates.getState().available).toBe(false)
+  })
+})
+
+describe('in-app update', () => {
+  const SHA = 'a'.repeat(64)
+  function fakeUpdater(opts: { supported?: boolean; fail?: boolean; install?: 'started' | 'needsPermission' } = {}) {
+    const calls = { download: [] as unknown[], install: [] as unknown[] }
+    svc.platform.selfUpdate = {
+      supported: async () => opts.supported !== false,
+      download: async (req, onProgress) => {
+        calls.download.push(req)
+        onProgress(0.5)
+        expect(useUpdates.getState().progress).toBe(0.5)
+        if (opts.fail) throw new Error('net')
+      },
+      install: async (o) => {
+        calls.install.push(o ?? {})
+        return opts.install ?? 'started'
+      }
+    }
+    return calls
+  }
+  const ready = (sha: string | null = SHA): void =>
+    useUpdates.setState({ available: true, latest: { version: '9.0.0', url: '/descargar/android', sha256: sha ?? undefined }, downloadUrl: 'https://music.example.com/descargar/android' })
+
+  it('Android downloads in the app and opens the system installer right away', async () => {
+    svc.platform.kind = 'android'
+    const calls = fakeUpdater()
+    ready()
+    await useUpdates.getState().start()
+    expect(calls.download).toEqual([{ url: 'https://music.example.com/descargar/android', sha256: SHA, version: '9.0.0' }])
+    expect(calls.install).toHaveLength(1)
+    expect(useUpdates.getState().phase).toBe('ready')
+    expect(svc.platform.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('Windows waits for the user to tap Install', async () => {
+    const calls = fakeUpdater()
+    ready()
+    await useUpdates.getState().start()
+    expect(useUpdates.getState().phase).toBe('ready')
+    expect(calls.install).toHaveLength(0)
+    await useUpdates.getState().start() // the button now says "Install and restart"
+    expect(calls.install).toHaveLength(1)
+  })
+
+  it('falls back to opening the link without a checksum, without support or without an updater', async () => {
+    ready(null)
+    fakeUpdater()
+    await useUpdates.getState().start()
+    ready()
+    fakeUpdater({ supported: false })
+    await useUpdates.getState().start()
+    svc.platform.selfUpdate = null
+    await useUpdates.getState().start()
+    expect(svc.platform.openExternal).toHaveBeenCalledTimes(3)
+    expect(useUpdates.getState().phase).toBe('idle')
+  })
+
+  it('a failed download shows the error and can be retried', async () => {
+    fakeUpdater({ fail: true })
+    ready()
+    await useUpdates.getState().start()
+    expect(useUpdates.getState().phase).toBe('error')
+    const calls = fakeUpdater()
+    await useUpdates.getState().start()
+    expect(calls.download).toHaveLength(1)
+    expect(useUpdates.getState().phase).toBe('ready')
+  })
+
+  it('Android without the install permission waits, and only re-checks quietly when the app comes back', async () => {
+    svc.platform.kind = 'android'
+    const calls = fakeUpdater({ install: 'needsPermission' })
+    ready()
+    await useUpdates.getState().start()
+    expect(useUpdates.getState().phase).toBe('permission')
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(calls.install).toHaveLength(2))
+    expect(calls.install[1]).toEqual({ ask: false })
   })
 })

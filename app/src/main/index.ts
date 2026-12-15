@@ -35,6 +35,8 @@ import { OfflineStore, fullLength, isSignedStreamUrl, isTeeableRange } from './o
 import { loadBounds, saveBounds } from './window-state'
 import { parseUpdateNotice } from './update-notice'
 import { release as osRelease } from 'node:os'
+import { spawn } from 'node:child_process'
+import { NSIS_UPDATE_ARGS, downloadVerified, parseUpdateRequest, selfUpdateSupported } from './self-update'
 import { applyBackdrop, buildWindowOptions } from './window-options'
 import { loadBackdrop, parseBackdropRequest, saveBackdrop } from './backdrop-pref'
 
@@ -313,6 +315,32 @@ function registerIpc(): void {
     await shell.openExternal(url)
   })
   handle(IPC.notifyUpdate, (_e, info: unknown) => showUpdateNotification(info))
+  // In-app update (Windows installer build): download + SHA-256 check, then run the installer silently.
+  let updateFile: string | null = null
+  let updateBusy = false
+  const canSelfUpdate = (): boolean => selfUpdateSupported(process.platform, app.isPackaged, process.env)
+  handle(IPC.updateSupported, () => canSelfUpdate())
+  handle(IPC.updateDownload, async (e, raw: unknown) => {
+    const req = parseUpdateRequest(raw)
+    if (!req) throw new Error('Invalid update')
+    if (!canSelfUpdate()) throw new Error('Unsupported')
+    if (updateBusy) throw new Error('Busy')
+    updateBusy = true
+    try {
+      updateFile = await downloadVerified((u) => net.fetch(u), req, join(app.getPath('temp'), 'nocturne-update'), (received, total) => {
+        if (!e.sender.isDestroyed()) e.sender.send(IPC.updateProgress, { received, total })
+      })
+    } finally {
+      updateBusy = false
+    }
+  })
+  handle(IPC.updateInstall, () => {
+    if (!canSelfUpdate() || !updateFile) throw new Error('Nothing downloaded')
+    const child = spawn(updateFile, [...NSIS_UPDATE_ARGS], { detached: true, stdio: 'ignore' })
+    child.unref()
+    // Leave the installer a moment to start, then close so it can replace the files; it reopens the app.
+    setTimeout(() => app.quit(), 400)
+  })
   handle(IPC.imageSave, async (e, bytes: unknown, filename: unknown) => {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > 32 * 1024 * 1024) throw new Error('Invalid image')
     const base = typeof filename === 'string' ? filename.replace(/[^\w.-]+/g, '-').slice(0, 100) : ''

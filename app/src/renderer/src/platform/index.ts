@@ -6,6 +6,7 @@ import { capacitorSaveOrShare, desktopSaveOrShare, webSaveOrShare, type SaveOrSh
 import { createNativeDiagnostics, type DiagnosticsPlugin, type NativeDiagnostics } from './diagnostics'
 import { createInstagramStoryShare, type InstagramStoryShare, type NocturneSharePlugin } from './instagramStory'
 import { createNativeUpdates, type NativeUpdates, type NocturneUpdatesPlugin } from './nocturneUpdates'
+import { createAndroidSelfUpdate, createDesktopSelfUpdate, type SelfUpdate, type UpdatesInstallPlugin } from './selfUpdate'
 import { createNativeOffline, type NocturneOfflinePlugin } from './nativeOffline'
 import { createDesktopBackend } from './offline/desktopBackend'
 import { createIdbBackend } from './offline/idbBackend'
@@ -94,6 +95,8 @@ export interface Platform {
    * and opens `url`. Resolves false when notifications are unsupported or the call fails.
    */
   notifyUpdate?: ((info: { version: string; url: string }) => Promise<boolean>) | null
+  /** Android / Windows: download the update in the app and hand it to the installer (see selfUpdate.ts). */
+  selfUpdate?: SelfUpdate | null
   /**
    * Offline playback storage. `native` (Android): the Media3 cache + DownloadManager own the audio;
    * `backend` (desktop main process, web/iOS IndexedDB) stores it for the renderer's queue; `meta` keeps the
@@ -166,6 +169,7 @@ function desktopPlatform(bridge: NocturneBridge): Platform {
     hostedOrigin: null,
     window: bridge.window,
     openExternal: (url) => bridge.app.openExternal(url),
+    selfUpdate: bridge.update ? createDesktopSelfUpdate(bridge.update) : null,
     saveOrShareImage: desktopSaveOrShare(bridge),
     nativeNowPlaying: null,
     nativeUpdates: null,
@@ -197,7 +201,7 @@ function androidPlatform(): Platform {
   }))
   // App-local update-check plugin (android/.../updates/NocturneUpdatesPlugin.java), registered in MainActivity.
   const updatesBox = import('@capacitor/core').then(({ registerPlugin }) => ({
-    plugin: registerPlugin<NocturneUpdatesPlugin>('NocturneUpdates')
+    plugin: registerPlugin<NocturneUpdatesPlugin & UpdatesInstallPlugin>('NocturneUpdates')
   }))
 
   const diagBox = import('@capacitor/core').then(({ registerPlugin }) => ({
@@ -232,6 +236,7 @@ function androidPlatform(): Platform {
     nativeNowPlaying: null,
     nativePlayer: createNativePlayer(mediaBox),
     nativeUpdates: createNativeUpdates(updatesBox),
+    selfUpdate: createAndroidSelfUpdate(updatesBox),
     diagnostics: createNativeDiagnostics(diagBox),
     notifyUpdate: null,
     offline: { native: createNativeOffline(offlineBox), backend: null, meta: idbAvailable() ? idbMetaStore() : null },

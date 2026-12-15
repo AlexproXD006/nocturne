@@ -34,7 +34,9 @@ export const PERMISSIONS = [
   // after a reboot / when Wi-Fi returns needs RECEIVE_BOOT_COMPLETED; ACCESS_NETWORK_STATE feeds the offline banner.
   'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
   'android.permission.RECEIVE_BOOT_COMPLETED',
-  'android.permission.ACCESS_NETWORK_STATE'
+  'android.permission.ACCESS_NETWORK_STATE',
+  // In-app updates: the downloaded APK is handed to the system installer (the user still confirms it).
+  'android.permission.REQUEST_INSTALL_PACKAGES'
 ]
 
 /** Application subclass that installs the crash reporter (see .../diag/Diag.java). */

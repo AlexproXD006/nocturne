@@ -22,8 +22,18 @@ export const IPC = {
   offlineTouch: 'offline:touch',
   offlineRemove: 'offline:remove',
   offlineClear: 'offline:clear',
-  offlineConfigure: 'offline:configure'
+  offlineConfigure: 'offline:configure',
+  updateSupported: 'update:supported',
+  updateDownload: 'update:download',
+  updateProgress: 'update:progress',
+  updateInstall: 'update:install'
 } as const
+
+/** Progress of an in-app update download (bytes; total 0 when unknown). */
+export interface UpdateProgress {
+  received: number
+  total: number
+}
 
 /** One track in the desktop offline store. */
 export interface OfflineAudio {
@@ -120,6 +130,16 @@ export interface NocturneBridge {
     save(bytes: Uint8Array, filename: string): Promise<boolean>
     /** Puts the PNG on the system clipboard. */
     copy(bytes: Uint8Array): Promise<boolean>
+  }
+  /** Desktop in-app update (optional so older preloads / fakes stay valid). */
+  update?: {
+    /** True for the installed Windows build (it can run the downloaded installer). */
+    supported(): Promise<boolean>
+    /** Downloads the installer and checks its SHA-256 against the feed. */
+    download(req: { url: string; sha256: string; version: string }): Promise<void>
+    /** Runs the downloaded installer silently; the app closes and reopens updated. */
+    install(): Promise<void>
+    onProgress(listener: (p: UpdateProgress) => void): () => void
   }
 }
 

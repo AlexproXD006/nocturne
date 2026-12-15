@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type NocturneBridge, type OfflineProgress, type WindowState } from '../shared/ipc'
+import { IPC, type NocturneBridge, type OfflineProgress, type UpdateProgress, type WindowState } from '../shared/ipc'
 
 // Minimal, typed surface. No raw ipcRenderer is ever exposed to the page.
 const bridge: NocturneBridge = {
@@ -39,6 +39,16 @@ const bridge: NocturneBridge = {
     remove: (ids) => ipcRenderer.invoke(IPC.offlineRemove, ids),
     clearAuto: () => ipcRenderer.invoke(IPC.offlineClear),
     configure: (settings) => ipcRenderer.invoke(IPC.offlineConfigure, settings)
+  },
+  update: {
+    supported: () => ipcRenderer.invoke(IPC.updateSupported),
+    download: (req) => ipcRenderer.invoke(IPC.updateDownload, req),
+    install: () => ipcRenderer.invoke(IPC.updateInstall),
+    onProgress: (listener) => {
+      const wrapped = (_e: IpcRendererEvent, p: UpdateProgress): void => listener(p)
+      ipcRenderer.on(IPC.updateProgress, wrapped)
+      return () => ipcRenderer.removeListener(IPC.updateProgress, wrapped)
+    }
   },
   image: {
     save: (bytes, filename) => ipcRenderer.invoke(IPC.imageSave, bytes, filename),
