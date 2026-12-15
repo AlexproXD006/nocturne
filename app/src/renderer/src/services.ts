@@ -388,9 +388,9 @@ if (nativePlayer) {
   // Controlling another Connect device: hardware volume keys + notification mirror it (see remoteControl.ts).
   bindRemoteControl(nativePlayer, useConnect, playback)
 
-  // "Show current lyric line in the car" (off by default).
-  nativePlayer.setLyricsInCar(useSettings.getState().lyricsInCar)
-  useSettings.subscribe((s, prev) => {
-    if (s.lyricsInCar !== prev.lyricsInCar) nativePlayer.setLyricsInCar(s.lyricsInCar)
-  })
+  // The car's lyric line was retired (it did not work in Android Auto): clear it if an older version left it on.
+  if (useSettings.getState().lyricsInCar) {
+    nativePlayer.setLyricsInCar(false)
+    useSettings.getState().update({ lyricsInCar: false })
+  }
 }

@@ -26,6 +26,11 @@ final class LrcParser {
         return times.length;
     }
 
+    /** Start of line {@code index} in ms, or -1 when out of range. */
+    long timeAt(int index) {
+        return index < 0 || index >= times.length ? -1 : times[index];
+    }
+
     String line(int index) {
         return index < 0 || index >= lines.length ? "" : lines[index];
     }

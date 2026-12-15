@@ -212,7 +212,7 @@ function UpdatesSection(): ReactNode {
 
 export function SettingsPage(): ReactNode {
   const tr = useT()
-  const { crossfade, visualizer, motion, lyrics, theme, accent, autoplay, lyricsInCar, clear, update } = useSettings()
+  const { crossfade, visualizer, motion, lyrics, theme, accent, autoplay, clear, update } = useSettings()
   const session = useSession((s) => s.session)
   const server = useSession((s) => s.server)
   const lastServerUrl = useSession((s) => s.lastServerUrl)
@@ -259,11 +259,6 @@ export function SettingsPage(): ReactNode {
           <Row label={tr('set.autoplay')} hint={tr('set.autoplayHint')}>
             <Toggle label={tr('set.autoplay')} checked={autoplay} onChange={(v) => update({ autoplay: v })} />
           </Row>
-          {platform.kind === 'android' && (
-            <Row label={tr('set.lyricsInCar')} hint={tr('set.lyricsInCarHint')}>
-              <Toggle label={tr('set.lyricsInCar')} checked={lyricsInCar} onChange={(v) => update({ lyricsInCar: v })} />
-            </Row>
-          )}
         </Section>
 
         <Section title={tr('set.offline')}>

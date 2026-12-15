@@ -2,6 +2,19 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.8 — 2026-12-15
+
+**Widget de letra** · android, windows, linux, ios
+
+### Novedades
+
+- Android: nuevo widget «Nocturne letra» con la letra sincronizada en tiempo real (línea anterior, la actual resaltada y las dos siguientes). Por defecto usa el tema y el acento elegidos en la app; se puede cambiar al colocarlo.
+
+### Correcciones
+
+- Android: el cambio de línea de la letra en los widgets llega en su momento exacto, no hasta un segundo tarde.
+- Android Auto: se retira la línea de la letra en el coche (no funcionaba); la opción desaparece de Ajustes.
+
 ## 1.1.6-beta.7 — 2026-12-14
 
 **Karaoke que no se para** · android, windows, linux, ios

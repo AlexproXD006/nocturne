@@ -20,6 +20,10 @@ public final class WidgetState {
     public final long durationMs;
     /** Current synced lyric line, "" when none. */
     public final String lyric;
+    /** Lyrics widget: the line before the current one and the two after it ("" when none). */
+    public final String lyricPrev;
+    public final String lyricNext;
+    public final String lyricNext2;
     /** "Title · Artist" of the next songs (at most 3). */
     public final List<String> upNext;
 
@@ -34,6 +38,9 @@ public final class WidgetState {
         positionMs = Math.max(0, b.positionMs);
         durationMs = Math.max(0, b.durationMs);
         lyric = b.lyric;
+        lyricPrev = b.lyricPrev;
+        lyricNext = b.lyricNext;
+        lyricNext2 = b.lyricNext2;
         upNext = Collections.unmodifiableList(new ArrayList<>(b.upNext.subList(0, Math.min(3, b.upNext.size()))));
     }
 
@@ -63,6 +70,9 @@ public final class WidgetState {
         b.positionMs = positionMs;
         b.durationMs = durationMs;
         b.lyric = lyric;
+        b.lyricPrev = lyricPrev;
+        b.lyricNext = lyricNext;
+        b.lyricNext2 = lyricNext2;
         b.upNext = new ArrayList<>(upNext);
         return b;
     }
@@ -78,6 +88,9 @@ public final class WidgetState {
         long positionMs;
         long durationMs;
         String lyric = "";
+        String lyricPrev = "";
+        String lyricNext = "";
+        String lyricNext2 = "";
         List<String> upNext = new ArrayList<>();
 
         public Builder queue(boolean hasQueue) {
@@ -111,6 +124,13 @@ public final class WidgetState {
 
         public Builder lyric(@Nullable String lyric) {
             this.lyric = lyric == null ? "" : lyric;
+            return this;
+        }
+
+        public Builder lyricContext(@Nullable String prev, @Nullable String next, @Nullable String next2) {
+            this.lyricPrev = prev == null ? "" : prev;
+            this.lyricNext = next == null ? "" : next;
+            this.lyricNext2 = next2 == null ? "" : next2;
             return this;
         }
 

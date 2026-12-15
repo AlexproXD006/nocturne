@@ -88,6 +88,18 @@ public final class WidgetConfig {
         return fromJson(store.get(key(appWidgetId)));
     }
 
+    /** Defaults per widget: the lyrics widget looks like the app (its theme and accent); the others follow the cover. */
+    public static WidgetConfig defaultsFor(WidgetRenderer.Kind kind) {
+        if (kind == WidgetRenderer.Kind.LYRICS) return new WidgetConfig(MODE_THEME, WidgetThemes.APP, 0xFF1D2B4A, 8, DEFAULT_RADIUS_INDEX);
+        return defaults();
+    }
+
+    /** The saved configuration of a widget, or the defaults of its kind. */
+    public static WidgetConfig load(KeyValueStore store, int appWidgetId, WidgetRenderer.Kind kind) {
+        String json = store.get(key(appWidgetId));
+        return json == null || json.isEmpty() ? defaultsFor(kind) : fromJson(json);
+    }
+
     public static boolean exists(KeyValueStore store, int appWidgetId) {
         return store.get(key(appWidgetId)) != null;
     }

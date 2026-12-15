@@ -84,10 +84,11 @@ public final class WidgetConfigActivity extends Activity {
             String cls = info == null || info.provider == null ? "" : info.provider.getClassName();
             if (cls.endsWith("SmallWidgetProvider")) kind = WidgetRenderer.Kind.SMALL;
             else if (cls.endsWith("LargeWidgetProvider")) kind = WidgetRenderer.Kind.LARGE;
+            else if (cls.endsWith("LyricsWidgetProvider")) kind = WidgetRenderer.Kind.LYRICS;
             else kind = WidgetRenderer.Kind.MEDIUM;
 
             setContentView(R.layout.activity_widget_config);
-            cfg = WidgetConfig.load(KeyValueStore.prefs(this), appWidgetId);
+            cfg = WidgetConfig.load(KeyValueStore.prefs(this), appWidgetId, kind);
             bindViews();
             applyToViews();
             scheduleRender();
@@ -102,7 +103,7 @@ public final class WidgetConfigActivity extends Activity {
     private void placeWithDefaults() {
         try {
             if (!WidgetConfig.exists(KeyValueStore.prefs(this), appWidgetId)) {
-                WidgetConfig.save(KeyValueStore.prefs(this), appWidgetId, WidgetConfig.defaults());
+                WidgetConfig.save(KeyValueStore.prefs(this), appWidgetId, WidgetConfig.defaultsFor(kind));
             }
             WidgetUpdater.get(this).refresh(kind, new int[] {appWidgetId}, null);
         } catch (Throwable t2) {
@@ -140,7 +141,7 @@ public final class WidgetConfigActivity extends Activity {
 
         // Preview box height per widget kind.
         float d = getResources().getDisplayMetrics().density;
-        int hDp = kind == WidgetRenderer.Kind.SMALL ? 64 : kind == WidgetRenderer.Kind.MEDIUM ? 120 : 290;
+        int hDp = kind == WidgetRenderer.Kind.SMALL ? 64 : kind == WidgetRenderer.Kind.MEDIUM ? 120 : kind == WidgetRenderer.Kind.LYRICS ? 250 : 290;
         int wDp = kind == WidgetRenderer.Kind.SMALL ? 160 : 340;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.round(wDp * d), Math.round(hDp * d));
         lp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
@@ -277,7 +278,8 @@ public final class WidgetConfigActivity extends Activity {
         android.widget.ImageView img = new android.widget.ImageView(this);
         img.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         img.setImageResource(kind == WidgetRenderer.Kind.SMALL ? R.drawable.widget_preview_small
-            : kind == WidgetRenderer.Kind.LARGE ? R.drawable.widget_preview_large : R.drawable.widget_preview_medium);
+            : kind == WidgetRenderer.Kind.LARGE ? R.drawable.widget_preview_large
+            : kind == WidgetRenderer.Kind.LYRICS ? R.drawable.widget_preview_lyrics : R.drawable.widget_preview_medium);
         preview.addView(img, match);
         if (debug) {
             TextView tv = new TextView(this);
@@ -391,6 +393,7 @@ public final class WidgetConfigActivity extends Activity {
             .liked(true)
             .position(84_000, 215_000)
             .lyric(getString(R.string.widget_demo_lyric))
+            .lyricContext(getString(R.string.widget_demo_lyric_prev), getString(R.string.widget_demo_lyric_next), getString(R.string.widget_demo_lyric_next2))
             .next(getString(R.string.widget_demo_next1), "")
             .next(getString(R.string.widget_demo_next2), "")
             .next(getString(R.string.widget_demo_next3), "")

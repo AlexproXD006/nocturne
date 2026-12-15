@@ -173,14 +173,14 @@ test('manifest: idempotent', () => {
   assert.equal(patchManifest(once), once)
 })
 
-test('manifest: declares the three widget providers with their provider meta-data', () => {
+test('manifest: declares the widget providers with their provider meta-data', () => {
   const out = patchManifest(MANIFEST)
   assert.equal(out.split(WIDGETS_MARKER).length - 1, 2) // opening + closing marker
   for (const w of WIDGETS) {
     assert.match(out, new RegExp(`<receiver\\s+android:name="\\.widget\\.${w.cls}"\\s+android:exported="true"\\s+android:label="@string/${w.label}">`))
     assert.match(out, new RegExp(`android:name="android\\.appwidget\\.provider"\\s+android:resource="@xml/${w.xml}"`))
   }
-  assert.equal(out.split('android.appwidget.action.APPWIDGET_UPDATE').length - 1, 3)
+  assert.equal(out.split('android.appwidget.action.APPWIDGET_UPDATE').length - 1, WIDGETS.length)
   assert.ok(out.indexOf('SmallWidgetProvider') > out.indexOf('<application'))
   assert.ok(out.indexOf('LargeWidgetProvider') < out.indexOf('</application>'))
 })
@@ -209,7 +209,7 @@ test('manifest: widget block is declared once, idempotent, and upgraded in place
 })
 
 test('widget provider xml: sizes, resize, previews, description, configure and reconfigure', () => {
-  const cells = { small: [2, 1], medium: [4, 2], large: [4, 4] }
+  const cells = { small: [2, 1], medium: [4, 2], large: [4, 4], lyrics: [4, 3] }
   for (const w of WIDGETS) {
     const xml = widgetProviderXml(w.size)
     assert.match(xml, /<appwidget-provider /)

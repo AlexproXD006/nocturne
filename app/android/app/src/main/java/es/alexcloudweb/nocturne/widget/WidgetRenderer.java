@@ -26,16 +26,18 @@ final class WidgetRenderer {
     static final String LINK_PLAYER = "es.alexcloudweb.nocturne://widget/player";
     static final String LINK_OPEN = "es.alexcloudweb.nocturne://widget/open";
 
-    enum Kind { SMALL, MEDIUM, LARGE }
+    enum Kind { SMALL, MEDIUM, LARGE, LYRICS }
 
     /** One concrete layout. {@code minW/minH} (dp) are the smallest widget size it is chosen for. */
     enum Layout {
-        SMALL_TINY(R.layout.widget_small_tiny, 0, 0, 32, false, false, false, false, false, false, false),
-        SMALL(R.layout.widget_small, 100, 0, 40, false, true, false, false, false, false, false),
-        MEDIUM_COMPACT(R.layout.widget_medium_compact, 0, 0, 44, true, true, true, false, false, false, false),
-        MEDIUM(R.layout.widget_medium, 180, 95, 84, true, true, true, true, true, false, false),
-        LARGE_COMPACT(R.layout.widget_large_compact, 0, 0, 96, true, true, true, true, true, true, false),
-        LARGE(R.layout.widget_large, 180, 240, 120, true, true, true, true, true, true, true);
+        SMALL_TINY(R.layout.widget_small_tiny, 0, 0, 32, false, false, false, false, false, false, false, false),
+        SMALL(R.layout.widget_small, 100, 0, 40, false, true, false, false, false, false, false, false),
+        MEDIUM_COMPACT(R.layout.widget_medium_compact, 0, 0, 44, true, true, true, false, false, false, false, false),
+        MEDIUM(R.layout.widget_medium, 180, 95, 84, true, true, true, true, true, false, false, false),
+        LARGE_COMPACT(R.layout.widget_large_compact, 0, 0, 96, true, true, true, true, true, true, false, false),
+        LARGE(R.layout.widget_large, 180, 240, 120, true, true, true, true, true, true, true, false),
+        LYRICS_COMPACT(R.layout.widget_lyrics_compact, 0, 0, 36, true, true, false, false, true, true, false, true),
+        LYRICS(R.layout.widget_lyrics, 180, 200, 44, true, true, false, false, true, true, false, true);
 
         final int res;
         final int minW;
@@ -48,8 +50,10 @@ final class WidgetRenderer {
         final boolean progress;
         final boolean lyric;
         final boolean queue;
+        /** Lyrics widget: the lines around the current one. */
+        final boolean lines;
 
-        Layout(int res, int minW, int minH, int coverDp, boolean text, boolean next, boolean prev, boolean like, boolean progress, boolean lyric, boolean queue) {
+        Layout(int res, int minW, int minH, int coverDp, boolean text, boolean next, boolean prev, boolean like, boolean progress, boolean lyric, boolean queue, boolean lines) {
             this.res = res;
             this.minW = minW;
             this.minH = minH;
@@ -61,6 +65,7 @@ final class WidgetRenderer {
             this.progress = progress;
             this.lyric = lyric;
             this.queue = queue;
+            this.lines = lines;
         }
     }
 
@@ -76,6 +81,8 @@ final class WidgetRenderer {
                 return new Layout[] {Layout.SMALL_TINY, Layout.SMALL};
             case MEDIUM:
                 return new Layout[] {Layout.MEDIUM_COMPACT, Layout.MEDIUM};
+            case LYRICS:
+                return new Layout[] {Layout.LYRICS_COMPACT, Layout.LYRICS};
             default:
                 return new Layout[] {Layout.LARGE_COMPACT, Layout.LARGE};
         }
@@ -156,6 +163,7 @@ final class WidgetRenderer {
             rv.setTextViewText(R.id.w_lyric, lyricText(st));
             rv.setTextColor(R.id.w_lyric, sc.onBg);
         }
+        if (l.lines) applyLines(rv, st, sc);
         if (l.queue) {
             boolean any = has && !st.upNext.isEmpty();
             rv.setViewVisibility(R.id.w_queue_label, any ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -188,6 +196,21 @@ final class WidgetRenderer {
         return st.lyric.isEmpty() ? "♪" : st.lyric;
     }
 
+    /** Lyrics widget: dimmed previous line, the current one in full colour, the next two muted. */
+    private static void applyLines(RemoteViews rv, WidgetState st, WidgetColors.Scheme sc) {
+        setLines(rv, st);
+        rv.setTextColor(R.id.w_lyric_prev, WidgetColors.withAlpha(sc.onBg, 90));
+        rv.setTextColor(R.id.w_lyric_next, sc.onBgMuted);
+        rv.setTextColor(R.id.w_lyric_next2, WidgetColors.withAlpha(sc.onBgMuted, 150));
+    }
+
+    private static void setLines(RemoteViews rv, WidgetState st) {
+        boolean has = st.hasQueue;
+        rv.setTextViewText(R.id.w_lyric_prev, has ? st.lyricPrev : "");
+        rv.setTextViewText(R.id.w_lyric_next, has ? st.lyricNext : "");
+        rv.setTextViewText(R.id.w_lyric_next2, has ? st.lyricNext2 : "");
+    }
+
     private static void applyProgress(RemoteViews rv, WidgetState st, WidgetColors.Scheme sc) {
         int p = st.progress(1000);
         rv.setProgressBar(R.id.w_progress, 1000, p, false);
@@ -210,6 +233,17 @@ final class WidgetRenderer {
         rv.setProgressBar(R.id.w_progress, 1000, p, false);
         rv.setProgressBar(R.id.w_progress_dark, 1000, p, false);
         rv.setTextViewText(R.id.w_lyric, lyricText(st));
+        return rv;
+    }
+
+    /** The live part of the lyrics widget: progress and the four lyric lines (partial update). */
+    static RemoteViews tickLyrics(Context ctx, WidgetState st) {
+        RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_lyrics);
+        int p = st.progress(1000);
+        rv.setProgressBar(R.id.w_progress, 1000, p, false);
+        rv.setProgressBar(R.id.w_progress_dark, 1000, p, false);
+        rv.setTextViewText(R.id.w_lyric, lyricText(st));
+        setLines(rv, st);
         return rv;
     }
 

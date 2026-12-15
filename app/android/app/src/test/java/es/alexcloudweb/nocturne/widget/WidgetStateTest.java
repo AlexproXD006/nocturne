@@ -51,4 +51,15 @@ public class WidgetStateTest {
         assertEquals(4, CoverLoader.sampleSize(3000, 3000, 512));
         assertEquals(1, CoverLoader.sampleSize(4000, 600, 512));
     }
+
+    @Test
+    public void carriesTheLyricLinesAroundTheCurrentOne() {
+        WidgetState st = new WidgetState.Builder().queue(true).lyric("now").lyricContext("before", "next", null).build();
+        assertEquals("before", st.lyricPrev);
+        assertEquals("next", st.lyricNext);
+        assertEquals("", st.lyricNext2);
+        WidgetState moved = st.withProgress(1000, 2000, "now");
+        assertEquals("before", moved.lyricPrev);
+        assertEquals("", WidgetState.EMPTY.lyricNext);
+    }
 }

@@ -18,9 +18,18 @@ public class WidgetThrottleTest {
     public void neverMoreOftenThanTheMinimumInterval() {
         WidgetThrottle t = new WidgetThrottle();
         assertTrue(t.shouldPush(10_000, true, true, 1_000, 0));
-        assertFalse(t.shouldPush(10_300, true, true, 2_000, 1));
-        assertFalse(t.shouldPush(10_899, true, true, 2_000, 1));
-        assertTrue(t.shouldPush(10_900, true, true, 2_000, 1));
+        assertFalse(t.shouldPush(10_300, true, true, 2_000, 0));
+        assertFalse(t.shouldPush(10_899, true, true, 2_000, 0));
+        assertTrue(t.shouldPush(10_900, true, true, 2_000, 0));
+    }
+
+    @Test
+    public void aNewLyricLineGoesOutOnTime() {
+        WidgetThrottle t = new WidgetThrottle();
+        assertTrue(t.shouldPush(10_000, true, true, 1_000, 0));
+        assertFalse(t.shouldPush(10_100, true, true, 1_100, 1)); // still too soon even for a new line
+        assertTrue(t.shouldPush(10_250, true, true, 1_250, 1));
+        assertFalse(t.shouldPush(10_600, true, true, 1_600, 1)); // same line: back to about once a second
     }
 
     @Test

@@ -38,6 +38,7 @@ public final class WidgetUpdater {
     private final WidgetThrottle throttle = new WidgetThrottle();
     @Nullable private volatile WidgetState last;
     private volatile int[] largeIds = new int[0];
+    private volatile int[] lyricsIds = new int[0];
     private volatile boolean idsLoaded;
 
     /** Every task on the widget thread: an exception here must never reach the default handler and kill the process. */
@@ -73,27 +74,37 @@ public final class WidgetUpdater {
     /** Playback tick: progress + lyric of the large widget only, while playing, at most about once a second. */
     public void pushTick(WidgetState st, int lyricIdx) {
         last = st;
-        if (!throttle.shouldPush(System.currentTimeMillis(), st.playing, hasLarge(), st.positionMs, lyricIdx)) return;
+        if (!throttle.shouldPush(System.currentTimeMillis(), st.playing, hasLyrics(), st.positionMs, lyricIdx)) return;
         run(() -> {
             try {
-                int[] ids = largeIds;
-                if (ids.length == 0) return;
                 AppWidgetManager mgr = AppWidgetManager.getInstance(app);
-                RemoteViews rv = WidgetRenderer.tick(app, st);
-                for (int id : ids) {
-                    if (Build.VERSION.SDK_INT >= 26) mgr.partiallyUpdateAppWidget(id, rv);
-                    else mgr.updateAppWidget(id, rv);
-                }
+                int[] large = largeIds;
+                if (large.length > 0) partial(mgr, large, WidgetRenderer.tick(app, st));
+                int[] lyrics = lyricsIds;
+                if (lyrics.length > 0) partial(mgr, lyrics, WidgetRenderer.tickLyrics(app, st));
             } catch (Throwable t) {
                 AppLog.w(TAG, "tick failed: " + t.getClass().getSimpleName());
             }
         });
     }
 
-    /** Whether a large (lyrics) widget is on a home screen. Cached; refreshed by every update. */
+    private static void partial(AppWidgetManager mgr, int[] ids, RemoteViews rv) {
+        for (int id : ids) {
+            if (Build.VERSION.SDK_INT >= 26) mgr.partiallyUpdateAppWidget(id, rv);
+            else mgr.updateAppWidget(id, rv);
+        }
+    }
+
+    /** Whether a large widget is on a home screen. Cached; refreshed by every update. */
     public boolean hasLarge() {
         if (!idsLoaded) run(this::loadIds);
         return largeIds.length > 0;
+    }
+
+    /** Whether a widget that shows synced lyrics (large or lyrics) is on a home screen. */
+    public boolean hasLyrics() {
+        if (!idsLoaded) run(this::loadIds);
+        return largeIds.length > 0 || lyricsIds.length > 0;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -155,7 +166,9 @@ public final class WidgetUpdater {
 
     private void loadIds() {
         try {
-            largeIds = AppWidgetManager.getInstance(app).getAppWidgetIds(new ComponentName(app, LargeWidgetProvider.class));
+            AppWidgetManager mgr = AppWidgetManager.getInstance(app);
+            largeIds = mgr.getAppWidgetIds(new ComponentName(app, LargeWidgetProvider.class));
+            lyricsIds = mgr.getAppWidgetIds(new ComponentName(app, LyricsWidgetProvider.class));
             idsLoaded = true;
         } catch (Throwable t) {
             AppLog.w(TAG, "widget ids unavailable");
@@ -180,6 +193,8 @@ public final class WidgetUpdater {
                 return SmallWidgetProvider.class;
             case MEDIUM:
                 return MediumWidgetProvider.class;
+            case LYRICS:
+                return LyricsWidgetProvider.class;
             default:
                 return LargeWidgetProvider.class;
         }
@@ -203,7 +218,7 @@ public final class WidgetUpdater {
         int[] system = systemColors(app);
         for (int id : ids) {
             try {
-                WidgetConfig cfg = WidgetConfig.load(kv, id);
+                WidgetConfig cfg = WidgetConfig.load(kv, id, kind);
                 WidgetColors.Scheme sc = WidgetColors.resolve(cfg, appTheme, palette, system);
                 Bundle options = mgr.getAppWidgetOptions(id);
                 mgr.updateAppWidget(id, WidgetRenderer.render(app, kind, st, cfg, sc, cover, options));
@@ -211,7 +226,7 @@ public final class WidgetUpdater {
                 AppLog.w(TAG, "widget " + id + " not updated: " + t.getClass().getSimpleName() + ": " + t.getMessage());
                 try {
                     // Last resort: the empty state ("Nothing playing - tap to open Nocturne").
-                    WidgetConfig cfg = WidgetConfig.load(kv, id);
+                    WidgetConfig cfg = WidgetConfig.load(kv, id, kind);
                     WidgetColors.Scheme sc = WidgetColors.resolve(cfg, appTheme, null, system);
                     mgr.updateAppWidget(id, WidgetRenderer.render(app, kind, WidgetState.EMPTY, cfg, sc, null, null));
                 } catch (Throwable t2) {

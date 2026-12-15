@@ -97,6 +97,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/nocturne_widget_large" />
         </receiver>
+        <receiver
+            android:name=".widget.LyricsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_lyrics_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/nocturne_widget_lyrics" />
+        </receiver>
         <activity
             android:name=".widget.WidgetConfigActivity"
             android:exported="true"

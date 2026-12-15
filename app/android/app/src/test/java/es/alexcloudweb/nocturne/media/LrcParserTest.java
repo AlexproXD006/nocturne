@@ -19,6 +19,10 @@ public class LrcParserTest {
         assertEquals("Again", p.line(p.lineAt(13_000)));
         assertEquals("Again", p.line(p.lineAt(99_000)));
         assertEquals(5, p.size());
+        assertEquals(1500, p.timeAt(0));
+        assertEquals(5000, p.timeAt(p.lineAt(5000)));
+        assertEquals(-1, p.timeAt(5));
+        assertEquals(-1, p.timeAt(-1));
     }
 
     @Test

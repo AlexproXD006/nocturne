@@ -119,16 +119,19 @@ public final class NocturneMediaService extends MediaLibraryService {
     /** The 10-band equalizer (see EqAudioProcessor); fed by the plugin's setEq and by the persisted state. */
     private final EqAudioProcessor eqProcessor = new EqAudioProcessor();
 
-    // Lyrics line in the car (off by default).
-    private boolean lyricsEnabled;
+    // Synced lyrics for the home-screen widgets (the car's lyric line was removed: it did not work in Android Auto).
     @Nullable private LrcParser lrc;
     private String lrcTrackId = "";
     private int lastLyricIdx = -2;
-    private long lastLyricAt;
 
     // Home-screen widgets (see the widget package): state pushes and the large widget's lyric line.
     @Nullable private WidgetUpdater widgets;
     private String widgetLine = "";
+    private String widgetPrev = "";
+    private String widgetNext = "";
+    private String widgetNext2 = "";
+    /** Fires exactly when the next lyric line starts (the 1 s ticker alone would show it up to a second late). */
+    private final Runnable lyricTick = this::pushLyricTick;
     private final Runnable widgetPush = () -> pushWidgets(false);
 
     private final Runnable ticker = new Runnable() {
@@ -234,7 +237,7 @@ public final class NocturneMediaService extends MediaLibraryService {
                 }
             });
             buttonsKey = buttonsKey();
-            lyricsEnabled = LyricsPref.get(this);
+            if (LyricsPref.get(this)) LyricsPref.set(this, false); // car lyric line retired
             reporter.flush();
             widgets = WidgetUpdater.get(this);
             EventHub.attach(this);
@@ -472,14 +475,10 @@ public final class NocturneMediaService extends MediaLibraryService {
         if (p != null && p.getMediaItemCount() > 0 && before != eqProcessor.isActive()) p.seekTo(p.getCurrentMediaItemIndex(), Math.max(0, p.getCurrentPosition()));
     }
 
+    /** Retired (the car's lyric line did not work in Android Auto): only clears a line left by older versions. */
     void cmdSetLyricsEnabled(boolean enabled) {
-        LyricsPref.set(this, enabled);
-        lyricsEnabled = enabled;
-        lrc = null;
-        lrcTrackId = "";
-        lastLyricIdx = -2;
-        if (!enabled) setLyricLine("");
-        loadLyricsForCurrent(); // no-op unless the car or a large widget still wants lyrics
+        LyricsPref.set(this, false);
+        setLyricLine("");
     }
 
     /** The queue as native sees it (the WebView adopts it when the car started playback). */
@@ -622,7 +621,8 @@ public final class NocturneMediaService extends MediaLibraryService {
             listen.start(trackIdOf(item), dur, System.currentTimeMillis());
             if (p != null) listen.tick(Math.max(0, p.getCurrentPosition()), false);
             lastLyricIdx = -2;
-            widgetLine = "";
+            widgetLine = widgetPrev = widgetNext = widgetNext2 = "";
+            main.removeCallbacks(lyricTick);
             loadLyricsForCurrent();
             onTrackStarted(item);
             refreshButtons();
@@ -771,22 +771,32 @@ public final class NocturneMediaService extends MediaLibraryService {
         if (p.isPlaying() && pos > 3000) errorStreak = 0;
         emitPosition();
         if (System.currentTimeMillis() - lastPersistAt >= PERSIST_MS) persistSession();
-        boolean widgetLyrics = widgets != null && widgets.hasLarge();
-        int widgetIdx = -2;
-        if ((lyricsEnabled || widgetLyrics) && lrc != null && lrcTrackId.equals(currentTrackId())) {
-            int idx = lrc.lineAt(pos);
-            long now = System.currentTimeMillis();
-            if (widgetLyrics) {
-                widgetIdx = idx;
-                widgetLine = idx < 0 ? "" : lrc.line(idx);
-            }
-            if (lyricsEnabled && idx != lastLyricIdx && now - lastLyricAt >= 900) {
-                lastLyricIdx = idx;
-                lastLyricAt = now;
-                setLyricLine(idx < 0 ? "" : lrc.line(idx));
+        pushLyricTick();
+    }
+
+    /** Progress + lyric lines of the large and lyrics widgets; schedules itself for the next line's exact start. */
+    private void pushLyricTick() {
+        main.removeCallbacks(lyricTick);
+        ExoPlayer p = player;
+        WidgetUpdater w = widgets;
+        if (p == null || w == null || p.getMediaItemCount() == 0 || !w.hasLyrics()) return;
+        long pos = Math.max(0, p.getCurrentPosition());
+        int idx = -2;
+        LrcParser l = lrc;
+        if (l != null && lrcTrackId.equals(currentTrackId())) {
+            idx = l.lineAt(pos);
+            widgetLine = idx < 0 ? "" : l.line(idx);
+            widgetPrev = idx < 1 ? "" : l.line(idx - 1);
+            widgetNext = l.line(idx + 1);
+            widgetNext2 = l.line(idx + 2);
+            long nextAt = l.timeAt(idx + 1);
+            float speed = p.getPlaybackParameters().speed;
+            if (p.isPlaying() && nextAt > pos && speed > 0) {
+                long delay = (long) ((nextAt - pos) / speed) + 20;
+                if (delay < TICK_MS) main.postDelayed(lyricTick, Math.max(30, delay));
             }
         }
-        if (widgets != null && widgetLyrics) widgets.pushTick(widgetState(false), widgetIdx);
+        w.pushTick(widgetState(false), idx);
     }
 
     private void finishListen() {
@@ -832,9 +842,9 @@ public final class NocturneMediaService extends MediaLibraryService {
         });
     }
 
-    /** The car's lyric line or a large home-screen widget wants synced lyrics for the current song. */
+    /** A home-screen widget (large or lyrics) wants synced lyrics for the current song. */
     private boolean wantLyrics() {
-        return lyricsEnabled || (widgets != null && widgets.hasLarge());
+        return widgets != null && widgets.hasLyrics();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -879,6 +889,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             .liked(likedIds.contains(id))
             .position(Math.max(0, p.getCurrentPosition()), dur)
             .lyric(lrc != null && lrcTrackId.equals(id) ? widgetLine : "");
+        if (lrc != null && lrcTrackId.equals(id)) b.lyricContext(widgetPrev, widgetNext, widgetNext2);
         int at = p.getCurrentMediaItemIndex();
         for (int i = at + 1; i < p.getMediaItemCount() && i <= at + 3; i++) {
             MediaItem it = p.getMediaItemAt(i);

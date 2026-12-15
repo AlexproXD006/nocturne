@@ -88,7 +88,7 @@ public class WidgetResourcesTest {
 
     @Test
     public void everyProviderLayoutExists() {
-        for (String n : new String[] {"small", "medium", "large"}) {
+        for (String n : new String[] {"small", "medium", "large", "lyrics"}) {
             assertTrue(new File(res(), "layout/widget_" + n + ".xml").isFile());
             assertTrue(new File(res(), "layout/widget_preview_" + n + ".xml").isFile());
             assertTrue(new File(res(), "drawable/widget_preview_" + n + ".xml").isFile());
@@ -123,7 +123,7 @@ public class WidgetResourcesTest {
 
     @Test
     public void providerXmlIsSane() throws Exception {
-        for (String n : new String[] {"small", "medium", "large"}) {
+        for (String n : new String[] {"small", "medium", "large", "lyrics"}) {
             Element e = parse(new File(res(), "xml/nocturne_widget_" + n + ".xml")).getDocumentElement();
             assertEquals("0", e.getAttribute("android:updatePeriodMillis"));
             assertTrue(e.getAttribute("android:resizeMode").contains("horizontal"));

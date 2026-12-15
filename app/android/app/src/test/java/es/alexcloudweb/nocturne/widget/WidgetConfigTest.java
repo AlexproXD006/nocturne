@@ -67,6 +67,18 @@ public class WidgetConfigTest {
     }
 
     @Test
+    public void lyricsWidgetFollowsTheAppThemeByDefault() {
+        MapStore s = new MapStore();
+        WidgetConfig l = WidgetConfig.load(s, 7, WidgetRenderer.Kind.LYRICS);
+        assertEquals(WidgetConfig.MODE_THEME, l.mode);
+        assertEquals(WidgetThemes.APP, l.themeId);
+        assertEquals(WidgetConfig.MODE_ADAPTIVE, WidgetConfig.load(s, 7, WidgetRenderer.Kind.LARGE).mode);
+        // a saved choice wins over the kind's defaults
+        WidgetConfig.save(s, 7, new WidgetConfig(WidgetConfig.MODE_CUSTOM, WidgetThemes.APP, 0xFF102030, 20, 1));
+        assertEquals(WidgetConfig.MODE_CUSTOM, WidgetConfig.load(s, 7, WidgetRenderer.Kind.LYRICS).mode);
+    }
+
+    @Test
     public void sanitisesBadValues() {
         WidgetConfig c = new WidgetConfig("bogus", "nope", 0x00123456, 250, 99);
         assertEquals(WidgetConfig.MODE_ADAPTIVE, c.mode);

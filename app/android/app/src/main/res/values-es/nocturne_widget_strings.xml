@@ -7,6 +7,11 @@
     <string name="widget_small_description">Portada, play/pausa y siguiente. Compacto.</string>
     <string name="widget_medium_description">Portada, título, progreso, controles y me gusta.</string>
     <string name="widget_large_description">Portada grande, controles, letra sincronizada y las próximas canciones.</string>
+    <string name="widget_lyrics_label">Nocturne letra</string>
+    <string name="widget_lyrics_description">La letra sincronizada en tiempo real, con el estilo elegido en la app.</string>
+    <string name="widget_demo_lyric_prev">La línea que acaba de sonar</string>
+    <string name="widget_demo_lyric_next">La siguiente línea de la canción</string>
+    <string name="widget_demo_lyric_next2">Y la que viene después</string>
     <string name="widget_nothing_playing">Nada sonando</string>
     <string name="widget_tap_to_open">Toca para abrir Nocturne</string>
     <string name="widget_up_next">A continuación</string>

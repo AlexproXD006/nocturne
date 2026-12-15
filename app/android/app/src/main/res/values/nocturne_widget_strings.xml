@@ -7,6 +7,11 @@
     <string name="widget_small_description">Cover, play/pause and next. Compact.</string>
     <string name="widget_medium_description">Cover, title, progress, controls and like.</string>
     <string name="widget_large_description">Big cover, controls, synced lyrics and the next songs.</string>
+    <string name="widget_lyrics_label">Nocturne lyrics</string>
+    <string name="widget_lyrics_description">Synced lyrics in real time, in the style chosen in the app.</string>
+    <string name="widget_demo_lyric_prev">The line that just played</string>
+    <string name="widget_demo_lyric_next">The next line of the song</string>
+    <string name="widget_demo_lyric_next2">And the one after it</string>
     <string name="widget_nothing_playing">Nothing playing</string>
     <string name="widget_tap_to_open">Tap to open Nocturne</string>
     <string name="widget_up_next">Up next</string>
