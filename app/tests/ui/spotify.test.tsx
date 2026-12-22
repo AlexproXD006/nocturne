@@ -328,3 +328,64 @@ describe('settings', () => {
     expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull()
   })
 })
+
+describe('import by link (capabilities.spotifyLinks)', () => {
+  const LINK = `https://open.spotify.com/playlist/${ID}?si=x`
+  const publicPlaylist = vi.fn()
+  const open = (role = 'user'): void => {
+    Object.assign(h.api, { spotifyPublicPlaylist: publicPlaylist })
+    const s = useSession.getState() as unknown as { server: { capabilities: Record<string, boolean> }; session: { user: object } }
+    useSession.setState({ server: { ...s.server, capabilities: { ...s.server.capabilities, spotifyLinks: true } }, session: { ...s.session, user: { ...s.session.user, role } } } as never)
+    h.api.spotifyStatus.mockResolvedValue({ configured: true, connected: false, account: null })
+  }
+  beforeEach(() => {
+    publicPlaylist.mockReset()
+  })
+
+  it('needs no account: paste, see what it is, import', async () => {
+    open()
+    publicPlaylist.mockResolvedValue(sp(ID, 'Verano', 42, { owner: 'Ana' }))
+    h.api.spotifyStartImport.mockResolvedValue(imp())
+    const onClose = vi.fn()
+    const user = userEvent.setup()
+    render(<SpotifyImportDialog onClose={onClose} />)
+    const box = await screen.findByLabelText('Paste a Spotify playlist link')
+    expect(screen.queryByRole('button', { name: 'Connect Spotify' })).toBeNull()
+    const go = screen.getByRole('button', { name: 'Start import' })
+    expect(go).toBeDisabled()
+    await user.click(box)
+    await user.paste(LINK)
+    expect(await screen.findByText('Verano')).toBeInTheDocument()
+    expect(screen.getByText('42 songs • Ana')).toBeInTheDocument()
+    await user.click(go)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(publicPlaylist.mock.calls.map((c) => c[0])).toEqual([ID])
+    expect(h.api.spotifyStartImport).toHaveBeenCalledWith({ playlist: ID, download: true })
+  })
+
+  it('a private playlist or a wrong link cannot be imported and says why', async () => {
+    open()
+    publicPlaylist.mockRejectedValue(new ApiError('forbidden', 'Esta lista no es pública.', 403))
+    const user = userEvent.setup()
+    render(<SpotifyImportDialog onClose={() => undefined} />)
+    const box = await screen.findByLabelText('Paste a Spotify playlist link')
+    await user.click(box)
+    await user.paste(LINK)
+    expect(await screen.findByText('Esta lista no es pública.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start import' })).toBeDisabled()
+    await user.clear(box)
+    await user.paste('https://example.com/x')
+    expect(await screen.findByText(/doesn.t look like a Spotify playlist link/)).toBeInTheDocument()
+  })
+
+  it('Settings offers connecting an account only to admins', async () => {
+    open()
+    const a = render(<SpotifySettings />)
+    expect(await screen.findByText(/by pasting its link/)).toBeInTheDocument()
+    expect(screen.queryByText(/Connect my account/)).toBeNull()
+    a.unmount()
+    open('admin')
+    render(<SpotifySettings />)
+    expect(await screen.findByText(/Connect my account/)).toBeInTheDocument()
+  })
+})

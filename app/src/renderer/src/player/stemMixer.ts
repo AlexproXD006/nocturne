@@ -2,7 +2,8 @@ import { clamp01 } from '../lib/stems'
 import type { StemName } from '../api/types'
 
 /**
- * Stem mixer: one `<audio>` element per stem, routed through Web Audio (per-stem gain -> `output.node`, i.e.
+ * Stem mixer: one `<audio>` element per stem, or a single one playing the server's 8-channel file (`mix`: the
+ * four stems as stereo pairs, which cannot drift apart), routed through Web Audio (per-stem gain -> `output.node`, i.e.
  * the engine's master gain, so volume, equalizer and visualizer keep working).
  *
  * The normal player keeps running as the CLOCK (seek, pause, next track, remote control and media session all
@@ -39,11 +40,17 @@ export interface MixerOptions {
   seekCooldownMs?: number
 }
 
+/** `mix`: every stem in one file, in this channel order. */
+export type MixerSource = StemName | 'mix'
+export const MIX_ORDER = ['vocals', 'drums', 'bass', 'other'] as const
+
 interface Channel {
-  name: StemName
+  name: MixerSource
   el: HTMLAudioElement
   source: MediaElementAudioSourceNode
-  gain: GainNode
+  gains: Partial<Record<StemName, GainNode>>
+  /** Splitter / mergers of a `mix` source. */
+  extra: AudioNode[]
   ready: boolean
   /** Smoothed drift (s) or null right after a (re)seek. */
   drift: number | null
@@ -79,7 +86,7 @@ export class StemMixer {
     return this.channels.length > 0 && !this.disposed
   }
 
-  get names(): StemName[] {
+  get names(): MixerSource[] {
     return this.channels.map((c) => c.name)
   }
 
@@ -87,11 +94,11 @@ export class StemMixer {
    * Loads the given stems and starts mixing. Resolves false when Web Audio is unavailable (nothing changed).
    * `gains` are the already-resolved per-stem gains (fader x mute/solo).
    */
-  async start(urls: Partial<Record<StemName, string>>, gains: MixerGains): Promise<boolean> {
+  async start(urls: Partial<Record<MixerSource, string>>, gains: MixerGains): Promise<boolean> {
     const out = this.host.output()
     if (!out) return false
     const { ctx, node } = out
-    const entries = (Object.entries(urls) as [StemName, string][]).filter(([, u]) => Boolean(u))
+    const entries = (Object.entries(urls) as [MixerSource, string][]).filter(([, u]) => Boolean(u))
     if (entries.length === 0) return false
     this.disposed = false
     const t0 = this.host.currentTime()
@@ -106,11 +113,28 @@ export class StemMixer {
       pp.mozPreservesPitch = false
       el.src = url
       const source = ctx.createMediaElementSource(el)
-      const gain = ctx.createGain()
-      gain.gain.value = clamp01(gains[name] ?? 1)
-      source.connect(gain)
-      gain.connect(node)
-      const ch: Channel = { name, el, source, gain, ready: false, drift: null, lastSeek: 0 }
+      const out: Partial<Record<StemName, GainNode>> = {}
+      const extra: AudioNode[] = []
+      const addGain = (stem: StemName): GainNode => {
+        const gain = ctx.createGain()
+        gain.gain.value = clamp01(gains[stem] ?? 1)
+        gain.connect(node)
+        out[stem] = gain
+        return gain
+      }
+      if (name === 'mix') {
+        const splitter = ctx.createChannelSplitter(MIX_ORDER.length * 2)
+        source.connect(splitter)
+        extra.push(splitter)
+        MIX_ORDER.forEach((stem, i) => {
+          const pair = ctx.createChannelMerger(2)
+          splitter.connect(pair, i * 2, 0)
+          splitter.connect(pair, i * 2 + 1, 1)
+          pair.connect(addGain(stem))
+          extra.push(pair)
+        })
+      } else source.connect(addGain(name))
+      const ch: Channel = { name, el, source, gains: out, extra, ready: false, drift: null, lastSeek: 0 }
       const onReady = (): void => {
         ch.ready = true
       }
@@ -150,11 +174,11 @@ export class StemMixer {
 
   /** Per-stem gain (already combined with mute / solo). Ramped to avoid zipper noise. */
   setGains(gains: MixerGains): void {
-    for (const c of this.channels) {
-      const g = gains[c.name]
+    for (const [stem, node] of this.channels.flatMap((c) => Object.entries(c.gains) as [StemName, GainNode][])) {
+      const g = gains[stem]
       if (g === undefined) continue
-      const param = c.gain.gain
-      const ctxTime = (c.gain as unknown as { context?: { currentTime: number } }).context?.currentTime
+      const param = node.gain
+      const ctxTime = (node as unknown as { context?: { currentTime: number } }).context?.currentTime
       if (typeof param.setTargetAtTime === 'function' && ctxTime !== undefined) param.setTargetAtTime(clamp01(g), ctxTime, 0.01)
       else param.value = clamp01(g)
     }
@@ -216,7 +240,7 @@ export class StemMixer {
         /* jsdom */
       }
       c.source.disconnect()
-      c.gain.disconnect()
+      for (const n of [...c.extra, ...Object.values(c.gains)]) n.disconnect()
     }
     this.channels = []
     this.disposed = true

@@ -8,6 +8,8 @@ import { accentRgb, prefersReducedMotion, useSettings, type VisualizerStyle } fr
 import { clearAccent } from '../lib/clearGlass'
 import { usePalette } from '../hooks/useAccent'
 import { useBeatVar } from '../hooks/usePulse'
+import { useTrackClip } from '../hooks/useTrackClip'
+import { mixerReady } from '../lib/stems'
 import { pickImage } from '../lib/url'
 import { FALLBACK_ACCENT, paletteAccent, rgbString } from '../lib/color'
 import { showFullscreenBackdrop } from '../lib/adaptive'
@@ -34,6 +36,8 @@ const STYLES: { id: VisualizerStyle; label: MessageKey; icon: ReactNode }[] = [
   { id: 'spectrum', label: 'vis.spectrum', icon: <Waves className="h-4 w-4" /> },
   { id: 'minimal', label: 'vis.minimal', icon: <CircleDot className="h-4 w-4" /> }
 ]
+
+const PILL = 'inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold transition active:scale-[0.97]'
 
 type MobileTab = 'player' | 'lyrics' | 'queue'
 
@@ -86,7 +90,11 @@ export function FullscreenPlayer(): ReactNode {
     if (!track) setFullscreen(false)
   }, [track, setFullscreen])
 
-  const hasVideo = videoCap && isStreamed(track)
+  const clip = useTrackClip(track)
+  const hasVideo = videoCap && (isStreamed(track) || clip)
+  const stems = useStems((s) => (track ? s.info[track.id] : undefined))
+  // On a phone the faders need the room of the cover.
+  const mixing = useStems((s) => track !== null && s.mixerTrackId === track.id && s.mixerStatus === 'on' && s.mixerMode === 'mixer')
   const showVideo = hasVideo && videoOn
   // The clip is only mounted on the song tab, and the next track may have none.
   useEffect(() => {
@@ -160,11 +168,13 @@ export function FullscreenPlayer(): ReactNode {
           <SleepTimerButton />
           <DevicesButton onClick={() => useDevicesUi.getState().show('sheet')} />
           {/* On phones the visualizer style lives in Settings: here it squeezed the title out. */}
-          {STYLES.map((s) => (
-            <IconButton className="hidden sm:inline-flex" key={s.id} label={tr('fs.visualizer', { name: tr(s.label) })} active={visualizer === s.id} onClick={() => update({ visualizer: s.id })} size="sm">
-              {s.icon}
-            </IconButton>
-          ))}
+          <span className="hidden items-center gap-1 sm:flex">
+            {STYLES.map((s) => (
+              <IconButton key={s.id} label={tr('fs.visualizer', { name: tr(s.label) })} active={visualizer === s.id} onClick={() => update({ visualizer: s.id })} size="sm">
+                {s.icon}
+              </IconButton>
+            ))}
+          </span>
         </div>
       </header>
 
@@ -183,14 +193,15 @@ export function FullscreenPlayer(): ReactNode {
 
       <main className="relative z-10 flex min-h-0 flex-1 gap-10 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 md:px-12 lg:px-16">
         {/* Player column */}
-        <section className={cx('flex min-h-0 flex-col items-center justify-center lg:flex lg:w-[min(46%,560px)] lg:shrink-0', tab === 'player' ? 'flex w-full' : 'hidden')}>
+        <section className={cx('no-scrollbar flex min-h-0 flex-col items-center justify-center-safe overflow-y-auto overflow-x-clip lg:flex lg:w-[min(46%,560px)] lg:shrink-0', tab === 'player' ? 'flex w-full' : 'hidden')}>
           <div
             ref={coverRef}
             className={cx(
               // No scale around the clip: it would trap its full-screen (fixed) mode inside this box.
               showVideo
-                ? 'w-full max-w-[520px]'
-                : 'aspect-square w-full max-w-[min(72vw,460px)] transition-transform duration-700 ease-[var(--ease-out-soft)] lg:max-w-[min(38vw,520px)]',
+                ? 'w-full max-w-[520px] shrink-0'
+                : 'aspect-square w-full shrink-0 transition-transform duration-700 ease-[var(--ease-out-soft)] lg:max-w-[min(38vw,520px)]',
+              !showVideo && (mixing ? 'max-w-[min(34vw,150px)]' : 'max-w-[min(72vw,40svh,460px)] lg:max-w-[min(38vw,520px)]'),
               !showVideo && (status === 'playing' ? 'scale-100' : 'scale-[0.94]')
             )}
           >
@@ -200,7 +211,7 @@ export function FullscreenPlayer(): ReactNode {
               <Artwork images={track.artwork} size={640} eager alt={`${track.title} cover`} className="beat-cover h-full w-full" rounded="rounded-2xl" />
             )}
           </div>
-          <div className="mt-8 flex w-full max-w-[520px] items-center justify-between gap-4">
+          <div className="mt-6 flex w-full max-w-[520px] items-center justify-between gap-4">
             <div className="min-w-0">
               <h1 className="truncate text-2xl font-bold tracking-tight md:text-3xl">{track.title}</h1>
               {artist && !streamed && (
@@ -225,21 +236,25 @@ export function FullscreenPlayer(): ReactNode {
               <IconButton label={tr('share.menu')} size="lg" onClick={() => (streamed ? shareStreamed(track) : useSongShare.getState().open(track))}>
                 <Share2 className="h-5 w-5" />
               </IconButton>
-              {hasVideo && (
-                <IconButton label={tr(videoOn ? 'video.hide' : 'video.show')} active={videoOn} size="lg" onClick={() => setVideoOn(!videoOn)}>
-                  <Clapperboard className="h-5 w-5" />
-                </IconButton>
-              )}
-              {stemsOn && !remote && !streamed && (
-                <IconButton label={tr('stems.menu')} size="lg" onClick={() => useStems.getState().openSheet(track)}>
-                  <Layers className="h-5 w-5" />
-                </IconButton>
-              )}
               <AddToPlaylistButton tracks={[track]} size="lg" />
               <LikeButton trackId={track.id} serverValue={track.liked} size="md" />
             </div>
           </div>
-          <div className={cx('g-ctl mt-5 w-full max-w-[520px] transition-opacity duration-500', idle && 'lg:opacity-60')}>
+          {(hasVideo || (stemsOn && !remote && !streamed)) && (
+            <div className="mt-4 flex w-full max-w-[520px] flex-wrap gap-2">
+              {hasVideo && (
+                <button type="button" aria-pressed={videoOn} onClick={() => setVideoOn(!videoOn)} className={cx(PILL, videoOn ? 'bg-accent text-ink-950' : 'bg-white/10 text-fg hover:bg-white/15')}>
+                  <Clapperboard className="h-4 w-4" /> {tr(videoOn ? 'video.hide' : 'video.show')}
+                </button>
+              )}
+              {stemsOn && !remote && !streamed && (
+                <button type="button" onClick={() => useStems.getState().openSheet(track)} className={cx(PILL, 'bg-white/10 text-fg hover:bg-white/15')}>
+                  <Layers className="h-4 w-4" /> {tr(mixerReady(stems) ? 'fs.parts' : 'fs.mixer')}
+                </button>
+              )}
+            </div>
+          )}
+          <div className={cx('g-ctl mt-4 w-full max-w-[520px] transition-opacity duration-500', idle && 'lg:opacity-60')}>
             <SeekBar />
             <div className="mt-3 flex justify-center">
               <TransportControls size="lg" />

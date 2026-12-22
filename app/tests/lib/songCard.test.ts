@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { drawSongCard, ellipsize, SONG_CARD_SIZE, songCardColors, songCardLayout, wrapText } from '@/lib/songCard'
+import { drawSongCard, ellipsize, SONG_CARD_SIZE, songCardLayout, wrapText } from '@/lib/songCard'
 
 const measure = (s: string): number => s.length * 10
 
@@ -23,18 +23,6 @@ describe('songCardLayout', () => {
     expect(SONG_CARD_SIZE.square).toEqual({ w: 1080, h: 1080 })
     expect(songCardLayout('story').cover.size).toBeGreaterThan(songCardLayout('square').cover.size)
     expect(songCardLayout('story').cover.radius).toBeGreaterThan(0)
-  })
-})
-
-describe('songCardColors', () => {
-  it('uses the cover palette when available, else a deterministic fallback', () => {
-    const pal = { dominant: { r: 200, g: 40, b: 40 }, vibrant: null, muted: null, luminance: 0.3 }
-    const a = songCardColors(pal, 'x')
-    expect(a.top).toMatch(/^#[0-9a-f]{6}$/)
-    expect(a.bottom).toMatch(/^#[0-9a-f]{6}$/)
-    const fb = songCardColors(null, 'Song|Artist')
-    expect(fb).toEqual(songCardColors(null, 'Song|Artist'))
-    expect(fb).not.toEqual(songCardColors(null, 'Other|Thing'))
   })
 })
 
@@ -63,7 +51,6 @@ function fakeCanvas(): { canvas: HTMLCanvasElement; texts: string[]; ctx: Record
 }
 
 describe('drawSongCard', () => {
-  const colors = { top: '#223344', bottom: '#050709' }
   it('sizes the canvas and draws title, artist, album and the Nocturne mark', () => {
     const { canvas, texts } = fakeCanvas()
     drawSongCard(canvas, 'story', { title: 'Song', artist: 'Band', album: 'LP' }, null)

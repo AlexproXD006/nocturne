@@ -6,12 +6,12 @@ import { prefersReducedMotion, useSettings } from '../store/settings'
 import { cx } from './common'
 import {
   drawLyricCard,
-  paletteFor,
   ensureCardFonts,
-  loadCardImage
+  loadCardImage,
+  schemeFor
 } from '../lib/lyricCard'
 import { exportCard } from '../lib/cardExport'
-import { storyColorsFromPalette } from '../lib/instagramStory'
+import { storyColorsOf } from '../lib/cardColors'
 import { InstagramStoryButton } from './InstagramStoryButton'
 import type { ImageIntent } from '../platform'
 import { useT } from '../i18n'
@@ -180,7 +180,7 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
             canvas={() => canvasRef.current}
             redrawWithoutImages={() => canvasRef.current && drawLyricCard(canvasRef.current, { title, artist, lines }, null)}
             filename="nocturne-lyrics.png"
-            colors={() => storyColorsFromPalette(paletteFor(`${title}|${artist}`))}
+            colors={() => storyColorsOf(schemeFor(coverRef.current, `${title}|${artist}`))}
             meta={{ title, text: artist ? `${title} — ${artist}` : title }}
             disabled={busy}
           />

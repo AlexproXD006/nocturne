@@ -227,3 +227,29 @@ describe('StemMixer', () => {
     m.stop()
   })
 })
+
+describe('StemMixer with the 8-channel file', () => {
+  it('uses one element and splits it into four stereo pairs with their own gain', async () => {
+    const { mixer, els, ctx, node } = setup()
+    const wires: [string, number, number][] = []
+    const mergers: { id: string; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = []
+    Object.assign(ctx, {
+      createChannelSplitter: (n: number) => ({ n, connect: (to: { id: string }, out: number, input: number) => void wires.push([to.id, out, input]), disconnect: vi.fn() }),
+      createChannelMerger: () => {
+        const m = { id: `m${mergers.length}`, connect: vi.fn(), disconnect: vi.fn() }
+        mergers.push(m)
+        return m
+      }
+    })
+    const p = mixer.start({ mix: 'u/mix' }, { vocals: 0, drums: 1, bass: 0.5, other: 1 })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(await p).toBe(true)
+    expect(els.map((e) => e.src)).toEqual(['u/mix'])
+    expect(wires).toEqual([['m0', 0, 0], ['m0', 1, 1], ['m1', 2, 0], ['m1', 3, 1], ['m2', 4, 0], ['m2', 5, 1], ['m3', 6, 0], ['m3', 7, 1]])
+    expect(ctx.gains.map((g) => g.gain.value)).toEqual([0, 1, 0.5, 1])
+    mergers.forEach((m, i) => expect(m.connect).toHaveBeenCalledWith(ctx.gains[i]))
+    for (const g of ctx.gains) expect(g.connect).toHaveBeenCalledWith(node)
+    mixer.stop()
+    for (const m of mergers) expect(m.disconnect).toHaveBeenCalled()
+  })
+})

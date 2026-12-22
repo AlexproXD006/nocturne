@@ -2,6 +2,23 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.11 — 2026-12-22
+
+**Videoclips, mezclador en Android y Spotify por enlace** · android, windows, linux, ios
+
+### Novedades
+
+- Videoclip oficial también en las canciones guardadas, sincronizado con la música aunque tenga intro
+- Mezclador en Android: voz, batería, bajo y otros, cada uno con su volumen
+- Importar de Spotify pegando el enlace de una lista pública, sin conectar ninguna cuenta
+- Karaoke listo en menos de medio minuto en la mayoría de canciones
+- Qué probar en esta beta: el videoclip de una canción guardada, el mezclador con la pantalla bloqueada y la tarjeta de letra en Instagram
+
+### Correcciones
+
+- Tarjeta de letra: los colores salen de lo que más ocupa en la portada y el fondo de la historia va a juego
+- Los botones de vídeo y mezclador llevan texto y se ven en el móvil
+
 ## 1.1.6-beta.10 — 2026-12-22
 
 **Vídeo, listas compartidas y ritmo** · android, windows, linux, ios

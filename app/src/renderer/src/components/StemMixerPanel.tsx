@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Loader2, SlidersHorizontal, Mic2 } from 'lucide-react'
 import { useStems, stemsMixerKind, useStemsEnabled } from '../stemsService'
-import { MIXER_STEMS, mixerReady, type MixerStem } from '../lib/stems'
+import { karaokeReady, MIXER_STEMS, mixerReady, type MixerStem } from '../lib/stems'
 import { cx } from './common'
 import { useT, type MessageKey } from '../i18n'
 
@@ -22,13 +22,15 @@ export function StemMixerPanel({ trackId, className }: { trackId: string; classN
   const info = useStems((s) => s.info[trackId])
   const refresh = useStems((s) => s.refresh)
   const status = useStems((s) => (s.mixerTrackId === trackId ? s.mixerStatus : 'off'))
-  const kind = stemsMixerKind()
+  const kind = stemsMixerKind(info)
 
   useEffect(() => {
     if (enabled && !useStems.getState().info[trackId]) void refresh(trackId)
   }, [enabled, trackId, refresh])
 
-  if (!enabled || !mixerReady(info)) return null
+  // While it is playing the switch stays, even if the track is being separated again (full stems).
+  const ready = kind === 'karaoke' ? karaokeReady(info) : mixerReady(info)
+  if (!enabled || (!ready && status === 'off')) return null
   const on = status === 'on' || status === 'loading'
   const toggle = (): void => {
     const st = useStems.getState()

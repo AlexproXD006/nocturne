@@ -3,6 +3,8 @@ import { createStemsStore, type MixerHandle } from './store/stems'
 import { StemMixer } from './player/stemMixer'
 import { nativeKaraokeHost, webMixerHost } from './player/stemHost'
 import { currentItem } from './player/queue'
+import { mixerKind } from './lib/stems'
+import type { StemsInfo } from './api/types'
 
 /** Wiring of the stems store to the real api / player / engine (kept out of services.ts). */
 function safeSession(): Storage | null {
@@ -17,7 +19,7 @@ function createMixer(mode: 'mixer' | 'karaoke'): MixerHandle | null {
   const native = platform.nativePlayer ?? null
   if (native) {
     const clock = getNativeClock()
-    if (!clock || mode !== 'karaoke') return null
+    if (!clock) return null
     const volume = (): number => {
       const p = usePlayer.getState()
       return p.muted ? 0 : p.volume
@@ -59,7 +61,10 @@ export function useStemsEnabled(): boolean {
   return useSession((s) => s.status === 'signedIn' && s.server?.capabilities?.stems === true)
 }
 
-/** Whether this device can run the 4-fader mixer (Web Audio) or only the Android karaoke switch. */
-export function stemsMixerKind(): 'mixer' | 'karaoke' {
-  return platform.nativePlayer ? 'karaoke' : 'mixer'
+/** Whether this device offers the 4-fader mixer for these stems or only the karaoke switch. */
+export function stemsMixerKind(info?: StemsInfo | null): 'mixer' | 'karaoke' {
+  return mixerKind(info, Boolean(platform.nativePlayer))
 }
+
+/** Android: the player runs outside the web view. */
+export const stemsNative = (): boolean => Boolean(platform.nativePlayer)

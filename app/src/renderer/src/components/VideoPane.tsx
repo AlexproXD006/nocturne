@@ -5,7 +5,7 @@ import { api } from '../services'
 import { useNowStatus } from '../hooks/useNowPlaying'
 import { readPosition } from '../hooks/useClock'
 import { useUi } from '../store/ui'
-import { abrStall, abrStart, abrTick, ceilingIndex, needsRefresh, readNetwork, syncStep, type VideoQuality } from '../lib/videoSync'
+import { abrStall, abrStart, abrTick, ceilingIndex, clipTime, needsRefresh, readNetwork, syncStep, type VideoQuality } from '../lib/videoSync'
 import { Artwork, IconButton, cx } from './common'
 import { SeekBar, TransportControls } from './controls'
 import { useT } from '../i18n'
@@ -81,7 +81,7 @@ export function VideoPane({ track, controlsHidden }: { track: Track; controlsHid
     const el = video.current
     if (!el || !src) return
     const sync = (): void => {
-      if (document.hidden || !playing) el.pause()
+      if (document.hidden || !playing || clipTime(info?.sync, readPosition()) < 0) el.pause()
       else if (el.paused) void el.play().catch(() => undefined)
     }
     const onVisible = (): void => {
@@ -106,7 +106,14 @@ export function VideoPane({ track, controlsHidden }: { track: Track; controlsHid
         return
       }
       if (el.readyState < 1 || el.seeking) return
-      const pos = readPosition()
+      const pos = clipTime(info.sync, readPosition())
+      if (pos < 0) {
+        // The song starts before the clip does: wait on its first frame.
+        if (!el.paused) el.pause()
+        if (el.currentTime > 0.05) el.currentTime = 0
+        return
+      }
+      if (playing && el.paused) void el.play().catch(() => undefined)
       if (Number.isFinite(el.duration) && pos >= el.duration) return // the song outlasts the clip
       const step = syncStep(el.currentTime, pos)
       if (step.seek === null) el.playbackRate = step.rate
@@ -178,12 +185,13 @@ export function VideoPane({ track, controlsHidden }: { track: Track; controlsHid
           className="relative h-full w-full object-contain"
           onLoadedMetadata={(e) => {
             seek.current.at = performance.now()
-            e.currentTarget.currentTime = readPosition()
+            e.currentTarget.currentTime = Math.max(0, clipTime(info?.sync, readPosition()))
           }}
           onSeeked={() => {
             // The audio moved on while the seek was loading: aim that much ahead next time.
             seek.current.lead = Math.min(MAX_SEEK_LEAD_S, (performance.now() - seek.current.at) / 1000)
           }}
+          onLoadedData={() => setShown(true)}
           onPlaying={() => {
             started.current = true
             errors.current = 0

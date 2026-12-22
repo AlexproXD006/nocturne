@@ -180,6 +180,8 @@ export interface ServerInfo {
     trackDownload?: boolean
     /** The server separates on a GPU (fast); false = CPU fallback (slow). */
     stemsGpu?: boolean
+    /** Server has the faster vocals + instrumental separation (`?mode=karaoke`). */
+    stemsKaraoke?: boolean
     /** Admin lyrics version history (list + revert). */
     lyricsHistory?: boolean
     likes?: boolean
@@ -208,8 +210,12 @@ export interface ServerInfo {
     youtubeVideo?: boolean
     /** Server implements PUT /v1/playlists/{id}/share and GET /v1/shared/{token} (public playlists). */
     playlistSharing?: boolean
+    /** Public Spotify playlists can be imported by link, without connecting an account (GET /v1/spotify/public). */
+    spotifyLinks?: boolean
     /** Server implements GET /v1/tracks/{id}/pulse (beat and bass map for the animations). */
     trackPulse?: boolean
+    /** Server implements GET /v1/tracks/{id}/clip (music videos of library songs). */
+    trackClips?: boolean
     /** Server implements GET /v1/tracks/{id}/offline-manifest and POST /v1/offline/manifest. */
     offline?: boolean
     /** Server implements GET /v1/tracks/{id}/share-link (universal public link for sharing a song). */
@@ -501,7 +507,12 @@ export interface TrackVideo {
   renditions: VideoRendition[]
   /** ISO 8601 timestamp after which the URLs stop working. */
   expiresAt: string
+  /** Library songs: where the clip is while the song plays, [[song second, clip minus song seconds], ...]. */
+  sync?: [number, number][]
 }
+
+/** GET /v1/tracks/{id}/clip: the official video of a library song, or "still looking" (ask again later). */
+export type TrackClip = { videoId: string; sync: [number, number][] } | { status: 'searching' }
 
 /** GET /v1/tracks/{id}/pulse: beat times (ms) and bass level (base64 uint8 at `hz`) for the animations. */
 export interface TrackPulse {
@@ -875,6 +886,8 @@ export interface StemsInfo {
   error?: string | null
   /** Signed ZIP URL; append `&format=flac|wav|mp3`. */
   zipUrl?: string
+  /** Signed URL of one Opus file with the four stems as 8 channels (full separations only). */
+  mixUrl?: string
   formats?: StemFormat[]
   /** BPM / musical key found while separating. */
   dj?: { bpm: number | null; key: string | null; camelot: string | null } | null

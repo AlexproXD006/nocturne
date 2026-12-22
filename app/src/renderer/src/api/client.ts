@@ -65,6 +65,7 @@ import type {
   OfflineManifest,
   Session,
   StreamInfo,
+  TrackClip,
   TrackPulse,
   TrackVideo,
   Track,
@@ -576,6 +577,11 @@ export class ApiClient {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/stream`, { signal })
   }
 
+  /** The official video of a library song (capabilities.trackClips); 404 `no_video` when it has none. */
+  trackClip(trackId: string, signal?: AbortSignal): Promise<TrackClip> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/clip`, { signal })
+  }
+
   /** Beat and bass map of a track (capabilities.trackPulse). */
   trackPulse(trackId: string, signal?: AbortSignal): Promise<TrackPulse> {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/pulse`, { signal })
@@ -635,14 +641,17 @@ export class ApiClient {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/download`, { query: { format } })
   }
 
-  /** Stem separation status of a track (capability stems). */
-  stemsInfo(trackId: string, signal?: AbortSignal): Promise<StemsInfo> {
-    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/stems`, { signal })
+  /**
+   * Stem separation status of a track (capability stems). With mode 'karaoke' a server that has
+   * `stemsKaraoke` also answers with its faster vocals + instrumental separation; others ignore it.
+   */
+  stemsInfo(trackId: string, signal?: AbortSignal, mode?: 'karaoke'): Promise<StemsInfo> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/stems`, { signal, query: { mode } })
   }
 
   /** Starts (or reuses) the separation job; returns the current status (capability stems). */
-  createStems(trackId: string): Promise<StemsInfo> {
-    return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/stems`)
+  createStems(trackId: string, mode?: 'karaoke'): Promise<StemsInfo> {
+    return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/stems`, { query: { mode } })
   }
 
   /** Publishes the stored synced lyrics to LRCLIB (capability lyricsPublish). Public. */
@@ -777,6 +786,11 @@ export class ApiClient {
 
   spotifyStatus(signal?: AbortSignal): Promise<SpotifyStatus> {
     return this.request('GET', '/v1/spotify/status', { signal })
+  }
+
+  /** What a public playlist's link points at (capabilities.spotifyLinks). */
+  spotifyPublicPlaylist(link: string, signal?: AbortSignal): Promise<SpotifyPlaylist> {
+    return this.request('GET', '/v1/spotify/public', { signal, query: { link } })
   }
 
   /** Starts the Spotify login; open the returned `url` in the system browser. */

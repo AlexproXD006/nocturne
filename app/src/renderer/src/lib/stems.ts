@@ -63,6 +63,16 @@ export function mixerReady(info: StemsInfo | null | undefined): boolean {
   return info?.status === 'ready' && MIXER_STEMS.every((n) => findStem(info, n))
 }
 
+/** What this device can offer for these stems: four faders, or (Android without the 8-channel file) just karaoke. */
+export function mixerKind(info: StemsInfo | null | undefined, native: boolean): 'mixer' | 'karaoke' {
+  return !native || (mixerReady(info) && Boolean(info?.mixUrl)) ? 'mixer' : 'karaoke'
+}
+
+/** True when the karaoke switch can work: it only needs the instrumental. */
+export function karaokeReady(info: StemsInfo | null | undefined): boolean {
+  return info?.status === 'ready' && findStem(info, 'instrumental') !== undefined
+}
+
 function withParams(url: string, params: Record<string, string>): string {
   const sep = url.includes('?') ? '&' : '?'
   return url + sep + new URLSearchParams(params).toString()

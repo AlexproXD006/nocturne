@@ -11,7 +11,6 @@ import {
   storyColorsFromAccent,
   storyColorsFromPalette
 } from '../../src/renderer/src/lib/instagramStory'
-import { paletteFor } from '../../src/renderer/src/lib/lyricCard'
 
 const info = { integrations: { instagramStories: { appId: '1234567890123456' } } }
 
@@ -42,7 +41,7 @@ describe('colour derivation', () => {
     expect(cssColorToHex('nope')).toBeNull()
   })
   it('derives two valid hex colours from the card palette (top lighter than bottom)', () => {
-    const c = storyColorsFromPalette(paletteFor('Song|Artist'))
+    const c = storyColorsFromPalette({ from: 'hsl(200, 46%, 19%)', to: 'hsl(236, 58%, 7%)' })
     expect(c.top).toMatch(/^#[0-9a-f]{6}$/)
     expect(c.bottom).toMatch(/^#[0-9a-f]{6}$/)
     const lum = (h: string): number => parseInt(h.slice(1, 3), 16) + parseInt(h.slice(3, 5), 16) + parseInt(h.slice(5, 7), 16)

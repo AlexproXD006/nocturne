@@ -408,9 +408,136 @@ function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: Spot
   )
 }
 
-/** "Import from Spotify" dialog (a bottom sheet on phones): connect first if needed, then pick a playlist. */
+/** Importing is pasting the link of a public playlist: no Spotify account is involved. */
+export function useSpotifyLinks(): boolean {
+  return useSession((s) => s.server?.capabilities?.spotifyLinks === true)
+}
+
+type Preview = { link: string; playlist?: SpotifyPlaylist; error?: string }
+
+function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) => void; onClose: () => void }): ReactNode {
+  const tr = useT()
+  const startImport = useSpotify((s) => s.startImport)
+  const toast = useUi((s) => s.toast)
+  const [link, setLink] = useState('')
+  const [touched, setTouched] = useState(false)
+  const [download, setDownload] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const ids = useId()
+  const id = link.trim() ? parseSpotifyPlaylist(link) : null
+  const invalid = link.trim() !== '' && id === null
+
+  // Look the playlist up as soon as the link is complete, so a private one is noticed before importing.
+  useEffect(() => {
+    if (!id) return setPreview(null)
+    const ctl = new AbortController()
+    const timer = setTimeout(() => {
+      api
+        .spotifyPublicPlaylist(id, ctl.signal)
+        .then((playlist) => setPreview({ link: id, playlist }))
+        .catch((err: unknown) => !ctl.signal.aborted && setPreview({ link: id, error: describeError(err) }))
+    }, 300)
+    return () => {
+      clearTimeout(timer)
+      ctl.abort()
+    }
+  }, [id])
+  const shown = preview?.link === id ? preview : null
+  const found = shown?.playlist
+
+  const start = async (): Promise<void> => {
+    if (busy || !id || !found) return
+    setBusy(true)
+    setError(null)
+    try {
+      const imp = await startImport(id, download)
+      toast(tr('sp.importing', { name: found.name }))
+      onStarted?.(imp)
+      onClose()
+    } catch (err) {
+      setError(describeError(err))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={tr('sp.import')}
+      size="md"
+      dismissible={!busy}
+      onClose={onClose}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose} className="min-h-11">
+            {tr('common.cancel')}
+          </Button>
+          <Button variant="primary" busy={busy} disabled={!found} onClick={() => void start()} className="min-h-11">
+            {tr('sp.startImport')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-fg-muted">
+          <li>{tr('spl.step1')}</li>
+          <li>{tr('spl.step2')}</li>
+          <li>{tr('spl.step3')}</li>
+        </ol>
+        <Field label={tr('sp.pasteLink')} htmlFor={`${ids}-link`} hint={invalid && touched ? <span className="text-[#ff9b9b]">{tr('sp.badLink')}</span> : undefined}>
+          <input
+            id={`${ids}-link`}
+            type="url"
+            inputMode="url"
+            data-autofocus
+            className={inputClass}
+            value={link}
+            disabled={busy}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={invalid && touched ? true : undefined}
+            placeholder="https://open.spotify.com/playlist/…"
+            onBlur={() => setTouched(true)}
+            onPaste={() => setTouched(true)}
+            onChange={(e) => {
+              setLink(e.target.value)
+              setError(null)
+            }}
+          />
+        </Field>
+        <div aria-live="polite">
+          {id && !shown && (
+            <div className="flex h-16 items-center justify-center">
+              <Spinner />
+            </div>
+          )}
+          {shown?.error && <InlineError message={shown.error} />}
+          {found && (
+            <div className="flex items-center gap-3 rounded-xl bg-white/[0.05] p-2.5">
+              <Artwork images={imagesOf(found.image)} size={56} className="h-14 w-14 shrink-0" rounded="rounded-lg" />
+              <div className="min-w-0">
+                <p className="truncate font-semibold">{found.name}</p>
+                <p className="truncate text-sm text-fg-muted">
+                  {[found.trackCount ? plural(Number(found.trackCount)) : '', spotifyOwnerName(found.owner)].filter(Boolean).join(' • ')}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="border-t border-line pt-3">
+          <Switch checked={download} onChange={setDownload} label={tr('sp.downloadMissing')} hint={download ? tr('sp.downloadOn') : tr('sp.downloadOff')} />
+        </div>
+        <InlineError message={error} />
+      </div>
+    </Modal>
+  )
+}
+
+/** "Import from Spotify" dialog (a bottom sheet on phones): paste a link; on older servers, connect first if needed, then pick a playlist. */
 export function SpotifyImportDialog({ onClose, onStarted }: { onClose: () => void; onStarted?: (imp: SpotifyImport) => void }): ReactNode {
   const tr = useT()
+  const links = useSpotifyLinks()
   const status = useSpotify((s) => s.status)
   const statusLoading = useSpotify((s) => s.statusLoading)
   const statusError = useSpotify((s) => s.statusError)
@@ -421,6 +548,7 @@ export function SpotifyImportDialog({ onClose, onStarted }: { onClose: () => voi
   }, [loadStatus])
 
   if (status?.configured && status.connected) return <PlaylistPicker status={status} onClose={onClose} onStarted={onStarted} />
+  if (links && status?.configured) return <LinkImport onClose={onClose} onStarted={onStarted} />
 
   let body: ReactNode
   if (!status && statusError) {
@@ -641,6 +769,8 @@ export function SpotifyImports(): ReactNode {
 /** Body of the Settings → Spotify section. */
 export function SpotifySettings(): ReactNode {
   const tr = useT()
+  const links = useSpotifyLinks()
+  const admin = useSession((s) => s.session?.user.role === 'admin')
   const status = useSpotify((s) => s.status)
   const statusLoading = useSpotify((s) => s.statusLoading)
   const statusError = useSpotify((s) => s.statusError)
@@ -676,6 +806,26 @@ export function SpotifySettings(): ReactNode {
 
   if (!status.configured) {
     return <p className="text-sm text-fg-muted">{tr('sp.notSetUp')}</p>
+  }
+
+  if (!status.connected && links) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-fg-muted">{tr('spl.settings')}</p>
+        <Button variant="primary" icon={<Import />} onClick={() => setImporting(true)} className="min-h-11">
+          {tr('sp.importPlaylist')}
+        </Button>
+        {admin && (
+          <details className="text-sm text-fg-muted">
+            <summary className="min-h-11 cursor-pointer content-center">{tr('spl.admin')}</summary>
+            <div className="pt-2">
+              <ConnectPanel compact />
+            </div>
+          </details>
+        )}
+        {importing && <SpotifyImportDialog onClose={() => setImporting(false)} />}
+      </div>
+    )
   }
 
   if (!status.connected) {

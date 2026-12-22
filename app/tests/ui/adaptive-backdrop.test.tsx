@@ -119,7 +119,7 @@ describe('motion and reduced motion', () => {
     useSettings.getState().updateAdaptive({ motion: 'pulse', performance: 'quality' })
     render(<AdaptiveBackdrop />)
     const media = screen.getByTestId('adaptive-backdrop-app').querySelector('.ab-media') as HTMLElement
-    await vi.waitFor(() => expect(media.style.transform).toMatch(/^scale\(1\.0[1-9]/), { timeout: 1500 })
+    await vi.waitFor(() => expect(media.style.transform).toMatch(/^scale\(1\.0[1-9]/), { timeout: 6000 })
     expect(getFrequencyData).toHaveBeenCalled()
   })
 

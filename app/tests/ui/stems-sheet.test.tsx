@@ -3,6 +3,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const h = vi.hoisted(() => ({
+  kind: 'mixer',
+  native: false,
   start: vi.fn(),
   enableMixer: vi.fn(),
   openExternal: vi.fn(async () => undefined),
@@ -14,7 +16,7 @@ vi.mock('@/services', async () => {
   const { create } = await import('zustand')
   return {
     platform: { kind: 'desktop', openExternal: h.openExternal },
-    useSession: create(() => ({ status: 'signedIn', server: { capabilities: { stems: true, stemsGpu: true } } })),
+    useSession: create(() => ({ status: 'signedIn', server: { capabilities: { stems: true, stemsGpu: true, stemsKaraoke: true } } })),
     usePlayer: Object.assign(
       create(() => ({ queue: { items: [{ track: { id: 't1' } }], index: 0 }, status: 'idle' })),
       {}
@@ -24,7 +26,7 @@ vi.mock('@/services', async () => {
 vi.mock('@/stemsService', async () => {
   const { create } = await import('zustand')
   const useStems = create<Record<string, unknown>>(() => ({}))
-  return { useStems, stemsMixerKind: () => 'mixer' }
+  return { useStems, stemsMixerKind: () => h.kind, stemsNative: () => h.native }
 })
 vi.mock('@/store/ui', async () => {
   const { create } = await import('zustand')
@@ -54,6 +56,8 @@ function setState(i: StemsInfo | undefined, extra: Record<string, unknown> = {})
 }
 
 beforeEach(() => {
+  h.kind = 'mixer'
+  h.native = false
   vi.clearAllMocks()
   ;(usePlayer as unknown as { setState: (s: unknown) => void }).setState({ status: 'idle', pause: h.pause })
   window.HTMLMediaElement.prototype.play = vi.fn(async () => undefined)
@@ -171,5 +175,20 @@ describe('StemsSheet ready', () => {
     render(<StemsSheet track={track} onClose={() => undefined} />)
     expect(screen.getByRole('button', { name: 'Open the mixer' })).toBeDisabled()
     expect(screen.getByText('Play this song to use the mixer.')).toBeInTheDocument()
+  })
+})
+
+describe('Android sheet', () => {
+  it('offers the quick karaoke and the four-stem mixer', async () => {
+    h.native = true
+    h.kind = 'karaoke'
+    ;(useStems as unknown as { setState: (s: unknown) => void }).setState({
+      info: { t1: { status: 'none', progress: 0, model: 'm', stems: [], createdAt: null } }, busy: {}, error: {}, start: h.start, enableMixer: h.enableMixer
+    })
+    render(<StemsSheet track={track} onClose={() => undefined} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Prepare karaoke' }))
+    expect(h.start).toHaveBeenLastCalledWith('t1')
+    await userEvent.click(screen.getByRole('button', { name: /Prepare the mixer/ }))
+    expect(h.start).toHaveBeenLastCalledWith('t1', true)
   })
 })

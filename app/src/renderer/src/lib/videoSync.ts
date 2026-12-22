@@ -114,6 +114,13 @@ export function syncStep(videoTime: number, audioTime: number): { seek: number |
   return { seek: null, rate: 1 }
 }
 
+/** Clip time for a song position: clips have intros and scenes the song does not. Negative = not started yet. */
+export function clipTime(sync: readonly (readonly [number, number])[] | undefined, position: number): number {
+  let offset = 0
+  for (const [i, [from, off]] of (sync ?? []).entries()) if (i === 0 || position >= from) offset = off
+  return position + offset
+}
+
 /** Signed URLs are re-fetched this long before they expire (the proxy re-resolves YouTube itself). */
 export const REFRESH_MARGIN_MS = 5 * 60_000
 

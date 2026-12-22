@@ -9,6 +9,8 @@ import {
   effectiveGains,
   findStem,
   isActiveStatus,
+  karaokeReady,
+  mixerKind,
   mixerReady,
   MIXER_STEMS,
   pollDelayMs,
@@ -20,7 +22,7 @@ export type StemsErrorKind = 'rate' | 'unavailable' | 'failed'
 
 /** What the store needs from the audio side of the app (a fake in tests). */
 export interface MixerHandle {
-  start(urls: Partial<Record<StemName, string>>, gains: Partial<Record<StemName, number>>): Promise<boolean>
+  start(urls: Partial<Record<StemName | 'mix', string>>, gains: Partial<Record<StemName, number>>): Promise<boolean>
   setGains(gains: Partial<Record<StemName, number>>): void
   stop(): void
   /** The user changed the volume (Android karaoke keeps the service muted and scales its own audio). */
@@ -29,16 +31,16 @@ export interface MixerHandle {
 
 export interface StemsDeps {
   api: {
-    stemsInfo(trackId: string, signal?: AbortSignal): Promise<StemsInfo>
-    createStems(trackId: string): Promise<StemsInfo>
+    stemsInfo(trackId: string, signal?: AbortSignal, mode?: 'karaoke'): Promise<StemsInfo>
+    createStems(trackId: string, mode?: 'karaoke'): Promise<StemsInfo>
   }
-  /** Creates the mixer for the platform: `mixer` (4 stems, web/desktop/iOS) or `karaoke` (instrumental, Android). Null = unsupported. */
+  /** Creates the mixer for the platform: `mixer` (4 stems; on Android from the 8-channel file) or `karaoke` (instrumental). Null = unsupported. */
   createMixer(mode: 'mixer' | 'karaoke'): MixerHandle | null
   /** Id of the track the player is on (null = none). */
   nowTrackId(): string | null
   /** Called whenever the player state changes (track, volume). */
   subscribePlayer(cb: (e: { trackId: string | null }) => void): () => void
-  /** Android: only the instrumental "karaoke" switch exists. */
+  /** Android: the native player keeps the clock and the app plays the stems. */
   native: boolean
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
@@ -58,8 +60,8 @@ export interface StemsState {
   closeSheet(): void
   /** Fetches the status (and resumes polling while a job is running). */
   refresh(trackId: string): Promise<void>
-  /** Starts the separation (or reuses the finished one) and follows it. */
-  start(trackId: string): Promise<void>
+  /** Starts the separation (or reuses the finished one) and follows it. `full` asks for the four stems where karaoke would do. */
+  start(trackId: string, full?: boolean): Promise<void>
 
   mixerTrackId: string | null
   mixerStatus: MixerStatus
@@ -106,6 +108,12 @@ function errorOf(e: unknown): { kind: StemsErrorKind; message: string; retryAfte
 export function createStemsStore(deps: StemsDeps) {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h))
+  /** Android only sings along: it asks for the fast vocals + instrumental separation. */
+  const mode = deps.native ? ('karaoke' as const) : undefined
+  /** Tracks whose four-stem separation was asked for on purpose. */
+  const full = new Set<string>()
+  const fetchInfo = (trackId: string): Promise<StemsInfo> =>
+    mode && !full.has(trackId) ? deps.api.stemsInfo(trackId, undefined, mode) : deps.api.stemsInfo(trackId)
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   let mixerHandle: MixerHandle | null = null
   let enableToken = 0
@@ -140,7 +148,7 @@ export function createStemsStore(deps: StemsDeps) {
         trackId,
         setTimer(() => {
           timers.delete(trackId)
-          deps.api.stemsInfo(trackId).then(
+          fetchInfo(trackId).then(
             (next) => {
               setInfo(trackId, next)
               if (isActiveStatus(next.status) && get().sheetTrack?.id === trackId) follow(trackId, attempt + 1)
@@ -172,7 +180,7 @@ export function createStemsStore(deps: StemsDeps) {
 
       async refresh(trackId) {
         try {
-          const info = await deps.api.stemsInfo(trackId)
+          const info = await fetchInfo(trackId)
           setInfo(trackId, info)
           if (get().sheetTrack?.id === trackId) follow(trackId)
         } catch (e) {
@@ -180,10 +188,11 @@ export function createStemsStore(deps: StemsDeps) {
         }
       },
 
-      async start(trackId) {
+      async start(trackId, wantFull = false) {
+        if (wantFull) full.add(trackId)
         set((s) => ({ busy: { ...s.busy, [trackId]: true }, error: { ...s.error, [trackId]: undefined } }))
         try {
-          const info = await deps.api.createStems(trackId)
+          const info = await (mode && !full.has(trackId) ? deps.api.createStems(trackId, mode) : deps.api.createStems(trackId))
           setInfo(trackId, info)
           follow(trackId)
         } catch (e) {
@@ -199,25 +208,30 @@ export function createStemsStore(deps: StemsDeps) {
       mixer: loadMixer(deps.storage),
 
       async enableMixer(trackId, requested) {
-        const mode = requested ?? (deps.native ? 'karaoke' : 'mixer')
+        const mode = requested ?? mixerKind(get().info[trackId], deps.native)
         get().disableMixer()
         const token = ++enableToken
         set({ mixerTrackId: trackId, mixerStatus: 'loading', mixerMode: mode })
         try {
           let info = get().info[trackId]
-          if (!mixerReady(info)) {
-            info = await deps.api.stemsInfo(trackId)
+          const ready = mode === 'karaoke' ? karaokeReady : mixerReady
+          if (!ready(info)) {
+            info = await (mode === 'karaoke' && deps.native ? fetchInfo(trackId) : deps.api.stemsInfo(trackId))
             setInfo(trackId, info)
           }
           if (token !== enableToken) return
-          if (!mixerReady(info)) throw new Error('stems not ready')
+          if (!ready(info)) throw new Error('stems not ready')
           const handle = deps.createMixer(mode)
           if (!handle) throw new Error('mixer unavailable')
-          const urls: Partial<Record<StemName, string>> = {}
+          const urls: Partial<Record<StemName | 'mix', string>> = {}
           if (mode === 'karaoke') {
             const f = findStem(info, 'instrumental')
             if (!f) throw new Error('no instrumental')
             urls.instrumental = f.url
+          } else if (deps.native) {
+            // Four elements would drift apart against the native clock: one file with every stem cannot.
+            if (!info!.mixUrl) throw new Error('no mix file')
+            urls.mix = info!.mixUrl
           } else {
             for (const n of MIXER_STEMS) urls[n] = findStem(info, n)!.url
           }

@@ -31,8 +31,8 @@ function setup(opts: { native?: boolean; now?: string | null } = {}) {
   const mem = new Map<string, string>()
   let playerCb: (e: { trackId: string | null }) => void = () => undefined
   const api = {
-    stemsInfo: vi.fn(async (_id: string) => info()),
-    createStems: vi.fn(async (_id: string) => info({ status: 'queued' }))
+    stemsInfo: vi.fn(async (_id: string, _s?: AbortSignal, _m?: 'karaoke') => info()),
+    createStems: vi.fn(async (_id: string, _m?: 'karaoke') => info({ status: 'queued' }))
   }
   const deps: StemsDeps = {
     api,
@@ -230,5 +230,60 @@ describe('Android karaoke', () => {
     store.getState().disableMixer()
     expect(handle.stop).toHaveBeenCalled()
     expect(store.getState().mixerStatus).toBe('off')
+  })
+})
+
+describe('karaoke separation on Android', () => {
+  const two = (): StemsInfo => info({ status: 'ready', stems: readyInfo().stems.filter((s) => s.name === 'vocals' || s.name === 'instrumental') })
+
+  it('asks for the quick separation and sings along with just two stems', async () => {
+    const { store, api, handle } = setup({ native: true })
+    await store.getState().start('t1')
+    expect(api.createStems).toHaveBeenLastCalledWith('t1', 'karaoke')
+    api.stemsInfo.mockResolvedValue(two())
+    await store.getState().enableMixer('t1')
+    expect(api.stemsInfo).toHaveBeenLastCalledWith('t1', undefined, 'karaoke')
+    expect(store.getState().mixerStatus).toBe('on')
+    expect(handle.start).toHaveBeenCalled()
+  })
+
+  it('switches to the four stems for a track when asked to', async () => {
+    const { store, api } = setup({ native: true })
+    await store.getState().start('t1', true)
+    expect(api.createStems).toHaveBeenLastCalledWith('t1')
+    await store.getState().refresh('t1')
+    expect(api.stemsInfo).toHaveBeenLastCalledWith('t1')
+    await store.getState().refresh('t2')
+    expect(api.stemsInfo).toHaveBeenLastCalledWith('t2', undefined, 'karaoke')
+  })
+
+  it('the desktop mixer never starts with two stems', async () => {
+    const { store, handle } = setup()
+    store.setState({ info: { t1: two() } })
+    await store.getState().enableMixer('t1')
+    expect(store.getState().mixerStatus).toBe('error')
+    expect(handle.start).not.toHaveBeenCalled()
+  })
+})
+
+describe('four faders on Android', () => {
+  const full = (): StemsInfo => ({ ...readyInfo(), mixUrl: 'u/mix' })
+
+  it('plays the single 8-channel file, so the stems cannot drift apart', async () => {
+    const { store, handle, deps } = setup({ native: true })
+    store.setState({ info: { t1: full() } })
+    await store.getState().enableMixer('t1')
+    expect(deps.createMixer).toHaveBeenCalledWith('mixer')
+    expect(handle.start).toHaveBeenCalledWith({ mix: 'u/mix' }, { vocals: 1, drums: 1, bass: 1, other: 1 })
+    store.getState().setFader('drums', 0.25)
+    expect(handle.setGains).toHaveBeenLastCalledWith({ vocals: 1, drums: 0.25, bass: 1, other: 1 })
+  })
+
+  it('falls back to karaoke when the server has no 8-channel file', async () => {
+    const { store, handle } = setup({ native: true })
+    store.setState({ info: { t1: readyInfo() } })
+    await store.getState().enableMixer('t1')
+    expect(store.getState().mixerMode).toBe('karaoke')
+    expect(handle.start).toHaveBeenCalledWith({ instrumental: 'u/instrumental' }, { instrumental: 1 })
   })
 })

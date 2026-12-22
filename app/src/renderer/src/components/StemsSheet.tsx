@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Download, Layers, Loader2, Pause, Play, SlidersHorizontal } from 'lucide-react'
 import { platform, usePlayer, useSession } from '../services'
-import { stemsMixerKind, useStems } from '../stemsService'
+import { stemsMixerKind, stemsNative, useStems } from '../stemsService'
 import { useUi } from '../store/ui'
 import { Modal } from './Modal'
 import { cx } from './common'
-import { djBadges, formatSize, isActiveStatus, mixerReady, STEM_FORMATS, stemDownloadUrl, stemPlayUrl, zipDownloadUrl } from '../lib/stems'
+import { djBadges, formatSize, isActiveStatus, karaokeReady, mixerReady, STEM_FORMATS, stemDownloadUrl, stemPlayUrl, zipDownloadUrl } from '../lib/stems'
 import type { StemFile, StemFormat, StemName, StemsInfo, Track } from '../api/types'
 import { useT, type MessageKey } from '../i18n'
 
@@ -47,6 +47,7 @@ export function StemsSheet({ track, onClose }: { track: Track; onClose: () => vo
   const error = useStems((s) => s.error[track.id])
   const start = useStems((s) => s.start)
   const gpu = useSession((s) => s.server?.capabilities?.stemsGpu)
+  const quick = useSession((s) => s.server?.capabilities?.stemsKaraoke === true) && stemsNative()
   const [format, setFormat] = useState<StemFormat>('flac')
   const [previewing, setPreviewing] = useState<StemName | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -107,7 +108,7 @@ export function StemsSheet({ track, onClose }: { track: Track; onClose: () => vo
                 {tr('stems.failed', { error: info.error ?? '' })}
               </p>
             ) : (
-              <p className="text-sm text-fg-muted">{tr('stems.intro')}</p>
+              <p className="text-sm text-fg-muted">{tr(quick ? 'stems.introKaraoke' : 'stems.intro')}</p>
             )}
             {gpu === false && <p className="text-xs text-fg-muted">{tr('stems.cpu')}</p>}
             {typeof info.remaining === 'number' && <p className="text-xs text-fg-muted">{tr('stems.remaining', { count: info.remaining })}</p>}
@@ -119,8 +120,19 @@ export function StemsSheet({ track, onClose }: { track: Track; onClose: () => vo
               className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-full bg-accent px-5 text-sm font-semibold text-ink-950 hover:brightness-110 disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
-              {status === 'failed' ? tr('common.retry') : tr('stems.start')}
+              {status === 'failed' ? tr('common.retry') : tr(quick ? 'stems.startKaraoke' : 'stems.start')}
             </button>
+            {quick && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void start(track.id, true)}
+                className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-full bg-white/10 px-5 text-sm font-semibold hover:bg-white/15 disabled:opacity-50"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                {tr('stems.startMixer')}
+              </button>
+            )}
           </div>
         )}
 
@@ -200,7 +212,10 @@ function ReadyView({
   const nowId = usePlayer((s) => s.queue.items[s.queue.index]?.track.id)
   const enableMixer = useStems((s) => s.enableMixer)
   const setFullscreen = useUi((s) => s.setFullscreen)
-  const canMix = mixerReady(info) && nowId === track.id
+  const karaoke = stemsMixerKind(info) === 'karaoke'
+  const canMix = (karaoke ? karaokeReady(info) : mixerReady(info)) && nowId === track.id
+  const start = useStems((s) => s.start)
+  const busy = useStems((s) => s.busy[track.id] === true)
   return (
     <>
       <Badges info={info} />
@@ -269,10 +284,22 @@ function ReadyView({
           className="inline-flex h-10 items-center gap-2 self-start rounded-full bg-white/10 px-4 text-sm font-semibold hover:bg-white/15 disabled:opacity-40"
         >
           <SlidersHorizontal className="h-4 w-4" />
-          {stemsMixerKind() === 'karaoke' ? tr('stems.karaoke') : tr('stems.mixerOpen')}
+          {karaoke ? tr('stems.karaoke') : tr('stems.mixerOpen')}
         </button>
         {!canMix && <p className="text-xs text-fg-muted">{tr('stems.mixerPlayFirst')}</p>}
       </div>
+      {/* The quick karaoke separation has no instruments: offer the full one. */}
+      {!mixerReady(info) && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void start(track.id, true)}
+          className="inline-flex h-10 items-center gap-2 self-start rounded-full bg-white/10 px-4 text-sm font-semibold hover:bg-white/15 disabled:opacity-40"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
+          {tr('stems.full')}
+        </button>
+      )}
     </>
   )
 }

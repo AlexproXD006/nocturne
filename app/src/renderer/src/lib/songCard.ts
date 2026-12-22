@@ -1,6 +1,4 @@
-import { paintCardBackground, paletteFor } from './lyricCard'
-import { paletteAccent, type ImagePalette } from './color'
-import { storyColorsFromAccent, storyColorsFromPalette, type StoryColors } from './instagramStory'
+import { paintCardBackground } from './lyricCard'
 
 /**
  * "Share song" card (Midnight Glass look): large rounded cover with a soft shadow, title, artist, album and a
@@ -62,12 +60,6 @@ export function songCardLayout(variant: SongCardVariant): SongCardLayout {
     markY: h - (story ? 150 : 84),
     markSize: story ? 34 : 28
   }
-}
-
-/** Background colours: from the cover palette when it could be sampled, else deterministic from the song. */
-export function songCardColors(palette: ImagePalette | null, seed: string): StoryColors {
-  const accent = paletteAccent(palette, 'dominant')
-  return accent ? storyColorsFromAccent([accent.r, accent.g, accent.b]) : storyColorsFromPalette(paletteFor(seed))
 }
 
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

@@ -9,7 +9,7 @@
  * the canvas is never tainted and export keeps working.
  */
 
-import { analyzePixels, relativeLuminance, rgbString, toVivid, type ImagePalette, type Rgb } from './color'
+import { cardColorAt, cardScheme, type CardScheme } from './cardColors'
 
 /** One portrait format (4:5): it fills a feed post and sits well as a story sticker. */
 export const LYRIC_CARD_SIZE = { w: 1080, h: 1350 }
@@ -27,117 +27,52 @@ const FONT_STACK = `'Inter', 'Inter Variable', system-ui, -apple-system, 'Segoe 
 const PAD = 96
 const COVER = 148
 
-/** FNV-1a — stable across runs, so a track always maps to the same gradient. */
-function hashString(s: string): number {
-  let h = 2166136261
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return h >>> 0
-}
-
-export interface Palette {
-  from: string
-  to: string
-  hue: number
-}
-
-/** Two deterministic dark colors derived from the track for the background. */
-export function paletteFor(seed: string): Palette {
-  const hue = hashString(seed) % 360
-  const hue2 = (hue + 36) % 360
-  return {
-    from: `hsl(${hue}, 46%, 19%)`,
-    to: `hsl(${hue2}, 58%, 7%)`,
-    hue
-  }
-}
-
-/** Colours of a cover, or null when there is none or the canvas would be tainted. */
-export function samplePalette(cover: HTMLImageElement | null): ImagePalette | null {
-  if (!cover) return null
-  try {
-    const c = document.createElement('canvas')
-    c.width = c.height = 48
-    const ctx = c.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return null
-    ctx.drawImage(cover, 0, 0, 48, 48)
-    return analyzePixels(ctx.getImageData(0, 0, 48, 48).data)
-  } catch {
-    return null
-  }
-}
-
-/** The three colours a card is painted with: from the cover, else a vivid trio derived from the song. */
-export function cardColors(palette: ImagePalette | null, seed: string): [Rgb, Rgb, Rgb] {
-  const main = palette?.vibrant ?? palette?.dominant ?? palette?.muted ?? null
-  if (!main) {
-    // Night hues only (blue to magenta): Nocturne's own range, and none of them turns muddy.
-    const base = toVivid({ r: 200, g: 60, b: 60 }, 0.46, (205 + (hashString(seed) % 125)) / 360)
-    return [base, toVivid(base, 0.38, 0.11), toVivid(base, 0.3, -0.1)]
-  }
-  const second = palette?.dominant && palette.dominant !== main ? palette.dominant : main
-  return [toVivid(main, 0.5), toVivid(second, 0.4, second === main ? 0.09 : 0), toVivid(palette?.muted ?? main, 0.3, palette?.muted ? 0 : -0.08)]
-}
-
-/** How much black to lay over a background of this luminance so white text keeps a 4.5:1 contrast. */
-export function scrimFor(luminance: number): number {
-  const target = 0.18
-  if (luminance <= target) return 0.06
-  // Overlaying black in sRGB scales the value roughly as (1 - a)^2.2 in luminance.
-  return Math.min(0.6, Math.max(0.06, 1 - Math.pow(target / luminance, 1 / 2.2)))
-}
-
-/**
- * Background shared by the lyric and song cards: the cover itself, melted into soft colour, with the
- * artwork's strongest tones glowing through. No dark vignette: only the scrim that legibility needs.
- */
-export function paintCardBackground(ctx: CanvasRenderingContext2D, w: number, h: number, cover: HTMLImageElement | null, seed: string): void {
-  const [a, b, c] = cardColors(samplePalette(cover), seed)
-  const base = ctx.createLinearGradient(0, 0, w * 0.6, h)
-  base.addColorStop(0, rgbString(a))
-  base.addColorStop(0.55, rgbString(b))
-  base.addColorStop(1, rgbString(c))
-  ctx.fillStyle = base
-  ctx.fillRect(0, 0, w, h)
+/** The card's colours, from the cover when it can be read. */
+export function schemeFor(cover: HTMLImageElement | null, seed: string): CardScheme {
   if (cover) {
-    // Down to a few pixels and back up in steps: a blur every WebView supports (ctx.filter is missing on iOS).
     try {
-      let prev: CanvasImageSource = cover
-      for (const n of [96, 24, 8, 32, 128]) {
-        const step = document.createElement('canvas')
-        step.width = step.height = n
-        const sc = step.getContext('2d')
-        if (!sc) break
-        sc.imageSmoothingEnabled = true
-        sc.imageSmoothingQuality = 'high'
-        sc.drawImage(prev, 0, 0, n, n)
-        prev = step
+      const c = document.createElement('canvas')
+      c.width = c.height = 48
+      const ctx = c.getContext('2d', { willReadFrequently: true })
+      if (ctx) {
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(cover, 0, 0, 48, 48)
+        return cardScheme(ctx.getImageData(0, 0, 48, 48).data, seed)
       }
-      const side = Math.max(w, h) * 1.25
-      ctx.save()
-      ctx.globalAlpha = 0.55
-      ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(prev, (w - side) / 2, (h - side) / 2, side, side)
-      ctx.restore()
     } catch {
-      ctx.globalAlpha = 1
+      /* tainted canvas: fall through */
     }
   }
-  const blob = (x: number, y: number, r: number, col: Rgb, alpha: number): void => {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-    g.addColorStop(0, rgbString(col, alpha))
-    g.addColorStop(1, rgbString(col, 0))
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, w, h)
-  }
-  blob(w * 0.95, h * 0.08, w * 0.85, toVivid(a, 0.6), 0.7)
-  blob(w * 0.02, h * 0.62, w * 0.8, toVivid(b, 0.48), 0.5)
-  blob(w * 0.9, h, w * 0.8, toVivid(a, 0.42, 0.06), 0.5)
-  const lum = Math.max(relativeLuminance(toVivid(a, 0.54)), relativeLuminance(toVivid(b, 0.46)))
-  ctx.fillStyle = `rgba(0,0,0,${scrimFor(lum)})`
+  return cardScheme(null, seed)
+}
+
+/** Background shared by the lyric and song cards: painted small, point by point, and scaled up smoothly. */
+export function paintCardBackground(ctx: CanvasRenderingContext2D, w: number, h: number, cover: HTMLImageElement | null, seed: string): void {
+  const scheme = schemeFor(cover, seed)
+  const cols = 54
+  const rows = Math.max(2, Math.round((cols * h) / w))
+  const mid = cardColorAt(scheme, 0.4, 0.45)
+  ctx.fillStyle = `rgb(${mid.r}, ${mid.g}, ${mid.b})`
   ctx.fillRect(0, 0, w, h)
+  const small = document.createElement('canvas')
+  small.width = cols
+  small.height = rows
+  const sc = small.getContext('2d')
+  if (!sc) return
+  const img = sc.createImageData(cols, rows)
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      const { r, g, b } = cardColorAt(scheme, x / (cols - 1), y / (rows - 1))
+      img.data.set([r, g, b, 255], (y * cols + x) * 4)
+    }
+  sc.putImageData(img, 0, 0)
+  ctx.save()
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  // Half a cell of overscan: the edges would otherwise fade towards transparent.
+  const ox = w / cols / 2, oy = h / rows / 2
+  ctx.drawImage(small, -ox, -oy, w + 2 * ox, h + 2 * oy)
+  ctx.restore()
 }
 
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

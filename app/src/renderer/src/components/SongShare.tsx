@@ -5,12 +5,12 @@ import { api, platform, useSession } from '../services'
 import { useUi } from '../store/ui'
 import { useSongShare } from '../store/songShare'
 import { prefersReducedMotion, useSettings } from '../store/settings'
-import { usePalette } from '../hooks/useAccent'
 import { pickImage } from '../lib/url'
 import { cx } from './common'
-import { ensureCardFonts, loadCardImage } from '../lib/lyricCard'
+import { ensureCardFonts, loadCardImage, schemeFor } from '../lib/lyricCard'
 import { exportCard } from '../lib/cardExport'
-import { drawSongCard, songCardColors, type SongCardVariant } from '../lib/songCard'
+import { drawSongCard, type SongCardVariant } from '../lib/songCard'
+import { storyColorsOf } from '../lib/cardColors'
 import { canFetchShareLink, canNativeShareText, copyText, nativeShareText, shareUrlOf, songShareText } from '../lib/shareText'
 import { InstagramStoryButton } from './InstagramStoryButton'
 import type { ImageIntent } from '../platform'
@@ -68,8 +68,6 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
   const artist = track.artists.map((a) => a.name).join(', ')
   const album = track.album?.title
   const coverUrl = pickImage(track.artwork, 800)
-  const palette = usePalette(coverUrl)
-  const colors = useMemo(() => songCardColors(palette, `${title}|${artist}`), [palette, title, artist])
   const link = useShareLink(track.id)
   const url = link.status === 'done' ? link.url : null
   const text = songShareText(title, artist, url)
@@ -106,7 +104,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
     return () => {
       alive = false
     }
-  }, [variant, content, colors, coverVersion])
+  }, [variant, content, coverVersion])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -240,7 +238,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
             canvas={stickerCanvas}
             redrawWithoutImages={() => stickerRef.current && drawSongCard(stickerRef.current, 'square', content, null)}
             filename={filename}
-            colors={() => colors}
+            colors={() => storyColorsOf(schemeFor(coverRef.current, `${title}|${artist}`))}
             meta={meta}
             disabled={busy}
           />

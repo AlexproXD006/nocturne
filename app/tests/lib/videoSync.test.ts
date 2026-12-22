@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STALL_WINDOW_MS, STEP_UP_AFTER_MS, abrStall, abrStart, abrTick, ceilingIndex, needsRefresh, pickRendition, syncStep } from '@/lib/videoSync'
+import { STALL_WINDOW_MS, STEP_UP_AFTER_MS, abrStall, abrStart, abrTick, ceilingIndex, clipTime, needsRefresh, pickRendition, syncStep } from '@/lib/videoSync'
 
 const R = [144, 240, 360, 480, 720, 1080].map((height, i) => ({ height, fps: 30, bitrateKbps: [80, 160, 350, 700, 1500, 2800][i]!, url: `u${height}` }))
 
@@ -47,5 +47,16 @@ describe('video clock', () => {
     expect(needsRefresh('2026-01-01T06:00:00Z', now)).toBe(false)
     expect(needsRefresh('2026-01-01T00:04:00Z', now)).toBe(true)
     expect(needsRefresh('nope', now)).toBe(true)
+  })
+})
+
+describe('clip position for a library song', () => {
+  it('adds the offset of the part being played', () => {
+    const sync: [number, number][] = [[0, 30], [96, 41.5]]
+    expect(clipTime(sync, 0)).toBe(30)
+    expect(clipTime(sync, 95.9)).toBeCloseTo(125.9)
+    expect(clipTime(sync, 100)).toBe(141.5)
+    expect(clipTime([[0, -2.6]], 1)).toBeCloseTo(-1.6) // the song starts before the clip
+    expect(clipTime(undefined, 7)).toBe(7)
   })
 })
