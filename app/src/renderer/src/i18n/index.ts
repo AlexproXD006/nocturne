@@ -55,7 +55,9 @@ export function getLocale(): string {
 /** Applies a language preference: updates the active language, `<html lang>` and notifies subscribers. */
 export function setLanguagePref(pref: LanguagePref): void {
   const next = resolveLanguage(pref)
-  if (typeof document !== 'undefined') document.documentElement.lang = LANGUAGES[next].locale
+  // Writing `lang`, even with the same value, makes the browser restyle the whole page.
+  const root = typeof document === 'undefined' ? null : document.documentElement
+  if (root && root.lang !== LANGUAGES[next].locale) root.lang = LANGUAGES[next].locale
   if (next === current) return
   current = next
   fmtCache.clear()

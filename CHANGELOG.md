@@ -2,6 +2,17 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.8 — 2026-12-22
+
+**Letra correcta y volumen sin tirones** · android, windows, linux, ios
+
+### Correcciones
+
+- Mover el volumen con la letra en pantalla ya no da tirones
+- El verso que termina se atenúa en vez de desaparecer un instante
+- La letra de tu servidor manda sobre la que encuentra la app, también la que corrige cada usuario
+- Fuera las traducciones pegadas a cada verso en algunas letras
+
 ## 1.1.7 — 2026-12-22
 
 **Registro, fotos de perfil y orden en las listas** · android, windows, linux, ios

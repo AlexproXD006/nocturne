@@ -58,8 +58,13 @@ describe('resolveLyrics offset and admin priority', () => {
     expect(r).toMatchObject({ kind: 'plain', source: 'server' })
   })
 
-  it('a non-admin server LRC still loses to LRCLIB', async () => {
-    const r = await resolveLyrics(track('t1'), mk({ synced: '[00:02.00] file', plain: null }))
-    expect(r).toMatchObject({ source: 'lrclib' })
+  it('what a user saved in the editor beats LRCLIB too, timed or not', async () => {
+    expect(await resolveLyrics(track('t1'), mk({ synced: '[00:02.00] fixed', plain: null, source: 'user' }))).toMatchObject({ kind: 'synced', source: 'server' })
+    expect(await resolveLyrics(track('t1'), mk({ synced: null, plain: 'fixed', source: 'user' }))).toMatchObject({ kind: 'plain', source: 'server' })
+  })
+
+  it('lyrics the server found by itself: timed ones win, plain ones do not', async () => {
+    expect(await resolveLyrics(track('t1'), mk({ synced: '[00:02.00] file', plain: null }))).toMatchObject({ source: 'server' })
+    expect(await resolveLyrics(track('t1'), mk({ synced: null, plain: 'file' }))).toMatchObject({ source: 'lrclib' })
   })
 })

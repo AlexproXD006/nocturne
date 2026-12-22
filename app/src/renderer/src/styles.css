@@ -518,7 +518,9 @@ textarea {
   background-image: linear-gradient(90deg, #fff var(--p, 0%), rgb(255 255 255 / 0.55) calc(var(--p, 0%) + 8%));
   -webkit-background-clip: text;
   background-clip: text;
-  color: transparent;
+  /* Not `color: transparent`: the colour is animated, so the line that ends would fade in from invisible. */
+  color: #fff;
+  -webkit-text-fill-color: transparent;
 }
 
 .hide-scrollbar {

@@ -210,8 +210,9 @@ class LrcRecord:
     @classmethod
     def from_api(cls, d: dict) -> "LrcRecord":
         dur = d.get("duration")
-        synced = (d.get("syncedLyrics") or "").strip() or None
-        plain = (d.get("plainLyrics") or "").strip() or None
+        from .lyrics_search import drop_glued_translation
+        synced = drop_glued_translation((d.get("syncedLyrics") or "").strip()) or None
+        plain = drop_glued_translation((d.get("plainLyrics") or "").strip()) or None
         return cls(
             id=d.get("id"),
             title=d.get("trackName") or d.get("name") or "",

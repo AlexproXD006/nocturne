@@ -163,7 +163,11 @@ interface SettingsStore extends Settings {
 export const useSettings = create<SettingsStore>((set, get) => ({
   ...loadInitial(),
   update(patch) {
-    const next = sanitizeSettings({ ...pick(get()), ...patch })
+    const prev = get()
+    const next = sanitizeSettings({ ...pick(prev), ...patch })
+    // sanitizeSettings builds new objects: keep the old ones when equal, so their subscribers do not re-render.
+    if (JSON.stringify(next.adaptive) === JSON.stringify(prev.adaptive)) next.adaptive = prev.adaptive
+    if (JSON.stringify(next.clear) === JSON.stringify(prev.clear)) next.clear = prev.clear
     set(next)
     writeJson(KEY, next)
     setLanguagePref(next.language)

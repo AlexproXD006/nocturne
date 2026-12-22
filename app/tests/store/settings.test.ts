@@ -100,6 +100,19 @@ describe('useSettings', () => {
     expect(useSettings.getState()).toMatchObject({ volume: 0.2, muted: true })
   })
 
+  it('leaves the rest untouched when one value changes: same objects, no write to <html lang>', async () => {
+    const { adaptive, clear } = useSettings.getState()
+    const writes: unknown[] = []
+    const mo = new MutationObserver((l) => writes.push(...l))
+    mo.observe(document.documentElement, { attributes: true })
+    useSettings.getState().update({ volume: 0.4 })
+    writes.push(...mo.takeRecords())
+    mo.disconnect()
+    expect(writes).toEqual([])
+    expect(useSettings.getState().adaptive).toBe(adaptive)
+    expect(useSettings.getState().clear).toBe(clear)
+  })
+
   it('rejects invalid patches by falling back to defaults per field', () => {
     useSettings.getState().update({ visualizer: 'nope' as never, crossfade: Number.NaN })
     expect(useSettings.getState()).toMatchObject({ visualizer: 'aurora', crossfade: 0 })

@@ -27,6 +27,7 @@ import { createLikeQueue } from './lib/offline/pendingLikes'
 import { isNetworkFailure } from './lib/offline/connectivity'
 import { t as tr } from './i18n'
 import { isStreamed } from './lib/streamed'
+import { createLastValueSaver } from './lib/lastValue'
 import type { Track, ServerLyrics, PlaylistDetail, AlbumDetail } from './api/types'
 import type { CollectionKind } from './lib/offline/sync'
 
@@ -172,6 +173,10 @@ if (platform.nativePlayer) {
 const nativePlayer = platform.nativePlayer ?? null
 let nativeEngine: NativeEngine | null = null
 
+/** Dragging the volume sends dozens of values a second; the settings only need the last one. */
+const volumeSaver = createLastValueSaver<{ volume: number; muted: boolean }>((v) => useSettings.getState().update(v))
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pagehide', volumeSaver.flush)
+
 export const usePlayer = createPlayerStore({
   native: nativePlayer ?? undefined,
   onNativeTime: (position, duration) => nativeEngine?.mirror(position, duration),
@@ -207,7 +212,7 @@ export const usePlayer = createPlayerStore({
   saveSession: storeSavedSession,
   initialVolume: useSettings.getState().volume,
   initialMuted: useSettings.getState().muted,
-  onVolumeChange: (volume, muted) => useSettings.getState().update({ volume, muted }),
+  onVolumeChange: (volume, muted) => volumeSaver.push({ volume, muted }),
   onError: (message) => useUi.getState().toast(message, 'error')
 })
 

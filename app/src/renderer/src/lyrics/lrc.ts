@@ -48,6 +48,16 @@ function fractionToMs(frac: string | undefined): number {
 }
 
 /**
+ * Some LRCLIB entries carry a translation glued to every line ("Baby, vuelve^Baby, come back").
+ * Keeps the original. A lone "^" in a song is left alone.
+ */
+export function dropGluedTranslation<T extends { text: string; words?: unknown }>(lines: T[]): T[] {
+  const glued = lines.filter((l) => /^[^^]+\^[^^]+$/.test(l.text)).length
+  if (glued < 3 || glued < lines.filter((l) => l.text).length * 0.2) return lines
+  return lines.map((l) => (l.words || !l.text.includes('^') ? l : { ...l, text: l.text.slice(0, l.text.indexOf('^')).trim() }))
+}
+
+/**
  * Parses LRC text. Supports multiple timestamps per line, 1–3 digit fractions,
  * the [offset:+/-ms] tag, and ignores metadata tags ([ar:], [ti:] …).
  * Lines are returned sorted by time; empty timed lines are kept as instrumental gaps.
@@ -110,7 +120,7 @@ export function parseLrc(input: string | null | undefined): ParsedLyrics {
   lines.sort((a, b) => a.time - b.time)
   // Drop trailing empty lines; collapse consecutive empty lines.
   const cleaned: LyricLine[] = []
-  for (const l of lines) {
+  for (const l of dropGluedTranslation(lines)) {
     const prev = cleaned[cleaned.length - 1]
     if (!l.text && prev && !prev.text) continue
     cleaned.push(l)
@@ -179,7 +189,7 @@ export function parsePlain(input: string | null | undefined): ParsedLyrics {
     .map((t) => ({ time: 0, text: t.trim() }))
   while (lines.length && !lines[0]!.text) lines.shift()
   while (lines.length && !lines[lines.length - 1]!.text) lines.pop()
-  return { lines, synced: false }
+  return { lines: dropGluedTranslation(lines), synced: false }
 }
 
 /** Index of the line active at `timeMs` (binary search). -1 before the first line. */

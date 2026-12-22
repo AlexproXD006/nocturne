@@ -358,6 +358,21 @@ def _is_junk(line: str) -> bool:
     return bool(t) and (t.lower() in _LANGS or any(rx.match(t) for rx in _JUNK_FULL))
 
 
+_GLUED_RE = re.compile(r"^((?:\[[^\]]*\]\s*)*[^\^\[\]][^\^]*)\^[^\^]+$")
+
+
+def drop_glued_translation(text: Optional[str]) -> Optional[str]:
+    """Some LRCLIB entries carry a translation glued to every line ("Baby, vuelve^Baby, come back"): keeps the
+    original. A lone "^" in a song is left alone. Works on plain and LRC text."""
+    if not text or "^" not in text:
+        return text
+    lines = text.splitlines()
+    glued = sum(1 for ln in lines if _GLUED_RE.match(ln.strip()))
+    if glued < 3 or glued < 0.2 * sum(1 for ln in lines if ln.strip()):
+        return text
+    return "\n".join(ln.split("^", 1)[0].rstrip() for ln in lines)
+
+
 def clean_lyrics(text: str, title: Optional[str] = None) -> list[str]:
     """Clean plain lyrics; returns lines (an empty string is a paragraph break).
     Consecutive duplicate lines are kept; parenthesised backing vocals are kept."""
@@ -584,9 +599,9 @@ async def search_lrclib(query: str, *, raise_errors: bool = False) -> list[Hit]:
         d, title, artist, cov, extras = best
         lines: list[dict] = []
         if str(d.get("syncedLyrics") or "").strip():
-            lines = clean_timed(parse_lrc(d["syncedLyrics"]))
+            lines = clean_timed(parse_lrc(drop_glued_translation(d["syncedLyrics"])))
         if not any(l["text"] for l in lines) and str(d.get("plainLyrics") or "").strip():
-            lines = plain_to_lines(clean_lyrics(d["plainLyrics"], title))
+            lines = plain_to_lines(clean_lyrics(drop_glued_translation(d["plainLyrics"]), title))
         if not any(l["text"].strip() for l in lines):
             return []
         return [Hit("lrclib", title, artist, lines, cov, extras)]

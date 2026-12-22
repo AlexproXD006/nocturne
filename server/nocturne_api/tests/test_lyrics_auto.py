@@ -456,3 +456,13 @@ def test_downloader_no_longer_invents_timestamps(tmp_path):
     assert not (tmp_path / "song.lrc").exists()
     p = downloader.save_lyrics_file(str(audio), "A", "T", "[00:01.20] line one\n[00:04.50] line two")
     assert p and "[00:01.20] line one" in (tmp_path / "song.lrc").read_text(encoding="utf-8")
+
+
+def test_translation_glued_to_each_line_is_dropped():
+    from nocturne_api.lyrics_auto import LrcRecord
+    from nocturne_api.lyrics_search import drop_glued_translation as drop
+    lrc = "[00:01.00] Hoy te vi^I saw you\n[00:02.00] Baby\n[00:03.00] No debo^I shouldn't\n[00:04.00]\n[00:05.00] Tú y yo^You and I"
+    rec = LrcRecord.from_api({"syncedLyrics": lrc, "plainLyrics": "a^b\nc^d\ne^f"})
+    assert rec.synced == "[00:01.00] Hoy te vi\n[00:02.00] Baby\n[00:03.00] No debo\n[00:04.00]\n[00:05.00] Tú y yo"
+    assert rec.plain == "a\nc\ne"
+    assert drop("x^2 = 4\nuno\ndos\ntres") == "x^2 = 4\nuno\ndos\ntres" and drop(None) is None and drop("^^") == "^^"

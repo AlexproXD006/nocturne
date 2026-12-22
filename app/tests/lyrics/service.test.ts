@@ -40,15 +40,15 @@ describe('resolveLyrics', () => {
     expect(d.find).toHaveBeenCalledWith({ title: 'Title t1', artist: '', album: undefined, duration: undefined }, expect.any(AbortSignal))
   })
 
-  it('LRCLIB synced wins over server LRC (the server is asked in parallel)', async () => {
+  it('the synced lyrics of the server win over the app own LRCLIB match', async () => {
     const d = deps({ kind: 'synced', text: SYNCED, plain: 'x', source: 'lrclib' }, { synced: '[00:00.00] server', plain: null })
     const r = await resolveLyrics(track('t1'), d)
-    expect(r).toMatchObject({ kind: 'synced', source: 'lrclib' })
-    expect(r.kind === 'synced' && r.parsed.lines.map((l) => l.text)).toEqual(['one', 'two'])
+    expect(r).toMatchObject({ kind: 'synced', source: 'server' })
+    expect(r.kind === 'synced' && r.parsed.lines.map((l) => l.text)).toEqual(['server'])
   })
 
   it('instrumental from LRCLIB is final', async () => {
-    const d = deps({ kind: 'instrumental', source: 'lrclib' }, { synced: SYNCED, plain: null })
+    const d = deps({ kind: 'instrumental', source: 'lrclib' }, { synced: null, plain: 'x' })
     expect(await resolveLyrics(track('t1'), d)).toEqual({ kind: 'instrumental', source: 'lrclib' })
   })
 
@@ -153,7 +153,7 @@ describe('resolveLyrics', () => {
     it('propagates aborts from LRCLIB', async () => {
       const ctrl = new AbortController()
       const err = new DOMException('aborted', 'AbortError')
-      const d = deps(err, { synced: SYNCED, plain: null })
+      const d = deps(err, { synced: null, plain: null })
       d.find.mockImplementation(async () => {
         ctrl.abort()
         throw err
@@ -235,11 +235,12 @@ describe('resolveLyrics', () => {
   })
 
   describe('resolution order without TTML', () => {
-    it('LRCLIB synced > server LRC > LRCLIB plain > server plain', async () => {
+    it('server LRC > LRCLIB synced > LRCLIB plain > server plain', async () => {
       const lrclibSynced: LrclibResult = { kind: 'synced', text: '[00:01.00] l', plain: null, source: 'lrclib' }
       const lrclibPlain: LrclibResult = { kind: 'plain', text: 'lp', source: 'lrclib' }
       const srv = { synced: '[00:01.00] s', plain: 'sp' }
-      expect(await resolveLyrics(track('t1'), deps(lrclibSynced, srv))).toMatchObject({ kind: 'synced', source: 'lrclib' })
+      expect(await resolveLyrics(track('t1'), deps(lrclibSynced, srv))).toMatchObject({ kind: 'synced', source: 'server' })
+      expect(await resolveLyrics(track('t1'), deps(lrclibSynced, { synced: null, plain: 'sp' }))).toMatchObject({ kind: 'synced', source: 'lrclib' })
       expect(await resolveLyrics(track('t1'), deps(lrclibPlain, srv))).toMatchObject({ kind: 'synced', source: 'server' })
       expect(await resolveLyrics(track('t1'), deps(lrclibPlain, { synced: null, plain: 'sp' }))).toMatchObject({ kind: 'plain', source: 'lrclib' })
       expect(await resolveLyrics(track('t1'), deps({ kind: 'none' }, { synced: null, plain: 'sp' }))).toMatchObject({ kind: 'plain', source: 'server' })

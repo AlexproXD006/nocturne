@@ -39,9 +39,10 @@ function child(parent: AbortSignal | undefined): AbortController {
 
 /**
  * Resolution order:
- *  1. TTML stored on the server (word- or line-synced, admin-curated), then admin-stored LRC / plain text
- *  2. LRCLIB synced (line)
- *  3. LRC stored on the server
+ *  1. TTML stored on the server (word- or line-synced, admin-curated), then LRC / plain text saved by a person
+ *  2. any other synced lyrics of the server: it already chose among LRCLIB's versions, and it is what the editor,
+ *     the translation and the other devices show
+ *  3. LRCLIB synced (line), asked by the app itself
  *  4. plain text: LRCLIB first, else the server's (a stored untimed TTML counts as server plain)
  *  5. instrumental / none
  * The server and LRCLIB are queried in parallel; a failure of either never blocks the other.
@@ -81,18 +82,18 @@ async function resolveSources(track: Track, deps: LyricsDeps, signal: AbortSigna
     if (parsed.lines.length) ttmlPlain = { kind: 'plain', parsed, source: 'ttml' }
   }
 
-  // 1b. Admin-stored LRC / plain text also beats LRCLIB.
-  if (sv?.source === 'admin') {
-    const synced = parseLrc(sv.synced)
-    if (synced.synced && synced.lines.length) {
-      lrcCtrl.abort()
-      return { kind: 'synced', parsed: synced, source: 'server' }
-    }
-    const plain = parsePlain(sv.plain)
-    if (plain.lines.length) {
-      lrcCtrl.abort()
-      return { kind: 'plain', parsed: plain, source: 'server' }
-    }
+  // 1b. Saved by a person (admin or user), or 2. synced lyrics the server found: both beat LRCLIB.
+  const saved = sv?.source === 'admin' || sv?.source === 'user'
+  const synced = parseLrc(sv?.synced)
+  if (synced.synced && synced.lines.length) {
+    lrcCtrl.abort()
+    return { kind: 'synced', parsed: synced, source: 'server' }
+  }
+  const plain = parsePlain(sv?.plain)
+  const serverPlain: Lyrics = plain.lines.length ? { kind: 'plain', parsed: plain, source: 'server' } : { kind: 'none' }
+  if (saved && serverPlain.kind !== 'none') {
+    lrcCtrl.abort()
+    return serverPlain
   }
 
   const lr = await lrclibP
@@ -108,14 +109,6 @@ async function resolveSources(track: Track, deps: LyricsDeps, signal: AbortSigna
     lrclibPlain = { kind: 'plain', parsed: parsePlain(r.text), source: 'lrclib' }
   } else if (r?.kind === 'instrumental') {
     return { kind: 'instrumental', source: 'lrclib' }
-  }
-
-  let serverPlain: Lyrics = { kind: 'none' }
-  if (sv) {
-    const synced = parseLrc(sv.synced)
-    if (synced.synced && synced.lines.length) return { kind: 'synced', parsed: synced, source: 'server' }
-    const plain = parsePlain(sv.plain)
-    if (plain.lines.length) serverPlain = { kind: 'plain', parsed: plain, source: 'server' }
   }
 
   if (ttmlPlain.kind !== 'none') return ttmlPlain
