@@ -2,6 +2,32 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6 — 2026-12-22
+
+**Vídeos, karaoke, mezclador y Clear Glass** · android, windows, linux, ios
+
+### Novedades
+
+- Vídeo: el videoclip oficial mientras suena la canción, sincronizado aunque tenga intro, también a pantalla completa
+- Streaming desde YouTube (lo activa el administrador): busca, escucha al momento y guarda lo que te guste
+- Karaoke y mezclador de voz, batería, bajo y otros, también en Android, con una separación de mucha más calidad y más rápida
+- Tema Clear Glass, claro u oscuro, con el color de la portada
+- Listas públicas o privadas: compártelas con un enlace
+- Importar de Spotify pegando el enlace de una lista pública, sin conectar ninguna cuenta
+- Animaciones que siguen el ritmo real de cada canción
+- Tarjeta de letra nueva, con los colores de la portada
+- Android: widget con la letra en tiempo real
+- Android y Windows: la app se actualiza sola desde el aviso
+- Guardar MP3 en el dispositivo
+
+### Correcciones
+
+- Las canciones empiezan antes, sobre todo con datos móviles
+- El karaoke ya no se corta ni da tirones
+- Títulos y artistas invertidos al guardar desde YouTube
+- La web ya no se queda en blanco tras actualizar el servidor
+- Textos partidos, solapados o descentrados en varias pantallas
+
 ## 1.1.6-beta.11 — 2026-12-22
 
 **Videoclips, mezclador en Android y Spotify por enlace** · android, windows, linux, ios
