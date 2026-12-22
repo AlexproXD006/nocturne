@@ -628,6 +628,15 @@ _MIGRATIONS: list[tuple[int, str]] = [
         );
         CREATE INDEX IF NOT EXISTS idx_v1_yt_usage ON v1_yt_usage(user_id, kind, at);
     """),
+    # 21: public playlists (nocturne_api/shared_playlists.py); no row = private
+    (21, """
+        CREATE TABLE IF NOT EXISTS v1_playlist_shares (
+            playlist_id TEXT PRIMARY KEY,
+            token       TEXT NOT NULL UNIQUE,
+            created_by  TEXT,
+            created_at  TEXT NOT NULL
+        );
+    """),
 ]
 
 def migrate() -> None:

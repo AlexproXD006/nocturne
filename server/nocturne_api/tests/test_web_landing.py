@@ -210,3 +210,21 @@ async def test_old_release_assets_still_served(tmp_path):
         assert r.status_code == 200 and r.text == "index-old.js" and "immutable" in r.headers["cache-control"]
         assert (await c.get("/app/assets/missing.js")).status_code == 404
         assert (await c.get("/app/assets/..%2F..%2Fsecret.txt")).text != "no"   # traversal never leaks a file
+
+
+async def test_english_landing_has_its_own_address(tmp_path):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from nocturne_api.web import mount_landing
+
+    (tmp_path / "index.html").write_text("<html lang=es>hola")
+    app = FastAPI()
+    mount_landing(app, str(tmp_path))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as c:
+        r = await c.get("/en")
+        assert r.status_code == 302 and r.headers["location"] == "/"      # no English build installed
+        (tmp_path / "en").mkdir()
+        (tmp_path / "en" / "index.html").write_text("<html lang=en>hello")
+        r = await c.get("/en")
+        assert r.status_code == 200 and "hello" in r.text and r.headers["cache-control"] == "no-cache"
+        assert "hola" in (await c.get("/")).text

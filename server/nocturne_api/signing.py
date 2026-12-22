@@ -102,6 +102,23 @@ def verify_youtube_stream(video_id: str, user_id: str, sig: str, exp: str) -> bo
     return verify_media_url(_yt_path(video_id, user_id), sig, exp)
 
 
+def _yt_video_path(video_id: str, height: int, user_id: str) -> str:
+    return f"/v1/youtube/{video_id}/video/{int(height)}|{user_id}"
+
+
+def sign_youtube_video_url(video_id: str, height: int, user_id: str) -> tuple[str, str]:
+    """Video-only rendition `height` of a YouTube video, proxied by the server. Returns (url, expires_at_iso)."""
+    from datetime import datetime, timezone
+    exp = int(time.time()) + _YT_STREAM_TTL
+    sig = _sign(config.MEDIA_SECRET, _yt_video_path(video_id, height, user_id), exp)
+    url = f"{config.PUBLIC_URL}/v1/youtube/{video_id}/video/{int(height)}?u={user_id}&sig={sig}&exp={exp}"
+    return url, datetime.fromtimestamp(exp, tz=timezone.utc).isoformat()
+
+
+def verify_youtube_video(video_id: str, height: int, user_id: str, sig: str, exp: str) -> bool:
+    return verify_media_url(_yt_video_path(video_id, height, user_id), sig, exp)
+
+
 def sign_youtube_art_url(video_id: str, size: int = 640) -> str:
     exp = _stable_art_exp()
     sig = _sign(config.MEDIA_SECRET, f"/v1/youtube/{video_id}/art", exp)

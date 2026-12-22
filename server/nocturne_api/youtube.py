@@ -256,26 +256,58 @@ def _search_raw(query: str, n: int) -> list[dict]:
     return list((info or {}).get("entries") or [])
 
 
-def _resolve_raw(video_id: str, fmt: str) -> dict:
-    """Best audio-only format for `fmt` ("m4a" | "opus" | "any"). Returns the info dict of
-    the chosen format plus title/channel/duration."""
+# YouTube answers each of its own apps differently, and some hand out URLs that googlevideo then refuses
+# (HTTP 403). So the clients are tried in order and a URL counts only once it has really answered.
+CLIENTS: tuple[Optional[tuple[str, ...]], ...] = (("visionos",), None)     # None: yt-dlp's own default mix
+
+
+def _probe(url: str, headers: dict) -> bool:
+    import httpx
+    try:
+        r = httpx.get(url, headers={**(headers or {}), "Range": "bytes=0-1"}, timeout=8, follow_redirects=True)
+        return r.status_code in (200, 206)
+    except httpx.HTTPError:
+        return False
+
+
+def _extract(video_id: str, sel: str, url_of: Any) -> dict:
+    """Info dict from the first client whose URL (picked by `url_of(info)` -> (url, headers)) really plays."""
     import yt_dlp  # type: ignore
-    sel = {"m4a": "bestaudio[ext=m4a]/bestaudio", "opus": "bestaudio[ext=webm]/bestaudio"}.get(fmt, "bestaudio")
-    # One YoutubeDL per worker thread and format, reused (its caches survive between calls), and no
-    # DASH/HLS manifests or translated subtitles (we only use the plain audio formats): ~0.3 s faster.
+    # One YoutubeDL per worker thread, selection and client, reused (its caches survive between calls), and no
+    # DASH/HLS manifests or translated subtitles (only plain formats are used): ~0.3 s faster.
     ydls = getattr(_tl, "ydls", None)
     if ydls is None:
         ydls = _tl.ydls = {}
-    y = ydls.get(sel)
-    if y is None:
-        y = ydls[sel] = yt_dlp.YoutubeDL({**_ydl_base(), "format": sel,
-                                          "extractor_args": {"youtube": {"skip": ["dash", "hls", "translated_subs"]}}})
-    try:
-        info = y.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-    except Exception:
-        ydls.pop(sel, None)   # a failed instance is not reused
-        raise
-    return info or {}
+    error: Optional[Exception] = None
+    info: dict = {}
+    for client in CLIENTS:
+        key = (sel, client)
+        y = ydls.get(key)
+        if y is None:
+            args: dict[str, Any] = {"skip": ["dash", "hls", "translated_subs"]}
+            if client:
+                args["player_client"] = list(client)
+            y = ydls[key] = yt_dlp.YoutubeDL({**_ydl_base(), "format": sel, "extractor_args": {"youtube": args}})
+        try:
+            info = y.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False) or {}
+        except Exception as e:
+            ydls.pop(key, None)   # a failed instance is not reused
+            error = e
+            continue
+        url, headers = url_of(info)
+        if url and _probe(url, headers):
+            return info
+        logger.info("youtube %s: %s URL refused, trying the next client", video_id, client[0] if client else "default")
+    if error is not None:
+        raise error
+    raise YoutubeError("YouTube refused the stream.", 502, "upstream_error")
+
+
+def _resolve_raw(video_id: str, fmt: str) -> dict:
+    """Best audio-only format for `fmt` ("m4a" | "opus" | "any"). Returns the info dict of
+    the chosen format plus title/channel/duration."""
+    sel = {"m4a": "bestaudio[ext=m4a]/bestaudio", "opus": "bestaudio[ext=webm]/bestaudio"}.get(fmt, "bestaudio")
+    return _extract(video_id, sel, lambda i: (i.get("url"), i.get("http_headers")))
 
 
 _tl = threading.local()
@@ -481,6 +513,105 @@ async def resolve(video_id: str, fmt: str = "m4a", force: bool = False) -> Resol
         return r
 
 
+# ── Video (watch the clip while the audio keeps playing) ─────────────────────
+# The app plays a muted <video> that follows the audio clock, so only VIDEO-ONLY renditions are needed:
+# YouTube's adaptive H.264 MP4 streams (avc1 plays everywhere: Chromium/Electron, Android WebView, Safari/iOS).
+# Like the audio they are proxied (googlevideo URLs are bound to the server's IP) and re-resolved on expiry.
+
+VIDEO_HEIGHTS = (144, 240, 360, 480, 720, 1080)
+
+
+class VideoRendition:
+    def __init__(self, url: str, headers: dict, size: int, height: int, fps: int, bitrate: int, expires: float):
+        self.url, self.headers, self.size = url, headers, size
+        self.height, self.fps, self.bitrate, self.expires = height, fps, bitrate, expires
+
+    mime = "video/mp4"
+
+
+_videos: dict[str, list[VideoRendition]] = {}
+
+
+def _url_expiry(url: str) -> float:
+    try:
+        exp = float(parse_qs(urlparse(url).query).get("expire", [0])[0])
+    except ValueError:
+        exp = 0
+    return min(exp or time.time() + 5 * 3600, time.time() + 5 * 3600) - RESOLVE_MARGIN
+
+
+def pick_renditions(formats: list[dict]) -> list[VideoRendition]:
+    """One video-only H.264 MP4 rendition per standard height (the highest bitrate, at most 30 fps unless
+    only a 60 fps one exists), sorted by height. Muxed (audio+video) and DASH/HLS formats are ignored."""
+    best: dict[int, tuple[tuple, VideoRendition]] = {}
+    for f in formats or []:
+        url = f.get("url") or ""
+        if not url or (f.get("protocol") or "https") not in ("https", "http"):
+            continue
+        if not str(f.get("vcodec") or "").startswith("avc1") or (f.get("acodec") or "none") != "none":
+            continue
+        if (f.get("ext") or "") != "mp4":
+            continue
+        h = int(f.get("height") or 0)
+        if h not in VIDEO_HEIGHTS:
+            continue
+        size = 0
+        for cand in (parse_qs(urlparse(url).query).get("clen", [None])[0], f.get("filesize"), f.get("filesize_approx")):
+            try:
+                size = int(cand) if cand else 0
+            except (TypeError, ValueError):
+                size = 0
+            if size:
+                break
+        if not size:
+            continue
+        fps = int(f.get("fps") or 30)
+        tbr = int(f.get("tbr") or 0)
+        r = VideoRendition(url, dict(f.get("http_headers") or {}), size, h, fps, tbr, _url_expiry(url))
+        rank = (fps <= 30, tbr)
+        if h not in best or rank > best[h][0]:
+            best[h] = (rank, r)
+    return [best[h][1] for h in sorted(best)]
+
+
+def _resolve_video_raw(video_id: str) -> dict:
+    def url_of(info: dict) -> tuple[Optional[str], Optional[dict]]:
+        r = pick_renditions(info.get("formats") or [])
+        return (r[0].url, r[0].headers) if r else (None, None)
+    # "bestvideo/best": a selection that always matches; only info["formats"] is used.
+    return _extract(video_id, "bestvideo/best", url_of)
+
+
+async def resolve_video(video_id: str, force: bool = False) -> list[VideoRendition]:
+    """Video-only renditions of a YouTube video (cached until the first one expires)."""
+    if not VIDEO_ID_RE.match(video_id):
+        raise YoutubeError("Invalid video id.", 400, "bad_request")
+    lock = _locks.setdefault((video_id, "video"), asyncio.Lock())
+    async with lock:
+        cur = _videos.get(video_id)
+        if cur and not force and min(r.expires for r in cur) > time.time():
+            return cur
+        try:
+            info = await asyncio.to_thread(_resolve_video_raw, video_id)
+        except YoutubeError:
+            raise
+        except Exception as e:  # yt-dlp DownloadError & friends
+            logger.warning("video resolve %s failed: %s", video_id, type(e).__name__)
+            raise YoutubeError("This video cannot be played (unavailable or restricted).", 502, "unresolvable") from None
+        rends = pick_renditions(info.get("formats") or [])
+        if len(_videos) > 200:
+            _videos.clear()
+        _videos[video_id] = rends
+        return rends
+
+
+async def video_rendition(video_id: str, height: int, force: bool = False) -> VideoRendition:
+    for r in await resolve_video(video_id, force=force):
+        if r.height == height:
+            return r
+    raise YoutubeError("This video quality is not available.", 404, "not_found")
+
+
 # ── Warm-up: resolve likely picks ahead of the tap ───────────────────────────
 # Resolving a video (yt-dlp extraction) is most of the ~2.7 s before the first byte. After a search the
 # first results are resolved in the background (3 at a time) so a tap on one starts in well under a second.
@@ -635,9 +766,11 @@ def start_cache_fill(video_id: str, fmt: str) -> None:
 
 # ── Proxy ────────────────────────────────────────────────────────────────────
 
-async def proxy_range(video_id: str, fmt: str, r: Resolved, start: int, end: int) -> tuple[bytes, AsyncIterator[bytes]]:
+async def proxy_range(video_id: str, fmt: str, r: Any, start: int, end: int,
+                      refresh: Optional[Any] = None) -> tuple[bytes, AsyncIterator[bytes]]:
     """(first chunk, async iterator of the rest) for bytes start..end inclusive. The first chunk is
-    fetched eagerly so an expired URL is re-resolved BEFORE response headers go out."""
+    fetched eagerly so an expired URL is re-resolved BEFORE response headers go out. `r` is a Resolved
+    (audio) or a VideoRendition; `refresh()` re-resolves it (default: the audio of `fmt`)."""
     state = {"r": r}
 
     async def fetch(a: int, b: int) -> bytes:
@@ -648,7 +781,7 @@ async def proxy_range(video_id: str, fmt: str, r: Resolved, start: int, end: int
             except UpstreamExpired:
                 if attempt:
                     raise YoutubeError("YouTube refused the stream.", 502, "upstream_error") from None
-                state["r"] = await resolve(video_id, fmt, force=True)
+                state["r"] = await (refresh() if refresh else resolve(video_id, fmt, force=True))
         raise AssertionError
 
     def span(pos: int, i: int) -> int:

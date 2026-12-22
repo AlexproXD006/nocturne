@@ -23,6 +23,8 @@ pytube==15.0.0
 
 # Nocturne API: auth tokens, password hashing, artwork resizing
 PyJWT==2.15.1
+# Beat and bass maps for the apps' animations (nocturne_api/pulse.py)
+numpy>=2
 argon2-cffi==25.1.0
 pillow==13.0.0
 

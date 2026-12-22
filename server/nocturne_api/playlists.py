@@ -12,6 +12,7 @@ Rules
     admin through NOVA): visible to everyone, editable only by admins.
   * owner_id set                   -> private playlist: visible to its owner and to
     admins, editable by the same people.
+  * A row in v1_playlist_shares -> public: anyone with its link can see it (read only).
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+from . import config
 from .db import connect
 from .mapping import _art_images
 
@@ -115,6 +117,18 @@ def owner_of(meta: Optional[dict]) -> Optional[str]:
 def can_view(account: dict, meta: Optional[dict]) -> bool:
     owner = owner_of(meta)
     return owner is None or owner == account["id"] or is_admin(account)
+
+
+def share_tokens(playlist_ids: Iterable[str]) -> dict[str, str]:
+    """{playlist id: token} of the public ones among `playlist_ids`."""
+    ids = list(playlist_ids)
+    out: dict[str, str] = {}
+    with connect() as conn:
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            out.update((r[0], r[1]) for r in conn.execute(
+                f"SELECT playlist_id, token FROM v1_playlist_shares WHERE playlist_id IN ({','.join('?' * len(chunk))})", chunk))
+    return out
 
 
 def can_edit(account: dict, meta: Optional[dict]) -> bool:
@@ -351,6 +365,7 @@ def delete(playlist_id: str) -> None:
     nova_db.delete_playlist(playlist_id)
     with connect() as conn:
         conn.execute("DELETE FROM v1_playlist_meta WHERE playlist_id=?", (playlist_id,))
+        conn.execute("DELETE FROM v1_playlist_shares WHERE playlist_id=?", (playlist_id,))
 
 
 # ---------------------------------------------------------------------------
@@ -400,7 +415,7 @@ def _artwork(covers: list[tuple[str, str]]) -> list[dict]:
 
 
 def to_wire(row: dict, meta: Optional[dict], account: dict, summary: Optional[dict] = None,
-            names: Optional[dict] = None) -> dict:
+            names: Optional[dict] = None, shares: Optional[dict] = None) -> dict:
     if summary is None:
         summary = _summaries([row["id"]])[row["id"]]
     owner = owner_of(meta)
@@ -414,6 +429,11 @@ def to_wire(row: dict, meta: Optional[dict], account: dict, summary: Optional[di
     desc = (meta or {}).get("description")
     if desc:
         obj["description"] = desc
+    if obj["editable"]:
+        token = (share_tokens([row["id"]]) if shares is None else shares).get(row["id"])
+        obj["public"] = token is not None
+        if token:
+            obj["shareUrl"] = f"{config.PUBLIC_URL}/lista/{token}"
     if owner:
         if names is None:
             names = _account_names([owner])
@@ -448,4 +468,5 @@ def list_wire(account: dict, offset: int = 0, limit: Optional[int] = None) -> tu
     page = items[offset:] if limit is None else items[offset:offset + limit]
     summaries = _summaries([r["id"] for r, _ in page])
     names = _account_names(owner_of(m) for _, m in page)
-    return [to_wire(r, m, account, summaries[r["id"]], names) for r, m in page], total
+    shares = share_tokens(r["id"] for r, _ in page)
+    return [to_wire(r, m, account, summaries[r["id"]], names, shares) for r, m in page], total

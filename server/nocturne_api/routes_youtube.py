@@ -29,7 +29,7 @@ from .db import connect
 from .ids import artist_id
 from .roles import require_admin
 from .signing import (sign_youtube_art_url, sign_youtube_stream_url, verify_youtube_art,
-                      verify_youtube_stream)
+                      verify_youtube_stream, sign_youtube_video_url, verify_youtube_video)
 
 logger = logging.getLogger("nocturne.youtube")
 router = APIRouter(tags=["youtube"])
@@ -331,6 +331,78 @@ async def lyrics_for(video_id: str, account: dict) -> dict:
                 _lyrics_cache.clear()
             _lyrics_cache[vid] = (time.time(), out)
     return {**out, "offsetMs": 0}
+
+
+# ── Video (watch the clip; the audio keeps playing) ──────────────────────────
+
+def _video_id_for_track(track_id: str) -> str:
+    """yt:<id> -> <id>; a library track saved from YouTube -> its video; else 404."""
+    if track_id.startswith("yt:"):
+        return _vid(track_id[3:])
+    with connect() as conn:
+        row = conn.execute("SELECT video_id FROM v1_yt_map WHERE track_id=? ORDER BY created_at DESC LIMIT 1",
+                           (track_id,)).fetchone()
+    if not row:
+        raise _err(404, "no_video", "This track has no video.")
+    return _vid(row["video_id"])
+
+
+async def video_info_for(video_id: str, account: dict) -> dict:
+    """{videoId, renditions:[{height, fps, bitrateKbps, url}], expiresAt}: video-only renditions, lowest first."""
+    _check_allowed(account)
+    vid = _vid(video_id)
+    try:
+        rends = await yt.resolve_video(vid)
+    except yt.YoutubeError as e:
+        raise _yt_err(e)
+    if not rends:
+        raise _err(404, "no_video", "This video has no playable video stream.")
+    out, expires = [], None
+    for r in rends:
+        url, expires = sign_youtube_video_url(vid, r.height, account["id"])
+        out.append({"height": r.height, "fps": r.fps, "bitrateKbps": r.bitrate, "url": url})
+    return {"videoId": vid, "renditions": out, "expiresAt": expires}
+
+
+@router.get("/tracks/{track_id}/video")
+async def track_video(track_id: str, account: dict = Depends(require_user)):
+    return await video_info_for(_video_id_for_track(track_id), account)
+
+
+@router.api_route("/youtube/{video_id}/video/{height}", methods=["GET", "HEAD"])
+async def video_stream(video_id: str, height: int, request: Request, u: str = Query(...), sig: str = Query(...),
+                       exp: str = Query(...)):
+    from .media import parse_byte_range
+    vid = _vid(video_id)
+    if not verify_youtube_video(vid, height, u, sig, exp):
+        raise _err(403, "forbidden", "Invalid or expired video URL.")
+    if not settings_store.can_stream_youtube(get_account_by_id(u)):
+        raise _err(403, "youtube_forbidden", "YouTube streaming is not available.")
+    rng = request.headers.get("range")
+    base = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", **_CORS}
+    try:
+        r = await yt.video_rendition(vid, height)
+        size = r.size
+        span = parse_byte_range(rng, size) if rng else (0, size - 1)
+        if span is None:
+            return Response(status_code=416, headers={**base, "Content-Range": f"bytes */{size}"})
+        a, b = span
+        hdrs = {**base, "Content-Length": str(b - a + 1)}
+        if rng:
+            hdrs["Content-Range"] = f"bytes {a}-{b}/{size}"
+        status = 206 if rng else 200
+        if request.method == "HEAD":
+            return Response(status_code=status, headers={**hdrs, "Content-Type": r.mime})
+        first, rest = await yt.proxy_range(vid, "video", r, a, b,
+                                           refresh=lambda: yt.video_rendition(vid, height, force=True))
+    except yt.YoutubeError as e:
+        raise _yt_err(e)
+
+    async def body():
+        yield first
+        async for chunk in rest:
+            yield chunk
+    return StreamingResponse(body(), status_code=status, media_type=r.mime, headers=hdrs)
 
 
 @router.get("/youtube/{video_id}")

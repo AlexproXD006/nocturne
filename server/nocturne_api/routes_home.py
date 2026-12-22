@@ -19,7 +19,7 @@ from typing import Optional
 
 from .auth import require_user, optional_user
 from .mapping import track_to_wire, album_to_wire, playlist_to_wire, user_to_wire
-from . import config, lyrics_publish, settings_store, stems
+from . import config, lyrics_publish, pulse, settings_store, stems
 
 import database as nova_db
 
@@ -49,6 +49,9 @@ async def server_info():
             "lyricsTranslation": True,
             "stems": stems.available(),
             "trackDownload": True,
+            "youtubeVideo": True,
+            "playlistSharing": True,
+            "trackPulse": pulse.available(),
             "stemsGpu": stems.available() and stems.gpu_available(),
             "lyricsTranslationTargets": True,
             "lyricsPublish": lyrics_publish.enabled(),

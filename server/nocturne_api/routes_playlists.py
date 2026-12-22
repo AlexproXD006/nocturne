@@ -36,7 +36,7 @@ def _load(playlist_id: str, account: dict, *, edit: bool = False) -> tuple[dict,
     if not row:
         raise _not_found()
     meta = pl.get_meta(playlist_id)
-    if not pl.can_view(account, meta):
+    if not pl.can_view(account, meta) and not pl.share_tokens([playlist_id]):
         raise _not_found()  # someone else's private playlist: don't reveal it exists
     if edit and not pl.can_edit(account, meta):
         raise _err(403, "forbidden", "You can't edit this playlist.")

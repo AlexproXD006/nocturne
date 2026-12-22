@@ -28,7 +28,7 @@ def entry(i, title, channel, dur=200, verified=False, url=None):
 @pytest.fixture(autouse=True)
 def yt_env(app, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "YT_CACHE_DIR", str(tmp_path / "ytcache"))
-    yt._search_cache.clear(); yt._resolved.clear(); yt._meta.clear(); yt._filling.clear(); yt._warming.clear()
+    yt._search_cache.clear(); yt._resolved.clear(); yt._meta.clear(); yt._filling.clear(); yt._warming.clear(); yt._videos.clear()
     monkeypatch.setattr(yt, "WARM_ENABLED", False)
     monkeypatch.setattr(yt, "_artists_cache", (time.time() + 1e9, frozenset()))  # no library artists unless a test sets them
     with connect() as c:
@@ -460,3 +460,136 @@ def test_spotify_match_accepts_title_first_youtube_titles(monkeypatch):
     assert done == [("t1", "Te Imagino", ["Myke Towers"])]
     # a different song is still refused
     assert asyncio.run(ry.spotify_enrich("t2", "Otra", "Cosa", 251)) is False
+
+
+# ── video (watch the clip while the audio plays) ─────────────────────────────
+
+VDATA = bytes(range(255, -1, -1)) * 3000   # ~750 KB of "video"
+
+
+def vfmt(h, fps=30, tbr=500, vcodec="avc1.4d401f", acodec="none", ext="mp4", proto="https", size=len(VDATA)):
+    return {"url": f"https://rr.googlevideo.com/videoplayback?itag={h}{fps}{vcodec[:3]}&clen={size}&expire={int(time.time()) + 20000}",
+            "height": h, "fps": fps, "tbr": tbr, "vcodec": vcodec, "acodec": acodec, "ext": ext, "protocol": proto,
+            "http_headers": {"User-Agent": "x"}}
+
+
+def test_pick_renditions_keeps_one_h264_video_only_per_height():
+    fmts = [
+        vfmt(360, tbr=300), vfmt(360, tbr=600),                # the higher bitrate wins
+        vfmt(720, fps=60, tbr=2000), vfmt(720, fps=30, tbr=1200),   # 30 fps preferred over 60
+        vfmt(1080, fps=60, tbr=4000),                          # only 60 fps exists: kept
+        vfmt(480, vcodec="vp09.00.40.08"),                     # VP9: skipped
+        vfmt(240, acodec="mp4a.40.2"),                         # muxed: skipped
+        vfmt(144, ext="webm"),                                 # not mp4: skipped
+        vfmt(480, proto="m3u8_native"),                        # HLS: skipped
+        vfmt(1440),                                            # not a standard height: skipped
+        {**vfmt(240), "url": "https://rr.googlevideo.com/videoplayback?expire=1"},   # unknown size: skipped
+    ]
+    got = [(r.height, r.fps, r.bitrate) for r in yt.pick_renditions(fmts)]
+    assert got == [(360, 30, 600), (720, 30, 1200), (1080, 60, 4000)]
+
+
+@pytest.fixture
+def vupstream(monkeypatch):
+    log = {"resolve": 0, "fetch": [], "expire_once": False, "formats": [vfmt(360, tbr=400), vfmt(720, tbr=1500)]}
+    def resolve(v):
+        log["resolve"] += 1
+        return {"id": v, "formats": log["formats"]}
+    async def fetch(url, headers, a, b):
+        if log["expire_once"]:
+            log["expire_once"] = False
+            raise yt.UpstreamExpired("403")
+        log["fetch"].append((url, a, b))
+        return VDATA[a:b + 1]
+    monkeypatch.setattr(yt, "_resolve_video_raw", resolve)
+    monkeypatch.setattr(yt, "_fetch_chunk", fetch)
+    return log
+
+
+async def test_video_info_lists_signed_renditions(client, enabled, admin_token, vupstream):
+    r = await client.get(f"/tracks/yt:{VID}/video", headers=H(admin_token))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["videoId"] == VID and body["expiresAt"]
+    assert [(x["height"], x["bitrateKbps"]) for x in body["renditions"]] == [(360, 400), (720, 1500)]
+    assert all(f"/v1/youtube/{VID}/video/{x['height']}?" in x["url"] and "sig=" in x["url"] for x in body["renditions"])
+    # cached: a second call does not run yt-dlp again
+    await client.get(f"/tracks/yt:{VID}/video", headers=H(admin_token))
+    assert vupstream["resolve"] == 1
+
+
+async def test_video_info_needs_permission_and_a_video(client, enabled, admin_token, user_token, vupstream):
+    assert (await client.get(f"/tracks/yt:{VID}/video")).status_code == 401
+    assert (await client.get(f"/tracks/yt:{VID}/video", headers=H(user_token))).status_code == 403
+    assert (await client.get("/tracks/track001/video", headers=H(admin_token))).status_code == 404
+    assert (await client.get("/tracks/yt:bad/video", headers=H(admin_token))).status_code == 400
+    vupstream["formats"] = [vfmt(720, vcodec="vp09")]
+    yt._videos.clear()
+    r = await client.get(f"/tracks/yt:{VID}/video", headers=H(admin_token))
+    assert r.status_code == 404 and r.json()["code"] == "no_video"
+
+
+async def test_video_info_for_a_saved_library_track(client, enabled, admin_token, vupstream):
+    yt.map_video(VID, "track001")
+    r = await client.get("/tracks/track001/video", headers=H(admin_token))
+    assert r.status_code == 200 and r.json()["videoId"] == VID
+
+
+async def test_video_proxy_ranges_signature_and_reresolve(client, enabled, admin_token, vupstream):
+    body = (await client.get(f"/tracks/yt:{VID}/video", headers=H(admin_token))).json()
+    path = next(x["url"] for x in body["renditions"] if x["height"] == 720).split("/v1", 1)[1]
+    r = await client.get(path)
+    assert r.status_code == 200 and r.content == VDATA and r.headers["content-type"] == "video/mp4"
+    assert all("itag=720" in u for u, _, _ in vupstream["fetch"])
+    r = await client.get(path, headers={"Range": "bytes=100-199"})
+    assert r.status_code == 206 and r.content == VDATA[100:200]
+    assert r.headers["content-range"] == f"bytes 100-199/{len(VDATA)}"
+    assert (await client.get(path, headers={"Range": f"bytes={len(VDATA) + 1}-"})).status_code == 416
+    h = await client.head(path)
+    assert h.status_code == 200 and h.headers["content-length"] == str(len(VDATA))
+    # an expired googlevideo URL is re-resolved transparently
+    n = vupstream["resolve"]
+    vupstream["expire_once"] = True
+    r = await client.get(path, headers={"Range": "bytes=0-9"})
+    assert r.status_code == 206 and r.content == VDATA[:10] and vupstream["resolve"] == n + 1
+    # the signature binds the height: reusing it for another quality is refused
+    assert (await client.get(path.replace("/video/720", "/video/360"))).status_code == 403
+    assert (await client.get(path.replace("sig=", "sig=0"))).status_code == 403
+    settings_store.put_bool(settings_store.YOUTUBE_STREAMING, False)
+    assert (await client.get(path)).status_code == 403
+
+
+async def test_video_proxy_unknown_height_is_404(client, enabled, admin_token, vupstream):
+    from nocturne_api.signing import sign_youtube_video_url
+    body = (await client.get(f"/tracks/yt:{VID}/video", headers=H(admin_token))).json()
+    u = body["renditions"][0]["url"].split("u=", 1)[1].split("&", 1)[0]
+    url, _ = sign_youtube_video_url(VID, 1080, u)
+    assert (await client.get(url.split("/v1", 1)[1])).status_code == 404
+
+
+async def test_info_advertises_youtube_video(client, admin_token):
+    r = await client.get("/info")
+    assert r.json()["capabilities"].get("youtubeVideo") is True
+
+
+def test_extract_skips_a_client_whose_urls_are_refused(monkeypatch):
+    """Seen live on 2026-12-22: the default client mix returned URLs that googlevideo answered with 403."""
+    import yt_dlp
+    made = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.client = (opts["extractor_args"]["youtube"].get("player_client") or ["default"])[0]
+            made.append(self.client)
+
+        def extract_info(self, url, download):
+            return {"url": f"https://x/{self.client}", "http_headers": {}}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(yt, "_tl", type("TL", (), {})())
+    monkeypatch.setattr(yt, "CLIENTS", (("bad",), ("good",), None))
+    monkeypatch.setattr(yt, "_probe", lambda url, h: url.endswith("good"))
+    assert yt._resolve_raw(VID, "m4a")["url"] == "https://x/good" and made == ["bad", "good"]
+    monkeypatch.setattr(yt, "_probe", lambda url, h: False)
+    with pytest.raises(yt.YoutubeError):
+        yt._resolve_raw(VID, "m4a")

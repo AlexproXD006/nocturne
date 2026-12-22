@@ -42,6 +42,8 @@ from .routes_listenbrainz import router as listenbrainz_router
 from .diagnostics import router as diagnostics_router
 from .routes_offline import router as offline_router
 from .share_link import router as share_router
+from .pulse import router as pulse_router
+from .shared_playlists import mount_shared, router as shared_playlists_router
 from .routes_stems import router as stems_router
 from .routes_download import router as download_router
 from .routes_youtube import router as youtube_router
@@ -148,6 +150,8 @@ v1_app.include_router(listenbrainz_router)
 v1_app.include_router(diagnostics_router)
 v1_app.include_router(offline_router)
 v1_app.include_router(share_router)
+v1_app.include_router(shared_playlists_router)
+v1_app.include_router(pulse_router)
 v1_app.include_router(stems_router)
 v1_app.include_router(download_router)
 v1_app.include_router(youtube_router)
@@ -235,6 +239,7 @@ def setup_nocturne(main_app: Any, mount_web: bool = True) -> None:
         # Explicit routes first: downloads, then landing; SPA mount (/app) last.
         mount_downloads(main_app)
         mount_landing(main_app)
+        mount_shared(main_app)
         if os.path.isdir(config.WEB_DIR):
             mount_spa(main_app)
             logger.info("Nocturne: SPA mounted at /app from %s", config.WEB_DIR)

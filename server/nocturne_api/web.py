@@ -372,6 +372,18 @@ def mount_landing(app, landing_dir: str | None = None) -> None:
         resp.headers["Cache-Control"] = "no-cache"
         return _add_security(resp)
 
+    english = root / "en" / "index.html"
+
+    @app.api_route("/en", methods=["GET", "HEAD"], dependencies=[Depends(_legacy_guard)], include_in_schema=False)
+    @app.api_route("/en/", methods=["GET", "HEAD"], dependencies=[Depends(_legacy_guard)], include_in_schema=False)
+    async def _landing_en():
+        # The English page has its own address so it can be linked and indexed.
+        if not english.exists():
+            return RedirectResponse("/", status_code=302)
+        resp = FileResponse(str(english), media_type="text/html")
+        resp.headers["Cache-Control"] = "no-cache"
+        return _add_security(resp)
+
     for name, mt in (("robots.txt", "text/plain"), ("sitemap.xml", "application/xml"),
                      ("favicon.svg", "image/svg+xml"), ("favicon.ico", "image/x-icon")):
         def _make(fname: str, media: str):
