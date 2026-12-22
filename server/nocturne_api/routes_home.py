@@ -19,7 +19,7 @@ from typing import Optional
 
 from .auth import require_user, optional_user
 from .mapping import track_to_wire, album_to_wire, playlist_to_wire, user_to_wire
-from . import clips, config, lyrics_publish, pulse, settings_store, stems
+from . import clips, config, lyrics_publish, pulse, registration, settings_store, stems
 
 import database as nova_db
 
@@ -40,6 +40,7 @@ async def server_info():
         "name": "Nocturne Music Server",
         "version": "1.0.0",
         "apiVersion": 1,
+        "registration": registration.mode(),
         "capabilities": {
             "lyrics": True,
             "lyricsEditor": True,

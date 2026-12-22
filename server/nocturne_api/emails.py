@@ -198,6 +198,30 @@ def password_changed_email(lang: str | None, display_name: str) -> tuple[str, st
     return subject, text, _wrap(title, body, foot)
 
 
+def signup_request_email(username: str) -> tuple[str, str, str]:
+    """To the admin: someone asked for an account."""
+    link = config.PUBLIC_URL + "/app/"
+    subject, title = "Nocturne: alguien ha pedido una cuenta", "Solicitud de cuenta"
+    intro = f"«{username}» ha pedido una cuenta. Puede haber más solicitudes: este aviso llega como mucho una vez por hora."
+    how = "Apruébala o bórrala en Administración → Usuarios."
+    body = _p(intro) + _p(how) + _button("Abrir Nocturne", link)
+    return subject, f"{title}\n\n{intro}\n{how}\n\n{link}\n", _wrap(title, body, "Recibes este correo porque administras este servidor de Nocturne.")
+
+
+def approved_email(lang: str | None, display_name: str) -> tuple[str, str, str]:
+    """The admin let a sign-up in."""
+    L = _links()
+    if norm_lang(lang) == "en":
+        subject, title = "Your Nocturne account is ready", f"You're in, {display_name}"
+        intro, btn = "The administrator has approved your account. Sign in with the username and password you chose.", "Open Nocturne"
+        foot = "You received this because an account was requested with this address."
+    else:
+        subject, title = "Tu cuenta de Nocturne está lista", f"Ya puedes entrar, {display_name}"
+        intro, btn = "El administrador ha aprobado tu cuenta. Entra con el usuario y la contraseña que elegiste.", "Abrir Nocturne"
+        foot = "Recibes este correo porque se pidió una cuenta con esta dirección."
+    return subject, f"{title}\n\n{intro}\n\n{L['app']}\n\n-- Nocturne\n{foot}\n", _wrap(title, _p(intro) + _button(btn, L["app"]), foot)
+
+
 REPORT_REASON_ES = {"wrong_song": "Letra de otra canción", "out_of_sync": "Desincronizada",
                     "incomplete": "Incompleta", "other": "Otro motivo"}
 

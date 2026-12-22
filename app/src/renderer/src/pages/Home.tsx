@@ -41,7 +41,7 @@ function QuickTile({ title, images, onOpen, onPlay, icon }: { title: string; ima
           }}
           className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-ink-950 opacity-0 shadow-lg transition group-hover:opacity-100 md:flex"
         >
-          <Play className="ml-0.5 h-4 w-4" fill="currentColor" />
+          <Play className="h-4 w-4" fill="currentColor" />
         </button>
       )}
     </div>

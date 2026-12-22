@@ -131,10 +131,10 @@ async def test_permission_flag(client, enabled, admin_token, user_token, monkeyp
 
 
 async def test_admin_settings_toggle(client, admin_token, user_token):
-    assert (await client.get("/admin/settings", headers=H(admin_token))).json() == {"youtubeStreaming": False}
+    assert (await client.get("/admin/settings", headers=H(admin_token))).json() == {"youtubeStreaming": False, "registration": "closed"}
     assert (await client.put("/admin/settings", json={"youtubeStreaming": True}, headers=H(user_token))).status_code == 403
     r = await client.put("/admin/settings", json={"youtubeStreaming": True}, headers=H(admin_token))
-    assert r.json() == {"youtubeStreaming": True}
+    assert r.json() == {"youtubeStreaming": True, "registration": "closed"}
     assert (await client.get("/info")).json()["capabilities"]["youtubeStreaming"] is True
 
 

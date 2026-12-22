@@ -43,7 +43,7 @@ export function useBeatVar(ref: RefObject<HTMLElement | null>, playing: boolean,
     const s = st.current
     const p = readPulse(s.r, dt, { engine: getEngine(), position: readPosition(), playing: true })
     const target = p.beat ?? Math.min(1, Math.max(0, (p.bass - 0.3) / 0.45))
-    s.level += (target - s.level) * (1 - Math.exp(-(target > s.level ? 40 : 10) * dt))
+    s.level = Math.min(1, Math.max(0, s.level + (target - s.level) * (1 - Math.exp(-(target > s.level ? 40 : 10) * dt))))
     if (Math.abs(s.level - s.written) < 0.004 || !ref.current) return
     s.written = s.level
     ref.current.style.setProperty('--beat', s.level.toFixed(3))

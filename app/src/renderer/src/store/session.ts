@@ -1,7 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { ApiClient, ServerApi, type StoredSession } from '../api/client'
 import { ApiError } from '../api/errors'
-import type { ServerInfo } from '../api/types'
+import type { RegisterInput, ServerInfo } from '../api/types'
 import { normalizeServerUrl } from '../lib/url'
 import { readJson, writeJson } from '../lib/storage'
 import type { SecureStorage } from '../platform'
@@ -21,12 +21,16 @@ export interface SessionState {
   restoreError: string | null
   restore(): Promise<void>
   login(serverUrl: string, username: string, password: string): Promise<void>
+  /** Creates an account and signs in. False when an admin has to approve it first. */
+  register(serverUrl: string, input: RegisterInput): Promise<boolean>
   logout(): Promise<void>
   setSession(session: StoredSession | null): void
   /** Self-service change (mandatory or voluntary). Keeps the session; clears the "must change" flag. */
   changePassword(currentPassword: string, newPassword: string): Promise<void>
   /** Sets (or clears with null) the account e-mail; needs the current password. */
   updateEmail(email: string | null, currentPassword: string): Promise<void>
+  /** Sets the profile photo; null removes it. */
+  updateAvatar(photo: Blob | null): Promise<void>
   /** Marks the signed-in user as needing a new password (a 403 `password_change_required` was seen). */
   requirePasswordChange(): void
 }
@@ -52,6 +56,17 @@ export interface SessionDeps {
   onResult?: (err: unknown | null) => void
 }
 
+/** What a limited account may not use: the server refuses it, so the interface does not offer it. */
+const NOT_WHEN_LIMITED = ['stems', 'trackDownload', 'lyricsEditor', 'lyricsTranslation', 'lyricsPublish', 'playlistSharing'] as const
+
+/** The server's description as this user should see it. */
+export function serverFor(info: ServerInfo | null, limited: boolean): ServerInfo | null {
+  if (!info?.capabilities || !limited) return info
+  const capabilities = { ...info.capabilities }
+  for (const c of NOT_WHEN_LIMITED) capabilities[c] = false
+  return { ...info, capabilities }
+}
+
 /** True when the signed-in user is an admin AND the connected server implements the admin API. */
 export function isAdmin(state: Pick<SessionState, 'session' | 'server'>): boolean {
   return state.session?.user.role === 'admin' && state.server?.capabilities?.admin === true
@@ -75,6 +90,31 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
     if (cookie) return // the refresh token is an HttpOnly cookie; the access token stays in memory
     const run = (): Promise<void> => (s ? deps.secure.set(SECURE_KEY, JSON.stringify(s)) : deps.secure.delete(SECURE_KEY))
     persistChain = persistChain.then(run, run).catch(() => undefined)
+  }
+
+  /** Checks that there is a Nocturne server at the address before talking about accounts. */
+  async function reach(rawUrl: string): Promise<{ serverUrl: string; server: ServerInfo }> {
+    const serverUrl = hostedOrigin ? hostedOrigin.replace(/\/+$/, '') : normalizeServerUrl(rawUrl)
+    let server: ServerInfo
+    try {
+      server = await ServerApi.info(serverUrl, fetchImpl)
+    } catch (err) {
+      if (err instanceof ApiError && (err.code === 'network' || err.code === 'timeout')) {
+        throw new ApiError(err.code, t('err.serverUnreachable'))
+      }
+      if (err instanceof ApiError && (err.code === 'not_found' || err.code === 'bad_response')) {
+        throw new ApiError(err.code, t('err.notNocturne'))
+      }
+      throw err
+    }
+    if (server.apiVersion !== 1) throw new Error(t('err.apiVersion', { version: String(server.apiVersion) }))
+    return { serverUrl, server }
+  }
+
+  function enter(serverUrl: string, server: ServerInfo, session: StoredSession): void {
+    if (!hostedOrigin) writeJson(SERVER_KEY, serverUrl)
+    useSession.setState({ server: serverFor(server, session.user.limited === true), lastServerUrl: serverUrl, restoreError: null })
+    useSession.getState().setSession(session)
   }
 
   const useSession = create<SessionState>((set, get) => ({
@@ -113,36 +153,33 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
       // must not discard the server info, or capability-gated UI such as the Admin
       // menu disappears until the next sign-in.
       const [info, me] = await Promise.allSettled([ServerApi.info(stored.serverUrl, fetchImpl), api.me()])
-      if (info.status === 'fulfilled') set({ server: info.value })
+      const limited = me.status === 'fulfilled' ? me.value.limited === true : stored.user.limited === true
+      if (info.status === 'fulfilled') set({ server: serverFor(info.value, limited) })
       if (me.status === 'fulfilled') {
         const cur = get().session
         const flag = me.value.mustChangePassword === true
-        if (cur && (cur.user.mustChangePassword === true) !== flag) get().setSession({ ...cur, user: { ...cur.user, mustChangePassword: flag } })
+        const avatar = me.value.avatar // links are signed and expire: always the ones from now
+        if (cur && ((cur.user.mustChangePassword === true) !== flag || (cur.user.limited === true) !== limited || cur.user.avatar?.[0]?.url !== avatar?.[0]?.url || !cur.user.avatar !== !avatar))
+          get().setSession({ ...cur, user: { ...cur.user, mustChangePassword: flag, limited, avatar } })
       }
       if (me.status === 'rejected' && me.reason instanceof ApiError && me.reason.code === 'unauthorized') get().setSession(null)
       // Offline etc.: keep the session, the UI will show errors where needed.
     },
 
     async login(rawUrl, username, password) {
-      const serverUrl = hostedOrigin ? hostedOrigin.replace(/\/+$/, '') : normalizeServerUrl(rawUrl)
       if (!username.trim() || !password) throw new Error(t('err.noCredentials'))
-      let server: ServerInfo
-      try {
-        server = await ServerApi.info(serverUrl, fetchImpl)
-      } catch (err) {
-        if (err instanceof ApiError && (err.code === 'network' || err.code === 'timeout')) {
-          throw new ApiError(err.code, t('err.serverUnreachable'))
-        }
-        if (err instanceof ApiError && (err.code === 'not_found' || err.code === 'bad_response')) {
-          throw new ApiError(err.code, t('err.notNocturne'))
-        }
-        throw err
-      }
-      if (server.apiVersion !== 1) throw new Error(t('err.apiVersion', { version: String(server.apiVersion) }))
+      const { serverUrl, server } = await reach(rawUrl)
       const session = await ServerApi.login(serverUrl, username.trim(), password, fetchImpl, now(), { cookieSession: cookie })
-      if (!hostedOrigin) writeJson(SERVER_KEY, serverUrl)
-      set({ server, lastServerUrl: serverUrl, restoreError: null })
-      get().setSession(session)
+      enter(serverUrl, server, session)
+    },
+
+    async register(rawUrl, input) {
+      const { serverUrl, server } = await reach(rawUrl)
+      if (server.registration !== 'open' && server.registration !== 'approval') throw new Error(t('reg.closed'))
+      const session = await ServerApi.register(serverUrl, { ...input, language: getLanguage() }, fetchImpl, now(), { cookieSession: cookie })
+      if (!session) return false
+      enter(serverUrl, server, session)
+      return true
     },
 
     async changePassword(currentPassword, newPassword) {
@@ -155,6 +192,12 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
       const res = await api.updateMe({ email, currentPassword, language: getLanguage() })
       const cur = get().session
       if (cur) get().setSession({ ...cur, user: { ...cur.user, email: res.user.email ?? null } })
+    },
+
+    async updateAvatar(photo) {
+      const res = await api.updateAvatar(photo)
+      const cur = get().session
+      if (cur) get().setSession({ ...cur, user: { ...cur.user, avatar: res.user.avatar ?? [] } })
     },
 
     requirePasswordChange() {
@@ -199,7 +242,7 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
     } catch {
       server = null
     }
-    set({ session, server, status: 'signedIn', restoreError: null, lastServerUrl: origin })
+    set({ session, server: serverFor(server, session.user.limited === true), status: 'signedIn', restoreError: null, lastServerUrl: origin })
   }
 
   const api = new ApiClient({

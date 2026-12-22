@@ -145,6 +145,11 @@ def artist_to_wire(name: str, track_count: Optional[int] = None) -> dict:
 # User mapping
 # ---------------------------------------------------------------------------
 
+def avatar_images(name: Optional[str]) -> list[dict]:
+    from .signing import sign_avatar_url
+    return [{"url": sign_avatar_url(name), "width": 512, "height": 512}] if name else []
+
+
 def user_to_wire(row) -> dict:
     return {
         "id": row["id"],
@@ -153,6 +158,9 @@ def user_to_wire(row) -> dict:
         "role": row["role"] if "role" in row.keys() else "user",
         "mustChangePassword": bool(row["must_change_password"]) if "must_change_password" in row.keys() else False,
         "email": (row["email"] or None) if "email" in row.keys() else None,
+        "avatar": avatar_images(row["avatar"]) if "avatar" in row.keys() else [],
+        # Signed up by themselves and not trusted yet: listens and keeps playlists, adds or changes nothing shared.
+        "limited": row["role"] != "admin" and not bool(row["trusted"]) if "trusted" in row.keys() else False,
     }
 
 

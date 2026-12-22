@@ -8,6 +8,7 @@ import { useUi } from '../store/ui'
 import { useResource } from '../hooks/useResource'
 import type { WindowState } from '../platform'
 import { Artwork, IconButton, cx } from './common'
+import { UserAvatar } from './UserAvatar'
 import { Menu, useMenu } from './Menu'
 
 export function Logo({ className }: { className?: string }): ReactNode {
@@ -153,13 +154,7 @@ export function TopBar({ children, solid }: { children?: ReactNode; solid?: bool
         }}
         className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-black/40 p-0.5 hover:scale-105 cg-iconbtn"
       >
-        {user?.avatar?.length ? (
-          <Artwork images={user.avatar} size={32} round className="h-8 w-8" />
-        ) : (
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-sm font-bold text-ink-950">
-            {(user?.displayName || user?.username || '?').slice(0, 1).toUpperCase()}
-          </span>
-        )}
+        <UserAvatar user={user} size={32} className="h-8 w-8 text-sm" />
       </button>
       {menu && (
         <Menu

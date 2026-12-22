@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from ..roles import require_admin
 from ..db import connect
-from ..mapping import track_to_wire, user_to_wire
+from ..mapping import avatar_images, track_to_wire, user_to_wire
 from ..auth import create_account, get_account_by_id
 from ..passwords import hash_password, MIN_PASSWORD_LEN
 from .. import config
@@ -802,6 +802,8 @@ class UpdateUserBody(BaseModel):
     language: Optional[str] = None
     sendEmail: Optional[bool] = None           # with `password`: e-mail the new temporary password
     canStreamYoutube: Optional[bool] = None    # per-user YouTube streaming permission
+    trusted: Optional[bool] = None             # false: may only listen and keep playlists (registration.py)
+    approve: Optional[bool] = None             # true: lets a pending sign-up in
 
 
 def _admin_user(r: dict) -> dict:
@@ -817,6 +819,10 @@ def _admin_user(r: dict) -> dict:
         "email": r.get("email") or None,
         "language": r.get("language") or None,
         "canStreamYoutube": bool(r.get("can_stream_youtube", 0)),
+        "avatar": avatar_images(r.get("avatar")),
+        "trusted": bool(r.get("trusted", 1)),
+        "pending": bool(r.get("pending", 0)),
+        "selfRegistered": bool(r.get("self_registered", 0)),
     }
 
 
@@ -916,14 +922,21 @@ async def update_user(user_id: str, body: UpdateUserBody, account: dict = Depend
         updates.append("language=?"); params.append(body.language)
     if body.canStreamYoutube is not None:
         updates.append("can_stream_youtube=?"); params.append(1 if body.canStreamYoutube else 0)
+    if body.trusted is not None:
+        updates.append("trusted=?"); params.append(1 if body.trusted else 0)
+    approved = body.approve is True and bool(target.get("pending"))
+    if approved:
+        updates += ["pending=0", "disabled=0"]
     if body.displayName is not None:
         updates.append("display_name=?"); params.append(body.displayName)
     if body.role is not None:
         if body.role not in ("admin", "user"):
             raise HTTPException(status_code=400, detail={"message": "role must be admin or user.", "code": "bad_request"})
         updates.append("role=?"); params.append(body.role)
-    if body.disabled is not None:
+    if body.disabled is not None and not approved:
         updates.append("disabled=?"); params.append(1 if body.disabled else 0)
+        if not body.disabled and not approved:
+            updates.append("pending=0")            # enabling an account that was waiting lets it in too
     if body.password is not None:
         if len(body.password) < MIN_PASSWORD_LEN:
             raise HTTPException(status_code=400, detail={"message": f"Password must be at least {MIN_PASSWORD_LEN} characters.", "code": "bad_request"})
@@ -941,6 +954,10 @@ async def update_user(user_id: str, body: UpdateUserBody, account: dict = Depend
 
     updated = dict(get_account_by_id(user_id))
     out = _admin_user(updated)
+    if approved and updated.get("email"):
+        from .. import emails
+        out["approvalEmail"] = await _mail_result(updated["email"], emails.approved_email, updated.get("language"),
+                                                  updated.get("display_name") or updated["username"])
     if body.password is not None and body.sendEmail:
         from .. import emails
         out["passwordEmail"] = await _mail_result(
@@ -964,6 +981,8 @@ async def delete_user(user_id: str, account: dict = Depends(require_admin)):
     revoke_all_user_families(user_id)
     with connect() as conn:
         conn.execute("DELETE FROM v1_accounts WHERE id=?", (user_id,))
+    from ..avatars import remove_file
+    remove_file(target.get("avatar"))
     return Response(status_code=204)
 
 

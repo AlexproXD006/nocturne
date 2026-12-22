@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from . import config, stems
 from .auth import require_user
+from .registration import require_trusted
 from .roles import require_admin
 from .signing import _sign, verify_media_url
 
@@ -68,7 +69,7 @@ def _wire(track_id: str, model: Optional[str] = None, account: Optional[dict] = 
 
 
 @router.post("/tracks/{track_id}/stems")
-async def create_stems(track_id: str, response: Response, mode: Optional[str] = Query(None), account: dict = Depends(require_user)):
+async def create_stems(track_id: str, response: Response, mode: Optional[str] = Query(None), account: dict = Depends(require_trusted)):
     row = _track_or_404(track_id)
     if not stems.available():
         raise _err(503, "Stem separation is not available on this server.", "unavailable")
@@ -123,7 +124,7 @@ def _zip_response(track_id: str, model: str, fmt: str) -> StreamingResponse:
 
 
 @router.get("/tracks/{track_id}/stems/zip")
-async def zip_stems(track_id: str, format: str = Query("flac"), account: dict = Depends(require_user)):
+async def zip_stems(track_id: str, format: str = Query("flac"), account: dict = Depends(require_trusted)):
     _track_or_404(track_id)
     fmt = _fmt(format)
     # pre-convert so a conversion failure is an error response, not a truncated ZIP

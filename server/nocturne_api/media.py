@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .auth import require_user
+from .registration import require_trusted
 from .signing import sign_stream_url, verify_media_url
 from . import config
 
@@ -268,7 +269,7 @@ class LyricsOffsetBody(BaseModel):
 
 
 @router.put("/tracks/{track_id}/lyrics/offset")
-async def put_lyrics_offset(track_id: str, body: LyricsOffsetBody, account: dict = Depends(require_user)):
+async def put_lyrics_offset(track_id: str, body: LyricsOffsetBody, account: dict = Depends(require_trusted)):
     if not nova_db.get_track(track_id):
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
     ms = max(-OFFSET_MAX_MS, min(OFFSET_MAX_MS, int(body.offsetMs)))

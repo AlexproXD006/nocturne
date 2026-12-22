@@ -43,15 +43,15 @@ export function PlayButtons({ tracks, context, children }: { tracks: Track[]; co
   const playTracks = playback.playTracks
   const disabled = tracks.length === 0
   return (
-    <div className="my-6 flex items-center gap-3">
+    <div className="my-6 flex flex-wrap items-center gap-x-1.5 gap-y-3 sm:gap-3">
       <button
         type="button"
         aria-label={tr('page.play')}
         disabled={disabled}
         onClick={() => void playTracks(tracks, 0, context, { shuffle: false })}
-        className="flex h-14 w-14 items-center justify-center rounded-full bg-accent text-ink-950 shadow-lg shadow-black/40 transition hover:scale-105 active:scale-95 disabled:opacity-40"
+        className="shrink-0 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-ink-950 shadow-lg shadow-black/40 transition hover:scale-105 active:scale-95 disabled:opacity-40"
       >
-        <Play className="ml-1 h-6 w-6" fill="currentColor" />
+        <Play className="h-6 w-6" fill="currentColor" />
       </button>
       <IconButton label={tr('page.shuffle')} size="lg" disabled={disabled} onClick={() => void playTracks(tracks, Math.floor(Math.random() * tracks.length), context, { shuffle: true })}>
         <Shuffle className="h-6 w-6" />

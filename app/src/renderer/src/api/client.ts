@@ -63,6 +63,7 @@ import type {
   ServerInfo,
   ServerLyrics,
   OfflineManifest,
+  RegisterInput,
   Session,
   StreamInfo,
   TrackClip,
@@ -83,6 +84,7 @@ type Query = Record<string, string | number | boolean | undefined>
 
 interface RequestOptions {
   query?: Query
+  /** Sent as JSON, or as it is when it is a Blob. */
   body?: unknown
   signal?: AbortSignal
   auth?: boolean
@@ -237,6 +239,26 @@ export const ServerApi = {
     }
   },
 
+  /** Creates an account. The new session, or null when an admin has to approve it first. */
+  async register(
+    serverUrl: string,
+    input: RegisterInput,
+    fetchImpl: typeof fetch = fetch,
+    now = Date.now(),
+    opts: { cookieSession?: boolean } = {}
+  ): Promise<StoredSession | null> {
+    const cookieSession = opts.cookieSession === true
+    const res = await rawRequest<Session | { status: 'pending' }>(
+      fetchImpl,
+      buildUrl(serverUrl, '/v1/auth/register'),
+      { method: 'POST', headers: cookieSession ? COOKIE_HEADERS : JSON_HEADERS, body: JSON.stringify(input) },
+      15000,
+      undefined,
+      cookieSession ? 'same-origin' : 'omit'
+    )
+    return 'status' in res ? null : toStoredSession(serverUrl, res, now, { cookieSession })
+  },
+
   /** Asks the server to e-mail a reset link. Always resolves the same way (no account enumeration). */
   async forgotPassword(serverUrl: string, login: string, fetchImpl: typeof fetch = fetch): Promise<void> {
     await rawRequest<unknown>(fetchImpl, buildUrl(serverUrl, '/v1/auth/forgot-password'), { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ login: login.trim() }) }, 15000, undefined, 'omit')
@@ -346,13 +368,14 @@ export class ApiClient {
 
     const send = (token: string | undefined): Promise<T> => {
       const headers: Record<string, string> = { Accept: 'application/json' }
-      if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+      const blob = options.body instanceof Blob ? options.body : null
+      if (options.body !== undefined) headers['Content-Type'] = blob ? blob.type || 'application/octet-stream' : 'application/json'
       if (token) headers['Authorization'] = `Bearer ${token}`
       if (this.cookie) headers[COOKIE_SESSION_HEADER] = COOKIE_SESSION_VALUE
       return rawRequest<T>(
         this.fetchImpl,
         buildUrl(base, path, options.query),
-        { method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body) },
+        { method, headers, body: blob ?? (options.body === undefined ? undefined : JSON.stringify(options.body)) },
         this.timeoutMs,
         options.signal,
         this.cookie ? 'same-origin' : 'omit'
@@ -389,6 +412,11 @@ export class ApiClient {
   /** Edit own e-mail (needs the current password) and/or the language of e-mails. */
   updateMe(input: { email?: string | null; currentPassword?: string; language?: 'es' | 'en' }): Promise<{ ok: boolean; user: User }> {
     return this.request('PATCH', '/v1/me', { body: input })
+  }
+
+  /** Sets the profile photo; null removes it. */
+  updateAvatar(photo: Blob | null): Promise<{ ok: boolean; user: User }> {
+    return photo ? this.request('PUT', '/v1/me/avatar', { body: photo }) : this.request('DELETE', '/v1/me/avatar')
   }
 
   async logout(): Promise<void> {

@@ -262,6 +262,30 @@ describe('Playlist page editing', () => {
     await waitFor(() => expect(toastText()).toContain('Removed “Title t1”'))
   })
 
+  it('shows it sorted, removes the right song and leaves the stored order alone', async () => {
+    localStorage.clear()
+    const names = ['Beta', 'Gamma', 'Alfa']
+    const d = detail()
+    h.api.playlist.mockResolvedValue({ ...d, tracks: d.tracks.map((t, i) => ({ ...t, title: `Title t${i} ${names[i]}`, album: { id: names[i], title: names[i] }, addedAt: `2026-01-0${i + 1}T00:00:00Z` })) })
+    h.api.removeFromPlaylist.mockResolvedValue(undefined)
+    const { unmount } = render(<PlaylistPage id="pl1" />)
+    await screen.findByRole('heading', { name: 'Road trip' })
+    const sort = (): HTMLElement => screen.getByRole('combobox', { name: 'Sort playlist' })
+    await userEvent.selectOptions(sort(), 'Recently added')
+    expect(titles()).toEqual(['Title t2', 'Title t1', 'Title t0'])
+    await userEvent.selectOptions(sort(), 'Album')
+    expect(titles()).toEqual(['Title t2', 'Title t0', 'Title t1'])
+    expect(h.api.reorderPlaylist).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'More options for Title t2 Alfa' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from this playlist' }))
+    expect(h.api.removeFromPlaylist).toHaveBeenCalledWith('pl1', 't2')
+    expect(titles()).toEqual(['Title t0', 'Title t1'])
+    unmount()
+    render(<PlaylistPage id="pl1" />)
+    expect(await screen.findByRole('combobox', { name: 'Sort playlist' })).toHaveValue('album')
+    localStorage.clear()
+  })
+
   it('rolls back and shows an error toast when removing fails', async () => {
     h.api.removeFromPlaylist.mockRejectedValue(new Error('Server says no'))
     render(<PlaylistPage id="pl1" />)

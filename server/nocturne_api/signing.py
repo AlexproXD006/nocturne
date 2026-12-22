@@ -66,6 +66,13 @@ def sign_mix_art_url(name: str) -> str:
     return f"{config.PUBLIC_URL}{path}?sig={sig}&exp={exp}"
 
 
+def sign_avatar_url(name: str) -> str:
+    """Absolute URL of a profile photo. The file name changes with the photo, so clients may cache it."""
+    exp = _stable_art_exp()
+    path = f"/v1/media/avatar/{name}"
+    return f"{config.PUBLIC_URL}{path}?sig={_sign(config.MEDIA_SECRET, path, exp)}&exp={exp}"
+
+
 def verify_media_url(path: str, sig: str, exp_str: str) -> bool:
     """Returns True if the signature is valid and not expired."""
     try:

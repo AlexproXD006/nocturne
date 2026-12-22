@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from . import config, playlists as pl
 from .auth import require_user
+from .registration import require_trusted
 from .db import connect
 from .mapping import track_to_wire
 
@@ -87,7 +88,7 @@ def public_view(token: str) -> Optional[dict]:
 
 
 @router.put("/playlists/{playlist_id}/share")
-async def share_playlist(playlist_id: str, body: ShareBody, account: dict = Depends(require_user)):
+async def share_playlist(playlist_id: str, body: ShareBody, account: dict = Depends(require_trusted)):
     from .routes_playlists import _load, _summary
     _load(playlist_id, account, edit=True)
     await asyncio.to_thread(set_public, playlist_id, body.public, account["id"])

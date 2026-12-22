@@ -91,6 +91,8 @@ export interface Playlist {
  */
 export interface PlaylistTrack extends Track {
   entryId?: string
+  /** ISO 8601: when this song was added to the playlist. */
+  addedAt?: string
 }
 
 export interface PlaylistDetail extends Playlist {
@@ -144,6 +146,8 @@ export interface User {
   mustChangePassword?: boolean
   /** Optional account e-mail (welcome / password-reset messages). */
   email?: string | null
+  /** Signed up by themselves and not trusted yet: listens and keeps playlists, but changes nothing shared. */
+  limited?: boolean
   /** Effective permission to stream from YouTube (feature enabled and allowed for this user). */
   canStreamYoutube?: boolean
 }
@@ -156,10 +160,25 @@ export interface Session {
   user: User
 }
 
+export type RegistrationMode = 'closed' | 'approval' | 'open'
+
+/** POST /v1/auth/register. */
+export interface RegisterInput {
+  username: string
+  password: string
+  displayName?: string
+  email?: string
+  language?: string
+  /** Left empty by people: the field is hidden. */
+  website?: string
+}
+
 export interface ServerInfo {
   name: string
   version: string
   apiVersion: 1
+  /** Who may create an account: nobody (default), anyone after the admin approves, or anyone at once. */
+  registration?: RegistrationMode
   capabilities?: {
     lyrics?: boolean
     /** Server implements the user lyrics editor (POST /v1/lyrics/search, PUT/DELETE /v1/tracks/{id}/lyrics). */
@@ -645,6 +664,12 @@ export interface AdminUser extends User {
   lastLoginAt?: string | null
   disabled?: boolean
   language?: 'es' | 'en' | null
+  avatar?: Image[]
+  /** False: limited account (see User.limited). Missing on older servers = trusted. */
+  trusted?: boolean
+  /** Signed up and waiting for an admin. */
+  pending?: boolean
+  selfRegistered?: boolean
 }
 
 /** One YouTube search result (GET /v1/youtube/search). */
@@ -678,6 +703,7 @@ export interface YoutubeSaveResponse {
 
 export interface AdminSettings {
   youtubeStreaming: boolean
+  registration?: RegistrationMode
 }
 
 /** Outcome of an account e-mail the server tried to send (failures never fail the request). */
@@ -688,7 +714,7 @@ export interface MailResult {
 }
 
 /** Create/update responses carry the e-mail outcome when one was requested. */
-export type AdminUserResult = AdminUser & { welcomeEmail?: MailResult; passwordEmail?: MailResult }
+export type AdminUserResult = AdminUser & { welcomeEmail?: MailResult; passwordEmail?: MailResult; approvalEmail?: MailResult }
 
 export interface CreateUserInput {
   username: string
@@ -717,6 +743,9 @@ export interface UpdateUserInput {
   sendEmail?: boolean
   /** Per-user permission to stream from YouTube. */
   canStreamYoutube?: boolean
+  trusted?: boolean
+  /** Lets a pending sign-up in. */
+  approve?: boolean
 }
 
 export interface DiagnosticReport {

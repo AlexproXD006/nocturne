@@ -26,7 +26,8 @@ export function ListToolbar({
   selecting,
   onToggleSelect,
   offlineOnly,
-  onToggleOffline
+  onToggleOffline,
+  extra
 }: {
   searchable: boolean
   selectable: boolean
@@ -39,6 +40,8 @@ export function ListToolbar({
   /** "Available offline" filter chip (omitted when there is no handler). */
   offlineOnly?: boolean
   onToggleOffline?: () => void
+  /** Another control of the page (e.g. the playlist's sort order). */
+  extra?: ReactNode
 }): ReactNode {
   const tr = useT()
   const [open, setOpen] = useState(false)
@@ -85,6 +88,7 @@ export function ListToolbar({
           )}
         </div>
       )}
+      {!expanded && extra}
       {onToggleOffline && !expanded && (
         <button
           type="button"

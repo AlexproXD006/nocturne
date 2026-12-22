@@ -29,6 +29,7 @@ import database as nova_db
 
 from . import lyrics_search, ratelimit
 from .auth import require_user
+from .registration import require_trusted
 from .db import connect
 from .roles import require_admin
 
@@ -197,7 +198,7 @@ class UserLyricsBody(BaseModel):
 
 
 @router.put("/tracks/{track_id}/lyrics")
-async def put_user_lyrics(track_id: str, body: UserLyricsBody, account: dict = Depends(require_user)):
+async def put_user_lyrics(track_id: str, body: UserLyricsBody, account: dict = Depends(require_trusted)):
     _require_track(track_id)
     _limit("lyrics_save", account["id"], SAVE_PER_MIN)
     validate_lyrics(body.format, body.content, allow_ttml=False)
@@ -209,7 +210,7 @@ async def put_user_lyrics(track_id: str, body: UserLyricsBody, account: dict = D
 
 
 @router.delete("/tracks/{track_id}/lyrics", status_code=204)
-async def delete_user_lyrics(track_id: str, account: dict = Depends(require_user)):
+async def delete_user_lyrics(track_id: str, account: dict = Depends(require_trusted)):
     _require_track(track_id)
     with connect() as conn:
         row = conn.execute("SELECT updated_by FROM v1_lyrics WHERE track_id=?", (track_id,)).fetchone()

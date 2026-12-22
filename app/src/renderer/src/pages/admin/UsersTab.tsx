@@ -9,7 +9,9 @@ import { resources } from '../../lib/resource'
 import { EmptyState, ErrorState, IconButton, Spinner } from '../../components/common'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Modal } from '../../components/Modal'
+import { UserAvatar } from '../../components/UserAvatar'
 import { generatePassword, relativeTime } from './format'
+import { RegistrationSettings } from './RegistrationSettings'
 import { Button, Card, Chip, Field, InlineError, Segmented, inputClass, useTick } from './ui'
 import { getLanguage, useT, type TFn } from '../../i18n'
 
@@ -40,14 +42,6 @@ function CheckField({ id, checked, disabled, onChange, label, hint }: { id: stri
         {hint && <span className="block text-xs text-fg-muted">{hint}</span>}
       </label>
     </div>
-  )
-}
-
-function Avatar({ user }: { user: AdminUser }): ReactNode {
-  return (
-    <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-ink-950">
-      {(user.displayName || user.username).slice(0, 1).toUpperCase()}
-    </span>
   )
 }
 
@@ -200,6 +194,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
   const [mustChange, setMustChange] = useState(true)
   const [email, setEmail] = useState(user.email ?? '')
   const [sendEmail, setSendEmail] = useState(false)
+  const [trusted, setTrusted] = useState(user.trusted !== false)
   const [ytPerm, setYtPerm] = useState(Boolean(user.canStreamYoutube))
   const ytSupported = useSession((s) => s.server?.capabilities?.youtubeStreaming !== undefined)
   const [busy, setBusy] = useState(false)
@@ -215,6 +210,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
     if (role !== user.role) patch.role = role
     if (email.trim() !== (user.email ?? '')) patch.email = email.trim()
     if (disabled !== Boolean(user.disabled)) patch.disabled = disabled
+    if (trusted !== (user.trusted !== false)) patch.trusted = trusted
     if (ytPerm !== Boolean(user.canStreamYoutube)) patch.canStreamYoutube = ytPerm
     if (password) {
       patch.password = password
@@ -278,6 +274,15 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
           />
         </div>
         {self && <p className="text-xs text-fg-subtle">{selfNote}</p>}
+        {user.trusted !== undefined && role !== 'admin' && (
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <label htmlFor={`${ids}-tr`} className="block text-sm font-medium">{tr('reg.admin.trusted')}</label>
+              <p className="text-xs text-fg-muted">{tr('reg.admin.trustedHint')}</p>
+            </div>
+            <input id={`${ids}-tr`} type="checkbox" role="switch" checked={trusted} onChange={(e) => setTrusted(e.target.checked)} className="h-5 w-5 shrink-0 accent-[var(--color-accent)]" />
+          </div>
+        )}
         {ytSupported && (
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -307,6 +312,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
 export function UsersTab(): ReactNode {
   const tr = useT()
   const me = useSession((s) => s.session?.user.id)
+  const signUp = useSession((s) => s.server?.registration !== undefined)
   const users = useResource<AdminUser[]>(KEY, async (signal) => (await api.adminUsers(signal)).users)
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<AdminUser | null>(null)
@@ -320,9 +326,22 @@ export function UsersTab(): ReactNode {
 
   if (users.loading) return <div className="flex justify-center py-20"><Spinner /></div>
   if (users.error && !users.data) return <ErrorState message={users.error} onRetry={users.reload} />
-  const list = users.data ?? []
+  // People waiting for an answer come first.
+  const list = [...(users.data ?? [])].sort((a, b) => Number(b.pending === true) - Number(a.pending === true))
+
+  const approve = async (u: AdminUser): Promise<void> => {
+    try {
+      await api.adminUpdateUser(u.id, { approve: true })
+      useUi.getState().toast(tr('reg.admin.approved', { username: u.username }))
+      refresh()
+    } catch (err) {
+      useUi.getState().toast(describeError(err), 'error')
+    }
+  }
 
   return (
+    <div className="space-y-6">
+    {signUp && <RegistrationSettings />}
     <Card id="users-title" title={tr('usr.title')} action={<Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>{tr('usr.createTitle')}</Button>}>
       {list.length === 0 ? (
         <EmptyState icon={<Plus className="h-8 w-8" strokeWidth={1.5} />} title={tr('usr.none')} />
@@ -332,12 +351,13 @@ export function UsersTab(): ReactNode {
             const self = u.id === me
             return (
               <li key={u.id} className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3">
-                <Avatar user={u} />
+                <UserAvatar user={u} size={40} className="h-10 w-10 text-sm" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <p className="min-w-0 truncate text-sm font-semibold">{u.displayName || u.username}</p>
                     <Chip tone={u.role === 'admin' ? 'accent' : 'neutral'}>{u.role === 'admin' ? tr('usr.roleAdmin') : tr('usr.roleUser')}</Chip>
-                    {u.disabled && <Chip tone="bad">{tr('usr.disabled')}</Chip>}
+                    {u.pending ? <Chip tone="warn">{tr('reg.admin.pending')}</Chip> : u.disabled && <Chip tone="bad">{tr('usr.disabled')}</Chip>}
+                    {u.trusted === false && u.role !== 'admin' && <Chip tone="neutral">{tr('reg.admin.limited')}</Chip>}
                     {u.canStreamYoutube && u.role !== 'admin' && <Chip tone="neutral">{tr('yt.badge')}</Chip>}
                     {u.mustChangePassword && <Chip tone="warn">{tr('usr.tempPassword')}</Chip>}
                     {self && <Chip tone="good">{tr('usr.you')}</Chip>}
@@ -346,6 +366,11 @@ export function UsersTab(): ReactNode {
                     @{u.username}{u.email ? ` · ${u.email}` : ''}
                     <span className="text-fg-subtle"> · {u.lastLoginAt ? tr('usr.lastLogin', { when: relativeTime(u.lastLoginAt, now) }) : tr('usr.never')}</span>
                   </p>
+                  {u.pending && (
+                    <Button size="sm" variant="primary" onClick={() => void approve(u)} className="mt-2 min-h-11">
+                      {tr('reg.admin.approve')}
+                    </Button>
+                  )}
                 </div>
                 <IconButton label={tr('usr.edit', { username: u.username })} size="sm" onClick={() => setEditing(u)}>
                   <Pencil className="h-4 w-4" />
@@ -378,5 +403,6 @@ export function UsersTab(): ReactNode {
         />
       )}
     </Card>
+    </div>
   )
 }

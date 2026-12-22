@@ -417,6 +417,7 @@ type Preview = { link: string; playlist?: SpotifyPlaylist; error?: string }
 
 function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) => void; onClose: () => void }): ReactNode {
   const tr = useT()
+  const limited = useSession((x) => x.session?.user.limited === true)
   const startImport = useSpotify((s) => s.startImport)
   const toast = useUi((s) => s.toast)
   const [link, setLink] = useState('')
@@ -526,7 +527,11 @@ function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) =
           )}
         </div>
         <div className="border-t border-line pt-3">
-          <Switch checked={download} onChange={setDownload} label={tr('sp.downloadMissing')} hint={download ? tr('sp.downloadOn') : tr('sp.downloadOff')} />
+          {limited ? (
+            <p className="text-sm text-fg-muted">{tr('reg.spotifyLimited')}</p>
+          ) : (
+            <Switch checked={download} onChange={setDownload} label={tr('sp.downloadMissing')} hint={download ? tr('sp.downloadOn') : tr('sp.downloadOff')} />
+          )}
         </div>
         <InlineError message={error} />
       </div>

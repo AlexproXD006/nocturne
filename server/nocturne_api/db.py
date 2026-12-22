@@ -702,6 +702,15 @@ def migrate() -> None:
             # Per-user permission to stream from YouTube (admins always can).
             if cols and "can_stream_youtube" not in cols:
                 conn.execute("ALTER TABLE v1_accounts ADD COLUMN can_stream_youtube INTEGER NOT NULL DEFAULT 0")
+            if cols and "avatar" not in cols:        # file name of the profile photo (avatars.py)
+                conn.execute("ALTER TABLE v1_accounts ADD COLUMN avatar TEXT")
+            img = {r[1] for r in conn.execute("PRAGMA table_info(v1_artist_images)")}
+            if img and "source" not in img:         # spotify | deezer | error; NULL = look it up again
+                conn.execute("ALTER TABLE v1_artist_images ADD COLUMN source TEXT")
+            # Self-service sign-up: limited until trusted, waiting for approval, created by its owner.
+            for col, default in (("trusted", 1), ("pending", 0), ("self_registered", 0)):
+                if cols and col not in cols:
+                    conn.execute(f"ALTER TABLE v1_accounts ADD COLUMN {col} INTEGER NOT NULL DEFAULT {default}")
             # Optional e-mail (welcome / password reset) and e-mail language.
             if cols and "email" not in cols:
                 conn.execute("ALTER TABLE v1_accounts ADD COLUMN email TEXT")

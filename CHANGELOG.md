@@ -2,6 +2,26 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.7 — 2026-12-22
+
+**Registro, fotos de perfil y orden en las listas** · android, windows, linux, ios
+
+### Novedades
+
+- Crear cuenta desde la app: el administrador elige si está cerrado, con aprobación o abierto
+- Cuentas limitadas hasta que el administrador las marca como de confianza
+- Ordena cada lista por título, último añadido o álbum, sin cambiar su orden
+- Foto de perfil, guardada en el servidor
+- La web se puede añadir a la pantalla de inicio del iPhone, con icono y a pantalla completa
+
+### Correcciones
+
+- Las fotos de los artistas son las del artista correcto
+- La carátula ya no se dispara de tamaño al reproducir ni se corta con el ritmo
+- El mezclador cabe entero en ventanas bajas
+- Botones de las listas aplastados o cortados en el móvil
+- Icono de reproducir centrado
+
 ## 1.1.6 — 2026-12-22
 
 **Vídeos, karaoke, mezclador y Clear Glass** · android, windows, linux, ios

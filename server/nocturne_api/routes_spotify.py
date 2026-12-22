@@ -228,8 +228,10 @@ async def start_import(body: ImportBody, account: dict = Depends(require_user)):
         meta = await spotify.read_meta(account["id"], sp_id)
     except spotify.SpotifyError as e:
         _raise_spotify(e, link=True)
+    from .registration import is_trusted
+    download = body.download and is_trusted(account)      # limited accounts only match what the library already has
     row = imports.create(account["id"], sp_id, meta.get("name") or "",
-                         spotify.best_image(meta.get("images")), body.download, body.removeMissing)
+                         spotify.best_image(meta.get("images")), download, body.removeMissing)
     imports.ensure_worker()
     return JSONResponse(status_code=202, content=imports.to_wire(row))
 

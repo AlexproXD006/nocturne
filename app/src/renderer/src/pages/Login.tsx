@@ -1,14 +1,16 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Eye, EyeOff, Lock, Server } from 'lucide-react'
 import { platform, useSession } from '../services'
 import { describeError } from '../api/errors'
 import { Spinner, cx } from '../components/common'
 import { Modal } from '../components/Modal'
 import { ServerApi } from '../api/client'
+import type { RegistrationMode } from '../api/types'
 import { ApiError } from '../api/errors'
 import { normalizeServerUrl } from '../lib/url'
 import { Logo, TitleBar } from '../components/Shell'
 import { LanguageSelect } from '../components/LanguageSelect'
+import { RegisterDialog } from '../components/RegisterDialog'
 import { useT } from '../i18n'
 
 function ForgotPasswordDialog({ serverUrl, onClose }: { serverUrl: string; onClose: () => void }): ReactNode {
@@ -88,6 +90,19 @@ export function Login(): ReactNode {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [forgot, setForgot] = useState(false)
+  const [registering, setRegistering] = useState(false)
+  // Hosted: the server is known, so the link only shows when sign-up is on. In the apps the address may still be typed.
+  const [registration, setRegistration] = useState<RegistrationMode | undefined>(undefined)
+  useEffect(() => {
+    if (!hosted) return
+    const ctl = new AbortController()
+    ServerApi.info(hosted, fetch, ctl.signal).then(
+      (i) => setRegistration(i.registration ?? 'closed'),
+      () => undefined
+    )
+    return () => ctl.abort()
+  }, [hosted])
+  const canRegister = hosted ? registration === 'open' || registration === 'approval' : true
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
@@ -200,8 +215,18 @@ export function Login(): ReactNode {
           >
             {busy ? <Spinner className="h-5 w-5 text-ink-950" /> : tr('login.submit')}
           </button>
+          {canRegister && (
+            <button
+              type="button"
+              onClick={() => (hosted || server.trim() ? setRegistering(true) : setError(tr('reg.serverFirst')))}
+              className="mt-3 h-12 w-full rounded-full bg-white/[0.08] text-[15px] font-semibold text-fg transition hover:bg-white/[0.14] active:scale-[0.99]"
+            >
+              {tr('reg.create')}
+            </button>
+          )}
           <p className="mt-6 text-center text-xs text-fg-subtle">{tr('login.privacy')}</p>
         </form>
+        {registering && <RegisterDialog serverUrl={hosted ?? server} onClose={() => setRegistering(false)} />}
         {forgot && <ForgotPasswordDialog serverUrl={hosted ?? server} onClose={() => setForgot(false)} />}
       </div>
     </div>

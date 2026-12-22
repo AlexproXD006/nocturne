@@ -102,7 +102,7 @@ export function TransportControls({ size = 'md' }: { size?: 'md' | 'lg' }): Reac
         ) : playing ? (
           <Pause className={big ? 'h-7 w-7' : 'h-4 w-4'} fill="currentColor" />
         ) : (
-          <Play className={cx(big ? 'ml-1 h-7 w-7' : 'ml-0.5 h-4 w-4')} fill="currentColor" />
+          <Play className={cx(big ? 'h-7 w-7' : 'h-4 w-4')} fill="currentColor" />
         )}
       </button>
       <IconButton label={t('ctl.next')} disabled={!hasQueue} onClick={() => void p().next()} size={big ? 'lg' : 'md'}>

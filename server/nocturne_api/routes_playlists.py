@@ -50,7 +50,9 @@ def _detail(playlist_id: str, account: dict) -> dict:
     obj = pl.to_wire(row, meta, account)
     liked = _liked_set(account["id"])
     tracks = nova_db.get_playlist_tracks(playlist_id)
-    obj["tracks"] = [dict(track_to_wire(t, liked=t["id"] in liked), entryId=t["entry_id"]) for t in tracks]
+    added = {e: at for e, _, at in pl.playlist_entries_full(playlist_id)}
+    obj["tracks"] = [dict(track_to_wire(t, liked=t["id"] in liked), entryId=t["entry_id"],
+                          **({"addedAt": added[t["entry_id"]]} if added.get(t["entry_id"]) else {})) for t in tracks]
     obj["trackCount"] = len(tracks)
     return obj
 

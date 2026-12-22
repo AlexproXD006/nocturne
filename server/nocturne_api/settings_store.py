@@ -6,6 +6,7 @@ from typing import Optional
 from .db import connect
 
 YOUTUBE_STREAMING = "youtubeStreaming"
+REGISTRATION = "registration"            # closed | approval | open (see registration.py)
 
 
 def get(key: str, default: Optional[str] = None) -> Optional[str]:

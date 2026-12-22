@@ -26,6 +26,7 @@ import database as nova_db
 
 from . import lyrics_fts, lyrics_publish, lyrics_reports, lyrics_retry, lyrics_translate, ratelimit
 from .auth import require_user
+from .registration import require_trusted
 from .db import connect
 from .roles import require_admin
 from .routes_lyrics import _err, _is_admin, _limit, _require_track
@@ -113,7 +114,7 @@ async def lyrics_translation_languages(account: dict = Depends(require_user)):
 
 
 @router.get("/tracks/{track_id}/lyrics/translation")
-async def lyrics_translation(track_id: str, to: str = Query(...), account: dict = Depends(require_user)):
+async def lyrics_translation(track_id: str, to: str = Query(...), account: dict = Depends(require_trusted)):
     if to not in lyrics_translate.TARGETS:
         raise _err(400, "Unsupported target language.", "bad_request")
     row = _require_track(track_id)
@@ -161,7 +162,7 @@ def _prepare_publish(track: dict, account: dict) -> dict:
 
 
 @router.post("/tracks/{track_id}/lyrics/publish-lrclib")
-async def publish_lrclib(track_id: str, account: dict = Depends(require_user)):
+async def publish_lrclib(track_id: str, account: dict = Depends(require_trusted)):
     if not lyrics_publish.enabled():
         raise _err(503, "Publishing to LRCLIB is disabled on this server.", "disabled")
     row = _require_track(track_id)

@@ -1142,11 +1142,15 @@ img[data-art][data-l] {
   display: none;
 }
 
-/* Now playing cover: swells and glows on the beat (`--beat` 0..1 is written on its wrapper by useBeatVar). */
+/* Now playing cover: swells and glows on the beat (`--beat` 0..1 is written on its wrapper by useBeatVar).
+   Only transform and opacity change, so the big shadow is painted once and not on every frame. */
 .beat-cover {
   transform: scale(calc(1 + 0.022 * var(--beat, 0)));
-  box-shadow:
-    0 30px 90px -20px rgb(0 0 0 / 0.75),
-    0 0 calc(40px + 70px * var(--beat, 0)) rgb(var(--accent-rgb) / calc(0.12 + 0.4 * var(--beat, 0)));
+  box-shadow: 0 30px 90px -20px rgb(0 0 0 / 0.75);
   will-change: transform;
+}
+.beat-glow {
+  opacity: calc(0.22 + 0.78 * var(--beat, 0));
+  box-shadow: 0 0 80px rgb(var(--accent-rgb) / 0.5);
+  will-change: opacity;
 }

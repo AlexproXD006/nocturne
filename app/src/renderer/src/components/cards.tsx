@@ -77,7 +77,7 @@ export function MediaCard({ card }: { card: CardItem }): ReactNode {
             'translate-y-2 opacity-0 transition-all duration-200 ease-[var(--ease-out-soft)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 hover:scale-105'
           )}
         >
-          <Play className="ml-0.5 h-5 w-5" fill="currentColor" />
+          <Play className="h-5 w-5" fill="currentColor" />
         </button>
       </div>
       <p className={cx('truncate text-[15px] font-semibold', round && 'text-center')}>{title}</p>

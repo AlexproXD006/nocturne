@@ -83,6 +83,12 @@ async def login(body: LoginBody, request: Request, response: Response):
         record_login_failure(request, body.username)
         raise HTTPException(status_code=401, detail=_401)
 
+    if account.get("pending"):
+        from .registration import lang_of, text
+        raise HTTPException(
+            status_code=403,
+            detail={"message": text("pending", lang_of(request, account.get("language"))), "code": "account_pending"},
+        )
     if account.get("disabled"):
         raise HTTPException(
             status_code=403,

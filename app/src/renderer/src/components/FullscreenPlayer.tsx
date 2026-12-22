@@ -93,7 +93,7 @@ export function FullscreenPlayer(): ReactNode {
   const clip = useTrackClip(track)
   const hasVideo = videoCap && (isStreamed(track) || clip)
   const stems = useStems((s) => (track ? s.info[track.id] : undefined))
-  // On a phone the faders need the room of the cover.
+  // The faders need the room of the cover: on a desktop it takes the height the rest leaves free.
   const mixing = useStems((s) => track !== null && s.mixerTrackId === track.id && s.mixerStatus === 'on' && s.mixerMode === 'mixer')
   const showVideo = hasVideo && videoOn
   // The clip is only mounted on the song tab, and the next track may have none.
@@ -193,22 +193,27 @@ export function FullscreenPlayer(): ReactNode {
 
       <main className="relative z-10 flex min-h-0 flex-1 gap-10 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 md:px-12 lg:px-16">
         {/* Player column */}
-        <section className={cx('no-scrollbar flex min-h-0 flex-col items-center justify-center-safe overflow-y-auto overflow-x-clip lg:flex lg:w-[min(46%,560px)] lg:shrink-0', tab === 'player' ? 'flex w-full' : 'hidden')}>
+        <section className={cx('no-scrollbar flex min-h-0 flex-col items-center justify-center-safe overflow-y-auto overflow-x-clip lg:-mx-10 lg:flex lg:w-[calc(min(46%,560px)+5rem)] lg:shrink-0 lg:px-10', tab === 'player' ? 'flex w-full' : 'hidden')}>
           <div
             ref={coverRef}
             className={cx(
               // No scale around the clip: it would trap its full-screen (fixed) mode inside this box.
               showVideo
                 ? 'w-full max-w-[520px] shrink-0'
-                : 'aspect-square w-full shrink-0 transition-transform duration-700 ease-[var(--ease-out-soft)] lg:max-w-[min(38vw,520px)]',
-              !showVideo && (mixing ? 'max-w-[min(34vw,150px)]' : 'max-w-[min(72vw,40svh,460px)] lg:max-w-[min(38vw,520px)]'),
+                : 'relative aspect-square w-full shrink-0 transition-transform duration-700 ease-[var(--ease-out-soft)]',
+              !showVideo && (mixing
+                  ? 'max-w-[min(34vw,150px)] lg:max-w-[min(38vw,520px,max(3rem,100svh-44rem))]'
+                  : 'max-w-[min(72vw,40svh,460px)] lg:max-w-[min(38vw,520px,max(11rem,100svh-32rem))]'),
               !showVideo && (status === 'playing' ? 'scale-100' : 'scale-[0.94]')
             )}
           >
             {showVideo ? (
               <VideoPane key={track.id} track={track} controlsHidden={idle} />
             ) : (
-              <Artwork images={track.artwork} size={640} eager alt={`${track.title} cover`} className="beat-cover h-full w-full" rounded="rounded-2xl" />
+              <>
+                <div aria-hidden className="beat-glow absolute inset-0 rounded-2xl" />
+                <Artwork images={track.artwork} size={640} eager alt={`${track.title} cover`} className="beat-cover relative h-full w-full" rounded="rounded-2xl" />
+              </>
             )}
           </div>
           <div className="mt-6 flex w-full max-w-[520px] items-center justify-between gap-4">

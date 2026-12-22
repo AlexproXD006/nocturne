@@ -21,7 +21,9 @@ export function useFrame(fn: (dt: number, now: number) => void, active = true): 
     let raf = 0
     let last = performance.now()
     const loop = (now: number): void => {
-      const dt = Math.min(0.1, (now - last) / 1000)
+      // `now` is when the frame began, which is before `last` if the page was busy: time never runs backwards,
+      // or every exponential smoothing downstream explodes.
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
       last = now
       ref.current(dt, now)
       raf = requestAnimationFrame(loop)

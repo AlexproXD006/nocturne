@@ -501,10 +501,12 @@ async def art(video_id: str, sig: str = Query(...), exp: str = Query(...), s: in
 
 class SettingsBody(BaseModel):
     youtubeStreaming: Optional[bool] = None
+    registration: Optional[str] = None      # closed | approval | open
 
 
 def _settings_wire() -> dict:
-    return {"youtubeStreaming": settings_store.youtube_enabled()}
+    from . import registration
+    return {"youtubeStreaming": settings_store.youtube_enabled(), "registration": registration.mode()}
 
 
 @router.get("/admin/settings")
@@ -514,6 +516,11 @@ async def get_settings(account: dict = Depends(require_admin)):
 
 @router.put("/admin/settings")
 async def put_settings(body: SettingsBody, account: dict = Depends(require_admin)):
+    if body.registration is not None:
+        from . import registration
+        if body.registration not in registration.MODES:
+            raise _err(400, "bad_request", "registration must be closed, approval or open.")
+        settings_store.put(settings_store.REGISTRATION, body.registration, account["id"])
     if body.youtubeStreaming is not None:
         settings_store.put_bool(settings_store.YOUTUBE_STREAMING, body.youtubeStreaming, account["id"])
     return _settings_wire()

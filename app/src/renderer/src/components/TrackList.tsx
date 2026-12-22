@@ -383,7 +383,8 @@ export function TrackList({
   sortedBy,
   searchable = false,
   selectable,
-  onRemoveMany
+  onRemoveMany,
+  tools
 }: {
   tracks: Track[]
   context: QueueContext
@@ -406,6 +407,8 @@ export function TrackList({
   selectable?: boolean
   /** Editable playlist: remove these rows (original-list items, in order). Resolves when done. */
   onRemoveMany?: (items: { index: number; track: Track }[]) => void | Promise<void>
+  /** Extra control for the toolbar above the list. */
+  tools?: ReactNode
 }): ReactNode {
   const tr = useT()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -504,9 +507,10 @@ export function TrackList({
 
   return (
     <div ref={rootRef} role="table" aria-label={tr('tl.tracks')} className="-mx-3">
-      {header && (searchable || canSelect) && (
+      {header && (searchable || canSelect || tools) && (
         <ListToolbar
           searchable={searchable}
+          extra={tools}
           selectable={canSelect}
           query={query}
           onQuery={setQuery}

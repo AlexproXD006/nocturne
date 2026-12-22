@@ -301,7 +301,7 @@ function Results({
                   }}
                   className="absolute right-5 bottom-5 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-ink-950 opacity-0 shadow-xl transition group-hover:opacity-100"
                 >
-                  <Play className="ml-0.5 h-5 w-5" fill="currentColor" />
+                  <Play className="h-5 w-5" fill="currentColor" />
                 </button>
               )}
             </div>

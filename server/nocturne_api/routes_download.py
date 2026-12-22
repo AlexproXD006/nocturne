@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse
 
 from . import config
 from .auth import require_user
+from .registration import require_trusted
 from .signing import _sign, verify_media_url
 
 import database as nova_db
@@ -153,7 +154,7 @@ def _signed(path: str, fmt: str) -> str:
 
 
 @router.get("/tracks/{track_id}/download")
-async def download_info(track_id: str, format: str = Query("mp3"), account: dict = Depends(require_user)):
+async def download_info(track_id: str, format: str = Query("mp3"), account: dict = Depends(require_trusted)):
     fmt = format if format in FORMATS else "mp3"
     row = await run_in_threadpool(_track, track_id)
     ext = ".mp3" if fmt == "mp3" else (Path(row["file_path"]).suffix.lower() or ".mp3")

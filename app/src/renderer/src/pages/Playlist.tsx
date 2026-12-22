@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Pencil, Share2, Trash2, X } from 'lucide-react'
+import { Check, ArrowDownUp, ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Pencil, Share2, Trash2, X } from 'lucide-react'
 import { api, collectionWithOffline, useSession } from '../services'
 import { useResource } from '../hooks/useResource'
 import type { PlaylistDetail, PlaylistTrack } from '../api/types'
@@ -19,7 +19,8 @@ import { SharePlaylistDialog } from '../components/SharePlaylistDialog'
 import { artistNames, formatTotal, plural } from '../lib/format'
 import { HeroHeader, Page, PlayButtons, useTint } from './Page'
 import { PageSkeleton } from './Album'
-import { useT } from '../i18n'
+import { getLanguage, useT } from '../i18n'
+import { PLAYLIST_SORTS, savedSort, saveSort, sortedOrder, type PlaylistSort } from '../lib/playlistSort'
 
 /**
  * Stable React keys, one per playlist row. A playlist may contain the same song more than once:
@@ -131,6 +132,27 @@ function PlaylistEditList({
         {announce}
       </p>
     </>
+  )
+}
+
+function SortSelect({ value, onChange }: { value: PlaylistSort; onChange: (s: PlaylistSort) => void }): ReactNode {
+  const tr = useT()
+  return (
+    <label className={cx('relative inline-flex h-10 min-w-0 items-center rounded-full text-sm font-semibold transition', value === 'custom' ? 'bg-white/[0.08] text-fg hover:bg-white/[0.14]' : 'bg-accent text-ink-950')}>
+      <ArrowDownUp className="pointer-events-none absolute left-3.5 h-4 w-4" aria-hidden />
+      <select
+        aria-label={tr('ps.label')}
+        value={value}
+        onChange={(e) => onChange(e.target.value as PlaylistSort)}
+        className="h-full min-w-0 cursor-pointer appearance-none truncate rounded-full border-0 !bg-transparent pr-4 pl-10 font-semibold !text-inherit outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        {PLAYLIST_SORTS.map((s) => (
+          <option key={s} value={s} className="bg-ink-850 text-fg">
+            {tr(`ps.${s}`)}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 
@@ -252,7 +274,16 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
     [applyTracks, id]
   )
 
-  const keys = useMemo(() => rowKeys(pl?.tracks ?? []), [pl?.tracks])
+  const [sort, setSort] = useState<PlaylistSort>(() => savedSort(id))
+  const order = useMemo(() => sortedOrder(pl?.tracks ?? [], sort, getLanguage()), [pl?.tracks, sort])
+  const shown = useMemo(() => order.map((i) => pl!.tracks[i]!), [order, pl])
+  const keys = useMemo(() => {
+    const all = rowKeys(pl?.tracks ?? [])
+    return order.map((i) => all[i]!)
+  }, [pl?.tracks, order])
+  // Rows are shown sorted; removing works on the playlist's own positions.
+  const removeShown = useCallback((index: number) => remove(order[index]!), [remove, order])
+  const removeManyShown = useCallback((items: { index: number; track: PlaylistTrack }[]) => removeMany(items.map((i) => ({ ...i, index: order[i.index]! }))), [removeMany, order])
 
   // Leaving edit mode when the playlist turns out not to be editable (e.g. after a reload).
   useEffect(() => {
@@ -286,7 +317,7 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
   return (
     <Page tint={tint}>
       <HeroHeader images={pl.artwork} kind={tr('nav.playlist')} title={pl.name} meta={meta} />
-      <PlayButtons tracks={pl.tracks} context={context}>
+      <PlayButtons tracks={shown} context={context}>
         <AddToPlaylistButton tracks={pl.tracks} label={pl.name} size="lg" />
         <DownloadButton tracks={pl.tracks} collection={{ kind: 'playlist', id, name: pl.name }} />
         {canShare && (
@@ -299,14 +330,16 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
             {pl.tracks.length > 0 && (
               <button
                 type="button"
+                aria-label={editing ? tr('pp.done') : tr('pp.edit')}
                 aria-pressed={editing}
                 onClick={() => setEditing((v) => !v)}
                 className={cx(
-                  'inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-semibold transition active:scale-[0.97]',
+                  'inline-flex h-11 shrink-0 items-center gap-2 rounded-full max-sm:w-11 max-sm:justify-center sm:px-4 text-sm font-semibold transition active:scale-[0.97]',
                   editing ? 'bg-fg text-ink-950' : 'bg-white/[0.08] text-fg hover:bg-white/[0.14]'
                 )}
               >
-                {editing ? tr('pp.done') : tr('pp.edit')}
+                {editing ? <Check className="h-5 w-5 sm:hidden" aria-hidden /> : <Pencil className="h-5 w-5 sm:hidden" aria-hidden />}
+                <span className="max-sm:hidden">{editing ? tr('pp.done') : tr('pp.edit')}</span>
               </button>
             )}
             <span ref={optionsRef} className="inline-flex">
@@ -335,13 +368,25 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
         <PlaylistEditList tracks={pl.tracks} onMove={move} onRemove={remove} />
       ) : (
         <TrackList
-          tracks={pl.tracks}
+          tracks={shown}
           rowKeys={keys}
           context={context}
           searchable
-          onRemove={canEdit ? remove : undefined}
-          onMove={canEdit ? move : undefined}
-          onRemoveMany={canEdit ? removeMany : undefined}
+          tools={
+            pl.tracks.length > 1 && (
+              <SortSelect
+                value={sort}
+                onChange={(s) => {
+                  setSort(s)
+                  saveSort(id, s)
+                }}
+              />
+            )
+          }
+          sortedBy={sort === 'title' ? 'title' : undefined}
+          onRemove={canEdit ? removeShown : undefined}
+          onMove={canEdit && sort === 'custom' ? move : undefined}
+          onRemoveMany={canEdit ? removeManyShown : undefined}
         />
       )}
 

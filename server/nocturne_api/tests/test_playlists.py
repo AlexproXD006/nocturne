@@ -379,3 +379,10 @@ async def test_sync_sequence_reimport_ids_preserved_and_remove_missing():
     ids = pl.playlist_track_ids(pid)
     assert "track002" not in ids and "track004" in ids and ids == ["track003", "track004", "track001"]
     pl.delete(pid)
+
+
+async def test_detail_says_when_each_song_was_added(client):
+    from datetime import datetime
+    h = await _login(client, "pl_added")
+    d = await _create(client, h, trackIds=["track001", "track002"])
+    assert all(datetime.fromisoformat(t["addedAt"]).year >= 2026 for t in d["tracks"])
