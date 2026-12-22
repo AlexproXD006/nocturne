@@ -19,7 +19,7 @@ from typing import Optional
 
 from .auth import require_user, optional_user
 from .mapping import track_to_wire, album_to_wire, playlist_to_wire, user_to_wire
-from . import config, lyrics_publish, pulse, settings_store, stems
+from . import clips, config, lyrics_publish, pulse, settings_store, stems
 
 import database as nova_db
 
@@ -52,6 +52,9 @@ async def server_info():
             "youtubeVideo": True,
             "playlistSharing": True,
             "trackPulse": pulse.available(),
+            "trackClips": clips.available(),
+            "stemsMix": stems.available(),
+            "stemsKaraoke": stems.available() and stems.karaoke_available(),
             "stemsGpu": stems.available() and stems.gpu_available(),
             "lyricsTranslationTargets": True,
             "lyricsPublish": lyrics_publish.enabled(),
@@ -67,6 +70,7 @@ async def server_info():
             "shareLink": True,
             "transcode": False,
             "spotifyImport": has_spotify,
+            "spotifyLinks": has_spotify,
             "sources": sources,
             "uploadMaxBytes": config.UPLOAD_MAX_BYTES,
             "instagramStories": bool(instagram_app_id),

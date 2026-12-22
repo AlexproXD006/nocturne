@@ -336,9 +336,13 @@ async def lyrics_for(video_id: str, account: dict) -> dict:
 # ── Video (watch the clip; the audio keeps playing) ──────────────────────────
 
 def _video_id_for_track(track_id: str) -> str:
-    """yt:<id> -> <id>; a library track saved from YouTube -> its video; else 404."""
+    """yt:<id> -> <id>; a library track -> its music video, or the video it was saved from; else 404."""
     if track_id.startswith("yt:"):
         return _vid(track_id[3:])
+    from . import clips
+    clip = clips.stored(track_id)
+    if clip and clip["videoId"]:
+        return _vid(clip["videoId"])
     with connect() as conn:
         row = conn.execute("SELECT video_id FROM v1_yt_map WHERE track_id=? ORDER BY created_at DESC LIMIT 1",
                            (track_id,)).fetchone()
@@ -366,7 +370,17 @@ async def video_info_for(video_id: str, account: dict) -> dict:
 
 @router.get("/tracks/{track_id}/video")
 async def track_video(track_id: str, account: dict = Depends(require_user)):
-    return await video_info_for(_video_id_for_track(track_id), account)
+    from . import clips
+    vid = _video_id_for_track(track_id)
+    clip = None if track_id.startswith("yt:") else clips.stored(track_id)
+    try:
+        info = await video_info_for(vid, account)
+    except HTTPException as e:
+        if clip and clip["videoId"] == vid and e.status_code in (404, 502):
+            clips.forget(track_id)            # removed or blocked since it was found: look again next time
+        raise
+    # Where the clip is when the song is at each point: [[song second, offset], ...]
+    return {**info, "sync": clip["sync"] if clip and clip["videoId"] == vid else []}
 
 
 @router.api_route("/youtube/{video_id}/video/{height}", methods=["GET", "HEAD"])

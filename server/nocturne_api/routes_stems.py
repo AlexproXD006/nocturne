@@ -1,10 +1,11 @@
 """Stem separation endpoints.
 
-POST   /v1/tracks/{id}/stems            create (or reuse) the separation job / return the ready result
-GET    /v1/tracks/{id}/stems            status + signed stem URLs
+POST   /v1/tracks/{id}/stems[?mode=karaoke]  create (or reuse) the separation job / return the ready result
+GET    /v1/tracks/{id}/stems[?mode=karaoke]  status + signed stem URLs
 DELETE /v1/tracks/{id}/stems            (admin) delete stored stems
 GET    /v1/tracks/{id}/stems/zip        ZIP download (Bearer auth)
-GET    /v1/media/stems/{id}/{model}/{name}   signed audio (Range + CORS), ?format=flac|wav|mp3&dl=1
+GET    /v1/media/stems/{id}/{model}/{name}   signed audio (Range + CORS), ?format=flac|wav|mp3&dl=1;
+                                             name "mix" = the four stems as 8 channels in one Opus file
 GET    /v1/media/stems-zip/{id}/{model}      signed ZIP, ?format=
 GET    /v1/admin/stems                  (admin) disk usage + separations
 POST   /v1/admin/stems/evict            (admin) run LRU eviction now
@@ -59,17 +60,19 @@ def _wire(track_id: str, model: Optional[str] = None, account: Optional[dict] = 
     if out["status"] == "ready":
         out["zipUrl"] = _signed(f"/v1/media/stems-zip/{track_id}/{model}")
         out["formats"] = list(stems.FORMATS)
+        if model != stems.KARAOKE_MODEL:
+            out["mixUrl"] = _signed(f"/v1/media/stems/{track_id}/{model}/{stems.MIX}")
     if account is not None:
         out["remaining"] = stems.remaining_quota(account)
     return out
 
 
 @router.post("/tracks/{track_id}/stems")
-async def create_stems(track_id: str, response: Response, account: dict = Depends(require_user)):
+async def create_stems(track_id: str, response: Response, mode: Optional[str] = Query(None), account: dict = Depends(require_user)):
     row = _track_or_404(track_id)
     if not stems.available():
         raise _err(503, "Stem separation is not available on this server.", "unavailable")
-    model = config.STEMS_MODEL
+    model = await run_in_threadpool(stems.model_for, track_id, mode)
     if await run_in_threadpool(stems.get_ready, track_id, model):
         return _wire(track_id, model, account)
     act = await run_in_threadpool(stems.active_job, track_id, model)
@@ -85,9 +88,10 @@ async def create_stems(track_id: str, response: Response, account: dict = Depend
 
 
 @router.get("/tracks/{track_id}/stems")
-async def get_stems(track_id: str, account: dict = Depends(require_user)):
+async def get_stems(track_id: str, mode: Optional[str] = Query(None), account: dict = Depends(require_user)):
     _track_or_404(track_id)
-    return await run_in_threadpool(_wire, track_id, None, account)
+    model = await run_in_threadpool(stems.model_for, track_id, mode)
+    return await run_in_threadpool(_wire, track_id, model, account)
 
 
 @router.delete("/tracks/{track_id}/stems", status_code=204)
@@ -138,7 +142,7 @@ async def zip_stems_signed(track_id: str, model: str, sig: str = Query(...), exp
         raise _err(404, "Not found.", "not_found")
     fmt = _fmt(format)
     if fmt != "flac":
-        for n in stems.ALL_NAMES:
+        for n in stems.names_for(model):
             if not await run_in_threadpool(stems.resolve_file, track_id, model, n, fmt):
                 raise _err(404, "Stems not ready.", "not_found")
     return _zip_response(track_id, model, fmt)
@@ -152,7 +156,10 @@ async def stream_stem(track_id: str, model: str, name: str, request: Request,
     if not verify_media_url(f"/v1/media/stems/{track_id}/{model}/{name}", sig, exp):
         raise _err(403, "Invalid or expired stem URL.", "forbidden")
     fmt = _fmt(format)
-    path = await run_in_threadpool(stems.resolve_file, track_id, model, name, fmt)
+    if name == stems.MIX:
+        path = await run_in_threadpool(stems.resolve_mix, track_id, model)
+    else:
+        path = await run_in_threadpool(stems.resolve_file, track_id, model, name, fmt)
     if path is None:
         raise _err(404, "Stem not found.", "not_found")
     await run_in_threadpool(stems.touch, track_id, model)
@@ -162,7 +169,7 @@ async def stream_stem(track_id: str, model: str, name: str, request: Request,
         fname = f"{stems.display_name(track_id)} ({'acapella' if name in stems.ALIASES else label}).{fmt}"
         ascii_name = fname.encode("ascii", "replace").decode().replace('"', "_").replace("?", "_")
         headers["Content-Disposition"] = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(fname)}"
-    mime = stems.media_type(fmt)
+    mime = "audio/webm" if name == stems.MIX else stems.media_type(fmt)
     size = os.path.getsize(path)
     rng = request.headers.get("range")
     if not rng:

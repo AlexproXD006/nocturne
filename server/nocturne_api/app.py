@@ -42,6 +42,7 @@ from .routes_listenbrainz import router as listenbrainz_router
 from .diagnostics import router as diagnostics_router
 from .routes_offline import router as offline_router
 from .share_link import router as share_router
+from .clips import router as clips_router
 from .pulse import router as pulse_router
 from .shared_playlists import mount_shared, router as shared_playlists_router
 from .routes_stems import router as stems_router
@@ -152,6 +153,7 @@ v1_app.include_router(offline_router)
 v1_app.include_router(share_router)
 v1_app.include_router(shared_playlists_router)
 v1_app.include_router(pulse_router)
+v1_app.include_router(clips_router)
 v1_app.include_router(stems_router)
 v1_app.include_router(download_router)
 v1_app.include_router(youtube_router)

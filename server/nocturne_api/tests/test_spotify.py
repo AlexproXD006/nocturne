@@ -45,6 +45,9 @@ class FakeSpotify:
         self.items_status = 200
         self.playlists = []
         self.access = ACCESS
+        self.app_calls: list[str] = []
+        self.app_only = False           # the user's own token cannot read the playlist
+        self.public = True
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -64,8 +67,16 @@ class FakeSpotify:
                     return httpx.Response(400, json={"error": self.refresh_error})
                 self.access = "acc-token-2"
                 return httpx.Response(200, json={"access_token": self.access, "expires_in": 3600})
+            if form["grant_type"] == "client_credentials":
+                return httpx.Response(200, json={"access_token": "app-token", "expires_in": 3600})
         if request.url.host == "api.spotify.com":
-            if request.headers.get("authorization") != f"Bearer {self.access}":
+            if request.headers.get("authorization") == "Bearer app-token":
+                self.app_calls.append(path)
+                if path == f"/v1/playlists/{PL_ID}" and not self.public:
+                    return httpx.Response(200, json={"id": PL_ID, "name": "Secreta", "public": False})
+            elif self.app_only:
+                return httpx.Response(403, json={"error": {"status": 403, "message": "Forbidden"}})
+            if request.headers.get("authorization") not in (f"Bearer {self.access}", "Bearer app-token"):
                 return httpx.Response(401, json={"error": {"status": 401, "message": "expired"}})
             if path == "/v1/me":
                 return httpx.Response(200, json={"id": "spuser", "display_name": "Spotify User"})
@@ -100,6 +111,9 @@ def fake_spotify(monkeypatch, sp_config):
     from nocturne_api import spotify
     fs = FakeSpotify()
     monkeypatch.setattr(spotify, "_transport", httpx.MockTransport(fs.handler))
+    monkeypatch.setattr(spotify, "_app_token", ("", 0.0))
+    monkeypatch.setattr(spotify, "_app_lock", None)
+    spotify._public_meta.clear()
     return fs
 
 
@@ -346,8 +360,6 @@ async def test_refresh_and_invalid_grant(client, fake_spotify):
     assert r.status_code == 409 and r.json()["code"] == "spotify_not_connected"
     st = (await client.get("/spotify/status", headers=h)).json()
     assert st["connected"] is False and st["expiresAt"]          # expiry kept when known
-    r = await client.post("/spotify/imports", json={"playlist": PL_ID}, headers=h)
-    assert r.status_code == 409
 
 
 async def test_status_after_refresh_expiry(client, fake_spotify):
@@ -360,11 +372,10 @@ async def test_status_after_refresh_expiry(client, fake_spotify):
     assert st["connected"] is False and st["expiresAt"]
 
 
-async def test_not_connected_is_409_everywhere(client, fake_spotify):
+async def test_own_playlists_need_a_connection(client, fake_spotify):
     h, _ = await _login(client, "sp_never")
-    for method, path in (("GET", "/spotify/playlists"), ("GET", f"/spotify/playlists/{PL_ID}"),
-                         ("POST", "/spotify/imports")):
-        r = await client.request(method, path, headers=h, json={"playlist": PL_ID} if method == "POST" else None)
+    for path in ("/spotify/playlists", f"/spotify/playlists/{PL_ID}"):          # importing by link needs no connection
+        r = await client.get(path, headers=h)
         assert r.status_code == 409, path
         assert r.json()["code"] == "spotify_not_connected"
 
@@ -377,10 +388,7 @@ async def test_unreadable_playlist_message(client, fake_spotify):
     assert r.status_code == 200 and r.json()["name"] == "Favs 2.0"
 
 
-async def test_import_requires_connection_and_valid_id(client, fake_spotify):
-    h, _ = await _login(client, "sp_noconn")
-    r = await client.post("/spotify/imports", json={"playlist": PL_ID}, headers=h)
-    assert r.status_code == 409
+async def test_import_requires_valid_id(client, fake_spotify):
     h, _ = await _connect(client, "sp_badid")
     r = await client.post("/spotify/imports", json={"playlist": "https://example.com/x"}, headers=h)
     assert r.status_code == 400
@@ -610,3 +618,69 @@ async def test_reimport_keeps_manual_entries_anchored(client, fake_spotify):
     assert pl.playlist_track_ids(pid) == ["re_4", "re_0", "re_5", "re_2", "re_0", "re_3"]
     assert ids_before["re_1"] not in {e for e, _ in pl.playlist_entries(pid)}
     assert "eliminada" in [f["reason"] for f in d["failures"]][0]
+
+
+# ── importing by link, without a Spotify account ─────────────────────────────
+
+async def test_public_link_preview(client, fake_spotify):
+    h, _ = await _login(client, "sp_link")
+    assert (await client.get("/spotify/public", params={"link": PL_ID})).status_code == 401
+    for link in (f"https://open.spotify.com/playlist/{PL_ID}?si=abc", f"https://open.spotify.com/intl-es/playlist/{PL_ID}", f"spotify:playlist:{PL_ID}"):
+        r = await client.get("/spotify/public", params={"link": link}, headers=h)
+        assert r.status_code == 200 and r.json()["name"] == "Favs 2.0", link
+    assert fake_spotify.app_calls == [f"/v1/playlists/{PL_ID}"]                   # cached; one app token
+    assert [t["grant_type"] for t in fake_spotify.token_requests] == ["client_credentials"]
+    for bad in ("https://example.com/playlist/" + PL_ID, "https://open.spotify.com/track/" + PL_ID, "hola", "https://open.spotify.com.evil.com/playlist/" + PL_ID):
+        r = await client.get("/spotify/public", params={"link": bad}, headers=h)
+        assert r.status_code == 400 and "open.spotify.com/playlist" in r.json()["message"], bad
+    r = await client.get("/spotify/public", params={"link": "B" * 22}, headers=h)
+    assert r.status_code == 404 and "no encuentra" in r.json()["message"]
+
+
+async def test_private_playlist_is_refused_with_instructions(client, fake_spotify):
+    fake_spotify.public = False
+    h, _ = await _login(client, "sp_priv")
+    r = await client.get("/spotify/public", params={"link": PL_ID}, headers=h)
+    assert r.status_code == 403 and r.json()["code"] == "spotify_private" and "pública" in r.json()["message"]
+    assert "Secreta" not in r.text
+    r = await client.post("/spotify/imports", json={"playlist": PL_ID}, headers=h)
+    assert r.status_code == 403 and r.json()["code"] == "spotify_private"
+
+
+async def test_link_import_reads_everything_with_the_app_token(client, fake_spotify, monkeypatch):
+    from nocturne_api import spotify_import as si
+    monkeypatch.setattr(si, "ensure_worker", lambda: None)
+    fake_spotify.items = [_track("t" * 22, "Test Track", ["Test Artist"], 180), _track("u" * 22, "Nope", ["Nobody"], 100), _track("v" * 22, "Nope 2", ["Nobody"], 90)]
+    h, _ = await _login(client, "sp_nolink")
+    r = await client.post("/spotify/imports", json={"playlist": PL_ID, "download": False}, headers=h)
+    assert r.status_code == 202, r.text
+    await si.run_import(r.json()["id"])
+    done = (await client.get(f"/spotify/imports/{r.json()['id']}", headers=h)).json()
+    assert done["status"] == "done" and done["total"] == 3 and done["spotifyPlaylist"]["name"] == "Favs 2.0"
+    assert all(t["grant_type"] == "client_credentials" for t in fake_spotify.token_requests)
+
+
+async def test_connected_user_falls_back_to_the_public_reading(client, fake_spotify):
+    from nocturne_api import spotify
+    h, uid = await _connect(client, "sp_fallback")
+    fake_spotify.app_only = True
+    assert (await spotify.read_meta(uid, PL_ID))["name"] == "Favs 2.0"
+    fake_spotify.public = False
+    spotify._public_meta.clear()
+    with pytest.raises(spotify.PrivatePlaylist):
+        await spotify.read_meta(uid, PL_ID)
+
+
+async def test_import_and_lookup_limits(client, fake_spotify, sp_config, monkeypatch):
+    from nocturne_api import routes_spotify, spotify_import as si
+    monkeypatch.setattr(si, "ensure_worker", lambda: None)
+    monkeypatch.setattr(sp_config, "SPOTIFY_IMPORTS_PER_DAY", 1)
+    monkeypatch.setattr(routes_spotify, "LOOKUPS_PER_HOUR", 2)
+    h, _ = await _login(client, "sp_limit")
+    r = await client.post("/spotify/imports", json={"playlist": PL_ID}, headers=h)
+    assert r.status_code == 202
+    await client.delete(f"/spotify/imports/{r.json()['id']}", headers=h)
+    r = await client.post("/spotify/imports", json={"playlist": PL_ID}, headers=h)
+    assert r.status_code == 429 and r.json()["code"] == "rate_limited"
+    codes = [(await client.get("/spotify/public", params={"link": PL_ID}, headers=h)).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]

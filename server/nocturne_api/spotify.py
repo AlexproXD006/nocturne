@@ -480,13 +480,93 @@ async def playlist_meta(user_id: str, playlist_id: str) -> dict:
     return await user_get(user_id, f"/playlists/{playlist_id}")
 
 
-async def playlist_items(user_id: str, playlist_id: str, max_items: int = 10000) -> list[dict]:
+# ---------------------------------------------------------------------------
+# Public playlists by link, with the server's own app token (no Spotify account involved)
+# ---------------------------------------------------------------------------
+# Client credentials can only ever read what is public, so nobody reaches a private playlist this way.
+
+PUBLIC_META_TTL = 300
+_app_token: tuple[str, float] = ("", 0.0)
+_app_lock: Optional[asyncio.Lock] = None
+_public_meta: dict[str, tuple[float, dict]] = {}
+
+
+class PrivatePlaylist(SpotifyError):
+    def __init__(self):
+        super().__init__("The playlist is not public.", 403, "spotify_private")
+
+
+async def app_token(force: bool = False) -> str:
+    global _app_token, _app_lock
+    if not configured():
+        raise SpotifyError("Spotify is not configured on this server.", code="spotify_not_configured")
+    _app_lock = _app_lock or asyncio.Lock()
+    async with _app_lock:
+        if force or time.time() > _app_token[1]:
+            tok = await _token_request({"grant_type": "client_credentials"})
+            _app_token = (tok["access_token"], time.time() + int(tok.get("expires_in") or 3600) - 60)
+        return _app_token[0]
+
+
+async def app_get(url_or_path: str, params: Optional[dict] = None) -> dict:
+    try:
+        return await api_get(await app_token(), url_or_path, params)
+    except SpotifyError as e:
+        if e.status != 401:
+            raise
+        return await api_get(await app_token(force=True), url_or_path, params)
+
+
+async def public_playlist_meta(playlist_id: str) -> dict:
+    """Playlist object of a PUBLIC playlist (kept a few minutes). PrivatePlaylist when it is not public."""
+    hit = _public_meta.get(playlist_id)
+    if hit and time.time() - hit[0] < PUBLIC_META_TTL:
+        return hit[1]
+    meta = await app_get(f"/playlists/{playlist_id}")
+    if meta.get("public") is not True:
+        raise PrivatePlaylist()
+    if len(_public_meta) > 200:
+        _public_meta.clear()
+    _public_meta[playlist_id] = (time.time(), meta)
+    return meta
+
+
+def connected(user_id: str) -> bool:
+    return bool(status(user_id).get("connected"))
+
+
+async def read_meta(user_id: str, playlist_id: str) -> dict:
+    """Metadata for an import: through the user's own connection if they have one, else as a public playlist."""
+    if connected(user_id):
+        try:
+            return await playlist_meta(user_id, playlist_id)
+        except SpotifyError as e:
+            if not isinstance(e, NotConnected) and e.status not in (401, 403, 404):
+                raise
+    return await public_playlist_meta(playlist_id)
+
+
+async def read_items(user_id: str, playlist_id: str) -> list[dict]:
+    if connected(user_id):
+        try:
+            return await playlist_items(user_id, playlist_id)
+        except SpotifyError as e:
+            if not isinstance(e, NotConnected) and e.status not in (401, 403, 404):
+                raise
+    await public_playlist_meta(playlist_id)
+    return await playlist_items(user_id, playlist_id, get=app_get)
+
+
+async def playlist_items(user_id: str, playlist_id: str, max_items: int = 10000, get=None) -> list[dict]:
     """All raw playlist entries, in playlist order (paginates `next`)."""
+    if get is None:
+        async def get(u, q):
+            return await user_get(user_id, u, q)
     out: list[dict] = []
     url: Optional[str] = f"/playlists/{playlist_id}/items"
     params: Optional[dict] = {"limit": 50, "offset": 0, "additional_types": "track"}
     while url and len(out) < max_items:
-        page = await user_get(user_id, url, params)
+        page = await get(url, params)
         out += [e for e in page.get("items") or [] if isinstance(e, dict)]
         url, params = page.get("next"), None
     return out

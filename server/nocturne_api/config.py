@@ -163,6 +163,7 @@ SPOTIFY_REDIRECT_URI: str = _optional(
 # container can use (read at the start of each import, so adding cores live
 # helps the next import), clamped to 2..8. A number overrides it (1..8).
 SPOTIFY_IMPORT_CONCURRENCY_RAW: str = (_optional("NOCTURNE_SPOTIFY_IMPORT_CONCURRENCY", "auto") or "auto").strip().lower()
+SPOTIFY_IMPORTS_PER_DAY: int = int(_optional("NOCTURNE_SPOTIFY_IMPORTS_PER_DAY", "20") or 20)   # per user; admins have no limit
 SPOTIFY_IMPORT_DELAY: float = float(_optional("NOCTURNE_SPOTIFY_IMPORT_DELAY", "1") or 1)
 
 

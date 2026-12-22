@@ -95,6 +95,7 @@ def separate(mix, model_name: str, models_dir: str, device: str, p0: float = 5, 
 
 
 DEMUCS_FOR = {"melband_htdemucs": "htdemucs_ft"}
+KARAOKE = "melband_karaoke"          # vocals + instrumental only: one model, about half the time
 
 
 def roformer_vocals(mix, a, device: str, p0: float, span: float):
@@ -131,6 +132,16 @@ def roformer_vocals(mix, a, device: str, p0: float, span: float):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def load_vocals(folder: str, gain: float):
+    """Vocals + instrumental of an earlier karaoke separation (saves running the RoFormer again)."""
+    try:
+        k = 1.0 / gain if gain else 1.0
+        return decode(os.path.join(folder, "vocals.flac")) * k, decode(os.path.join(folder, "instrumental.flac")) * k
+    except Exception as e:
+        print(f"WARNING: could not reuse the karaoke separation: {e}", file=sys.stderr, flush=True)
+        return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True)
@@ -140,6 +151,8 @@ def main() -> int:
     ap.add_argument("--device", default="auto")
     ap.add_argument("--no-analysis", action="store_true")
     ap.add_argument("--roformer-python", default=None)
+    ap.add_argument("--vocals-from", default=None, help="folder of a finished karaoke separation of the same file")
+    ap.add_argument("--vocals-gain", type=float, default=1.0, help="gain that separation was saved with")
     a = ap.parse_args()
 
     import numpy as np
@@ -157,21 +170,26 @@ def main() -> int:
     mix = decode(a.input)
     duration = mix.shape[1] / SR
     say("PROGRESS", "3")
-    say("STATUS", "separating")
-    hybrid = a.model in DEMUCS_FOR
-    demucs_model = DEMUCS_FOR.get(a.model, a.model)
-    stems = separate(mix, demucs_model, a.models_dir, device, 5, 50 if hybrid else 80)
-    peak_vram = 0
-    if device == "cuda":
-        peak_vram = int(torch.cuda.max_memory_allocated())
-        torch.cuda.empty_cache()
-    vocal_model = demucs_model
-    rof = None
-    if hybrid:
+    karaoke = a.model == KARAOKE
+    hybrid = karaoke or a.model in DEMUCS_FOR
+    demucs_model = DEMUCS_FOR.get(a.model, "htdemucs_ft" if karaoke else a.model)
+    vocal_model, rof, stems, peak_vram = demucs_model, None, {}, 0
+    if karaoke:
         say("STATUS", "separating vocals")
-        rof = roformer_vocals(mix, a, device, 56, 29)
-        if rof is not None:
-            vocal_model = "mel_band_roformer_kj"
+        rof = roformer_vocals(mix, a, device, 5, 80)
+    if rof is None:                               # every other model, and karaoke when the RoFormer fails
+        say("STATUS", "separating")
+        stems = separate(mix, demucs_model, a.models_dir, device, 5, 50 if hybrid else 80)
+        if device == "cuda":
+            peak_vram = int(torch.cuda.max_memory_allocated())
+            torch.cuda.empty_cache()
+    if hybrid and not karaoke:
+        say("STATUS", "separating vocals")
+        rof = load_vocals(a.vocals_from, a.vocals_gain) if a.vocals_from else None
+        if rof is None:
+            rof = roformer_vocals(mix, a, device, 56, 29)
+    if rof is not None:
+        vocal_model = "mel_band_roformer_kj"
     say("PROGRESS", "86")
 
     n = min(mix.shape[1], *(s.shape[1] for s in stems.values()), *((r.shape[1] for r in rof) if rof else ()))
@@ -183,13 +201,13 @@ def main() -> int:
         instrumental = rof[1][:, :n]
     else:
         instrumental = mix - stems["vocals"]
-    outs = dict(stems)
+    outs = {"vocals": stems["vocals"]} if karaoke else dict(stems)
     outs["instrumental"] = instrumental
     peak = max(float(np.abs(v).max()) for v in outs.values())
     gain = 0.99 / peak if peak > 0.99 else 1.0
     say("STATUS", "encoding")
     files = {}
-    names = list(STEMS) + ["instrumental"]
+    names = ["vocals", "instrumental"] if karaoke else list(STEMS) + ["instrumental"]
     for i, name in enumerate(names):
         p = os.path.join(a.outdir, f"{name}.flac")
         write_flac(p, outs[name] * gain)
@@ -197,7 +215,7 @@ def main() -> int:
         say("PROGRESS", f"{86 + 9 * (i + 1) / len(names):.1f}")
 
     dj = {}
-    if not a.no_analysis:
+    if not a.no_analysis and not karaoke:         # tempo and key are read from the drums stem
         say("STATUS", "analysing")
         try:
             from dj_analysis import analyse

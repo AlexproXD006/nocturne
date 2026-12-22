@@ -46,7 +46,7 @@ import logging
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from . import config
@@ -145,6 +145,13 @@ def list_for_user(user_id: str, offset: int = 0, limit: int = 50) -> tuple[list[
             (user_id, limit, offset),
         ).fetchall()
     return [dict(r) for r in rows], total
+
+
+def started_since(user_id: str, seconds: int) -> int:
+    """Imports the user started in the last `seconds` (rate limit: every import spends the same Spotify quota)."""
+    since = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+    with connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM v1_spotify_imports WHERE user_id=? AND created_at>?", (user_id, since)).fetchone()[0]
 
 
 def active_for(user_id: str, spotify_playlist_id: str) -> Optional[dict]:
@@ -731,6 +738,8 @@ async def _sync_order(run: _Run, final: bool = False) -> None:
 
 
 def _spotify_reason(e: spotify.SpotifyError) -> str:
+    if isinstance(e, spotify.PrivatePlaylist):
+        return "La lista ya no es pública en Spotify: ponla en pública y vuelve a intentarlo."
     if isinstance(e, spotify.NotConnected):
         return "La cuenta de Spotify ya no está conectada; vuelve a conectarla."
     if e.status == 403:
@@ -751,8 +760,8 @@ async def run_import(import_id: str) -> None:
 
     # 1. read everything
     try:
-        meta = await spotify.playlist_meta(run.user_id, row["spotify_playlist_id"])
-        entries = await spotify.playlist_items(run.user_id, row["spotify_playlist_id"])
+        meta = await spotify.read_meta(run.user_id, row["spotify_playlist_id"])
+        entries = await spotify.read_items(run.user_id, row["spotify_playlist_id"])
     except spotify.SpotifyError as e:
         _save(import_id, status="failed", error=_spotify_reason(e), finished_at=_now())
         return

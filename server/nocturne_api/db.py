@@ -637,6 +637,16 @@ _MIGRATIONS: list[tuple[int, str]] = [
             created_at  TEXT NOT NULL
         );
     """),
+    # 22: music video of a library track (nocturne_api/clips.py); video_id NULL = looked for, none found
+    (22, """
+        CREATE TABLE IF NOT EXISTS v1_track_clips (
+            track_id   TEXT PRIMARY KEY,
+            video_id   TEXT,
+            sync       TEXT NOT NULL DEFAULT '[]',
+            coverage   REAL,
+            checked_at INTEGER NOT NULL
+        );
+    """),
 ]
 
 def migrate() -> None:

@@ -39,6 +39,7 @@ def stems_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STEMS_DAILY_LIMIT", 3)
     monkeypatch.setattr(config, "STEMS_MODEL", "htdemucs_ft")   # these tests use the Demucs-only id
     monkeypatch.setattr(stems, "available", lambda: True)
+    monkeypatch.setattr(stems, "free_vram_mb", lambda: None)    # never ask the real card
     audio = tmp_path / "song.mp3"
     audio.write_bytes(b"x" * 100)
     import database as nova_db
@@ -47,10 +48,10 @@ def stems_env(tmp_path, monkeypatch):
         if tid.startswith("trk") else None))
     calls = []
 
-    def fake_sep(path, outdir, model, *, cancelled, on_progress, timeout):
+    def fake_sep(path, outdir, model, *, cancelled, on_progress, timeout, **extra):
         calls.append(path)
         on_progress(40.0, "separating")
-        for n in stems.ALL_NAMES:
+        for n in stems.names_for(model):
             (Path(outdir) / f"{n}.flac").write_bytes(f"FLAC-{n}".encode() * 50)
         return {"device": "cuda", "duration": 3.0, "gain": 1.0, "bpm": 128.4, "key": "A minor", "keyConfidence": 0.8}
 
@@ -358,3 +359,115 @@ def test_roformer_chunk_schedule_covers_input_without_repeats():
     assert rw.chunk_starts(30, 40, 20) == [0]
     s = rw.chunk_starts(1000, 300, 150)
     assert s[-1] == 700 and len(set(s)) == len(s)
+
+
+# ── karaoke: vocals + instrumental only ──────────────────────────────────────
+
+@pytest.fixture
+def karaoke_env(stems_env, tmp_path, monkeypatch):
+    from nocturne_api import config, stems
+    exe = tmp_path / "roformer-python"
+    exe.write_text("")
+    monkeypatch.setattr(config, "STEMS_MODEL", "melband_htdemucs")
+    monkeypatch.setattr(config, "STEMS_ROFORMER_PYTHON", str(exe))
+    seen = []
+    real = stems.separator
+
+    def spy(path, outdir, model, **kw):
+        seen.append((model, kw.get("vocals_from")))
+        return real(path, outdir, model, **kw)
+    monkeypatch.setattr(stems, "separator", spy)
+    return seen
+
+
+def _run_jobs():
+    from nocturne_api import stems
+    while not stems._queue.empty():
+        stems.process_job(stems._queue.get())
+
+
+async def test_karaoke_mode_separates_two_stems_and_the_full_one_reuses_them(client, karaoke_env):
+    from nocturne_api import stems
+    h = await _login(client, "st_kara")
+    r = await client.post("/tracks/trkK1/stems?mode=karaoke", headers=h)
+    assert r.status_code == 202 and r.json()["model"] == "melband_karaoke"
+    _run_jobs()
+    k = (await client.get("/tracks/trkK1/stems?mode=karaoke", headers=h)).json()
+    assert k["status"] == "ready" and [s["name"] for s in k["stems"]] == ["vocals", "instrumental"]
+    # older apps ask without a mode: for them there are no (four) stems yet
+    assert (await client.get("/tracks/trkK1/stems", headers=h)).json()["status"] == "none"
+    assert (await client.post("/tracks/trkK1/stems", headers=h)).status_code == 202
+    _run_jobs()
+    assert karaoke_env[0] == ("melband_karaoke", None)
+    assert karaoke_env[1] == ("melband_htdemucs", (str(stems.sep_dir("trkK1", "melband_karaoke")), 1.0))
+    full = (await client.get("/tracks/trkK1/stems?mode=karaoke", headers=h)).json()
+    assert full["model"] == "melband_htdemucs" and len(full["stems"]) == 5      # the finished full one serves both
+
+
+async def test_karaoke_follows_a_running_full_job_and_needs_the_roformer(client, karaoke_env, monkeypatch):
+    from nocturne_api import config
+    h = await _login(client, "st_kara2")
+    assert (await client.post("/tracks/trkK2/stems", headers=h)).json()["model"] == "melband_htdemucs"
+    r = await client.post("/tracks/trkK2/stems?mode=karaoke", headers=h)
+    assert r.status_code == 200 and r.json()["model"] == "melband_htdemucs"     # no second job for the same song
+    _run_jobs()
+    monkeypatch.setattr(config, "STEMS_ROFORMER_PYTHON", "/nope")
+    assert (await client.post("/tracks/trkK3/stems?mode=karaoke", headers=h)).json()["model"] == "melband_htdemucs"
+
+
+def test_waits_for_free_vram_before_loading(monkeypatch):
+    from nocturne_api import stems
+    free, waits, slept = iter([500, 500, 6000]), [], []
+    monkeypatch.setattr(stems, "free_vram_mb", lambda: next(free))
+    stems.wait_for_vram("melband_karaoke", cancelled=lambda: False, on_wait=lambda: waits.append(1), sleep=slept.append)
+    assert waits == [1] and slept == [5, 5]
+    monkeypatch.setattr(stems, "free_vram_mb", lambda: 500)
+    with pytest.raises(RuntimeError, match="busy"):
+        stems.wait_for_vram("melband_karaoke", cancelled=lambda: False, on_wait=lambda: None, sleep=lambda s: None)
+    with pytest.raises(stems.Cancelled):
+        stems.wait_for_vram("melband_karaoke", cancelled=lambda: True, on_wait=lambda: None, sleep=lambda s: None)
+    monkeypatch.setattr(stems, "free_vram_mb", lambda: None)                    # no NVIDIA card: nothing to wait for
+    stems.wait_for_vram("melband_karaoke", cancelled=lambda: False, on_wait=lambda: 1 / 0)
+
+
+def test_half_precision_falls_back_when_a_chunk_overflows():
+    torch = pytest.importorskip("torch")
+    from nocturne_api import roformer_worker as w
+    calls = []
+
+    def model(x):
+        calls.append(1)
+        return x * float("inf") if len(calls) == 1 else x
+    y = w.infer(model, torch.ones(1, 2, 8), True)
+    assert len(calls) == 2 and bool(torch.isfinite(y).all())
+
+
+async def test_mix_file_is_offered_with_the_full_separation_only(client, karaoke_env, monkeypatch):
+    from nocturne_api import stems
+    monkeypatch.setattr(stems, "_encode_mix", lambda d: (d / "vocals.flac") if (d / "drums.flac").is_file() else None)
+    h = await _login(client, "st_mix")
+    await client.post("/tracks/trkM1/stems?mode=karaoke", headers=h)
+    _run_jobs()
+    assert "mixUrl" not in (await client.get("/tracks/trkM1/stems?mode=karaoke", headers=h)).json()
+    await client.post("/tracks/trkM1/stems", headers=h)
+    _run_jobs()
+    url = (await client.get("/tracks/trkM1/stems", headers=h)).json()["mixUrl"]
+    r = await client.get(url.split("/v1", 1)[1], headers={"Range": "bytes=0-3"})
+    assert r.status_code == 206 and r.content == b"FLAC" and r.headers["content-type"].startswith("audio/webm")
+    assert (await client.get(url.split("/v1", 1)[1].replace("sig=", "sig=0"))).status_code == 403
+
+
+def test_mix_encodes_eight_separate_channels(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    from nocturne_api import stems
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    for i, n in enumerate(stems.STEM_NAMES):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=f={300 * 2 ** i}:d=2:r=44100", "-ac", "2", str(tmp_path / f"{n}.flac")], check=True)
+    out = stems._encode_mix(tmp_path)
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)], capture_output=True, check=True).stdout)
+    assert info["streams"][0]["codec_name"] == "opus" and info["streams"][0]["channels"] == 8
+    assert not list((tmp_path / "cache").glob(".mix*"))
+    assert stems._encode_mix(tmp_path / "missing") is None

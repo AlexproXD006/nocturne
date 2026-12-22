@@ -6,6 +6,7 @@
   GET    /spotify/callback         (no auth; browser redirect from Spotify)
   DELETE /spotify/connection
   GET    /spotify/playlists
+  GET    /spotify/public?link=     what a public playlist's link points at (no connection needed)
   POST   /spotify/imports          -> 202 Import
   GET    /spotify/imports          -> Page<Import>
   GET    /spotify/imports/{id}
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import html
 import logging
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -22,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from .auth import require_user, get_account_by_id
-from . import spotify
+from . import config, spotify
 from . import spotify_import as imports
 
 logger = logging.getLogger("nocturne.spotify")
@@ -45,7 +47,18 @@ def _require_configured() -> None:
         raise _err(503, "spotify_not_configured", "Spotify is not configured on this server.")
 
 
-def _raise_spotify(e: spotify.SpotifyError):
+PRIVATE = ("Esta lista no es pública. En Spotify, abre la lista, toca los tres puntos y elige «Hacer pública» "
+           "(o «Añadir al perfil»). Después vuelve a pegar el enlace.")
+LINK_404 = ("Spotify no encuentra esta lista: puede que se haya borrado, que sea privada o que sea una de las que crea "
+            "Spotify (p. ej. Descubrimiento semanal), que no se pueden importar.")
+BAD_LINK = "El enlace no es de una lista de Spotify. Tiene que empezar por open.spotify.com/playlist/"
+
+
+def _raise_spotify(e: spotify.SpotifyError, link: bool = False):
+    if isinstance(e, spotify.PrivatePlaylist):
+        raise _err(403, "spotify_private", PRIVATE)
+    if link and e.status in (403, 404):
+        raise _err(404, "not_found", LINK_404)
     if isinstance(e, spotify.NotConnected):
         raise _err(409, "spotify_not_connected", str(e))
     if e.code == "spotify_not_configured":
@@ -148,6 +161,35 @@ async def my_playlists(account: dict = Depends(require_user)):
     return {"items": items, "offset": 0, "limit": len(items), "total": len(items)}
 
 
+_lookups: dict[str, list[float]] = {}
+LOOKUPS_PER_HOUR = 60
+
+
+def _count_lookup(user_id: str) -> None:
+    now = time.time()
+    recent = [t for t in _lookups.get(user_id, []) if now - t < 3600]
+    if len(recent) >= LOOKUPS_PER_HOUR:
+        raise _err(429, "rate_limited", "Has mirado muchas listas en poco tiempo. Prueba dentro de un rato.")
+    _lookups[user_id] = recent + [now]
+    if len(_lookups) > 1000:
+        for k in [k for k, v in _lookups.items() if now - v[-1] > 3600]:
+            del _lookups[k]
+
+
+@router.get("/public")
+async def public_playlist(link: str = Query(..., max_length=500), account: dict = Depends(require_user)):
+    """What is behind the link of a public playlist (nothing is imported). No Spotify account needed."""
+    _require_configured()
+    sp_id = spotify.parse_playlist_id(link)
+    if not sp_id:
+        raise _err(400, "bad_request", BAD_LINK)
+    _count_lookup(account["id"])
+    try:
+        return spotify.playlist_to_wire(await spotify.public_playlist_meta(sp_id))
+    except spotify.SpotifyError as e:
+        _raise_spotify(e, link=True)
+
+
 @router.get("/playlists/{playlist_id}")
 async def one_playlist(playlist_id: str, account: dict = Depends(require_user)):
     _require_configured()
@@ -176,14 +218,16 @@ async def start_import(body: ImportBody, account: dict = Depends(require_user)):
     _require_configured()
     sp_id = spotify.parse_playlist_id(body.playlist)
     if not sp_id:
-        raise _err(400, "bad_request", "playlist must be a Spotify playlist id or open.spotify.com link.")
+        raise _err(400, "bad_request", BAD_LINK)
     existing = imports.active_for(account["id"], sp_id)
     if existing:
         return JSONResponse(status_code=202, content=imports.to_wire(existing))
+    if account.get("role") != "admin" and imports.started_since(account["id"], 86400) >= config.SPOTIFY_IMPORTS_PER_DAY:
+        raise _err(429, "rate_limited", "Has llegado al máximo de importaciones por hoy. Prueba mañana.")
     try:
-        meta = await spotify.playlist_meta(account["id"], sp_id)
+        meta = await spotify.read_meta(account["id"], sp_id)
     except spotify.SpotifyError as e:
-        _raise_spotify(e)
+        _raise_spotify(e, link=True)
     row = imports.create(account["id"], sp_id, meta.get("name") or "",
                          spotify.best_image(meta.get("images")), body.download, body.removeMissing)
     imports.ensure_worker()

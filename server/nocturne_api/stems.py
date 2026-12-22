@@ -36,7 +36,13 @@ KIND = "stems"
 STEM_NAMES = ("vocals", "drums", "bass", "other")          # the four mixer stems
 ALL_NAMES = STEM_NAMES + ("instrumental",)                  # files on disk (acapella == vocals)
 ALIASES = {"acapella": "vocals", "a_cappella": "vocals"}
+KARAOKE_MODEL = "melband_karaoke"                           # vocals + instrumental, RoFormer only
+KARAOKE_NAMES = ("vocals", "instrumental")
 FORMATS = ("flac", "wav", "mp3")
+# Free GPU memory to wait for before loading a model (the card is shared with other machines).
+VRAM_NEEDED_MB: dict[str, int] = {}           # per model, when one needs more (both peak at about 2.1 GB)
+VRAM_NEEDED_DEFAULT_MB = 3000
+VRAM_WAIT_S = 600
 _MIME = {"flac": "audio/flac", "wav": "audio/wav", "mp3": "audio/mpeg"}
 
 WORKER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stems_worker.py")
@@ -68,6 +74,56 @@ def safe_id(value: str) -> bool:
 def sep_dir(track_id: str, model: Optional[str] = None) -> Path:
     base = Path(config.STEMS_DIR) / track_id
     return base / (model or config.STEMS_MODEL)
+
+
+def names_for(model: Optional[str]) -> tuple[str, ...]:
+    """Files a separation of `model` consists of."""
+    return KARAOKE_NAMES if model == KARAOKE_MODEL else ALL_NAMES
+
+
+def karaoke_available() -> bool:
+    """The fast two-stem model is used when the default model already relies on the RoFormer."""
+    return config.STEMS_MODEL == "melband_htdemucs" and os.path.isfile(config.STEMS_ROFORMER_PYTHON)
+
+
+def model_for(track_id: str, mode: Optional[str]) -> str:
+    """Model that answers a request: karaoke takes a finished (or running) full separation if there is one."""
+    full = config.STEMS_MODEL
+    if mode != "karaoke" or not karaoke_available() or get_ready(track_id, full):
+        return full
+    if not get_ready(track_id, KARAOKE_MODEL) and not active_job(track_id, KARAOKE_MODEL) and active_job(track_id, full):
+        return full
+    return KARAOKE_MODEL
+
+
+def free_vram_mb() -> Optional[int]:
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5)
+        return int(out.stdout.split()[0]) if out.returncode == 0 else None
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def wait_for_vram(model: str, *, cancelled: Callable[[], bool], on_wait: Callable[[], None],
+                  sleep: Callable[[float], None] = time.sleep) -> None:
+    """Returns once the card has room (or there is no card to ask). Raises when it stays busy."""
+    need, waited, told = VRAM_NEEDED_MB.get(model, VRAM_NEEDED_DEFAULT_MB), 0.0, False
+    while True:
+        free = free_vram_mb()
+        if free is None or free >= need:
+            return
+        if cancelled():
+            raise Cancelled()
+        if waited >= VRAM_WAIT_S:
+            raise RuntimeError("the GPU is busy, try again later")
+        if not told:
+            told = True
+            on_wait()
+        sleep(5)
+        waited += 5
 
 
 def source_key(track_id: str, model: str) -> str:
@@ -169,8 +225,8 @@ def get_dj(track_id: str) -> Optional[dict]:
 
 # ── storage / cache ──────────────────────────────────────────────────────────
 
-def _files_complete(d: Path) -> bool:
-    return all((d / f"{n}.flac").is_file() for n in ALL_NAMES)
+def _files_complete(d: Path, model: Optional[str] = None) -> bool:
+    return all((d / f"{n}.flac").is_file() for n in names_for(model))
 
 
 def dir_size(d: Path) -> int:
@@ -190,7 +246,7 @@ def get_ready(track_id: str, model: Optional[str] = None) -> Optional[dict]:
         r = c.execute("SELECT * FROM v1_stems WHERE track_id=? AND model=?", (track_id, model)).fetchone()
     if not r:
         return None
-    if not _files_complete(sep_dir(track_id, model)):
+    if not _files_complete(sep_dir(track_id, model), model):
         with connect() as c:                       # files vanished (manual delete): forget the row
             c.execute("DELETE FROM v1_stems WHERE track_id=? AND model=?", (track_id, model))
         return None
@@ -246,6 +302,45 @@ def resolve_file(track_id: str, model: str, name: str, fmt: str = "flac") -> Opt
 
 
 _convert_lock = threading.Lock()
+
+
+# ── one file with the four stems ─────────────────────────────────────────────
+# 8 discrete channels (vocals, drums, bass, other; left + right each) in a single Opus stream: a player that
+# splits the channels gets a mixer whose parts cannot drift apart, for about 12 MB a song.
+
+MIX = "mix"
+
+
+def _encode_mix(folder: Path) -> Optional[Path]:
+    out = folder / "cache" / "mix.webm"
+    if out.is_file():
+        return out
+    if not all((folder / f"{n}.flac").is_file() for n in STEM_NAMES):
+        return None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(f".mix.{secrets.token_hex(4)}.tmp")
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y"]
+    for n in STEM_NAMES:
+        cmd += ["-i", str(folder / f"{n}.flac")]
+    cmd += ["-filter_complex", "[0][1][2][3]amerge=inputs=4,aresample=48000[a]", "-map", "[a]", "-c:a", "libopus",
+            "-mapping_family", "255", "-b:a", "448k", "-f", "webm", str(tmp)]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=300)
+        if p.returncode == 0:
+            os.replace(tmp, out)
+            return out
+        logger.warning("stems: mix encode failed: %s", p.stderr[-200:])
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.warning("stems: mix encode failed: %s", type(e).__name__)
+    tmp.unlink(missing_ok=True)
+    return None
+
+
+def resolve_mix(track_id: str, model: str) -> Optional[Path]:
+    if not safe_id(track_id) or not safe_id(model):
+        return None
+    with _convert_lock:
+        return _encode_mix(sep_dir(track_id, model))
 
 
 def media_type(fmt: str) -> str:
@@ -394,7 +489,7 @@ def status_wire(track_id: str, model: Optional[str] = None, *, sign: Optional[Ca
             touch(track_id, model)
         d = sep_dir(track_id, model)
         stems = []
-        for n in ALL_NAMES:
+        for n in names_for(model):
             stems.append({"name": n, "format": "flac", "size": (d / f"{n}.flac").stat().st_size,
                           "url": sign(n) if sign else None})
         out.update(status="ready", progress=100, stems=stems, createdAt=ready["created_at"])
@@ -476,12 +571,15 @@ class Cancelled(Exception):
 
 
 def run_worker(input_path: str, outdir: str, model: str, *, cancelled: Callable[[], bool],
-               on_progress: Callable[[float, str], None], timeout: float) -> dict:
+               on_progress: Callable[[float, str], None], timeout: float,
+               vocals_from: Optional[tuple[str, float]] = None) -> dict:
     """Run stems_worker.py in the stems venv and return its RESULT dict."""
     cmd = [config.STEMS_PYTHON, WORKER_SCRIPT, "--input", input_path, "--outdir", outdir,
            "--model", model, "--models-dir", config.STEMS_MODELS_DIR]
-    if model == "melband_htdemucs":
+    if model in ("melband_htdemucs", KARAOKE_MODEL):
         cmd += ["--roformer-python", config.STEMS_ROFORMER_PYTHON]
+    if vocals_from:
+        cmd += ["--vocals-from", vocals_from[0], "--vocals-gain", repr(vocals_from[1])]
     env = dict(os.environ, PYTHONUNBUFFERED="1", OMP_NUM_THREADS="4", HF_HOME=os.path.join(config.STEMS_MODELS_DIR, "huggingface"),
                HF_HUB_DISABLE_TELEMETRY="1")
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -573,10 +671,20 @@ def process_job(job_id: str) -> None:
                 last.update(p=p, t=now)
                 _set_job(job_id, progress=min(99.0, p), message=stage or None)
 
-        res = separator(path, str(tmp), model, cancelled=lambda: _job_status(job_id) == "cancelled",
-                        on_progress=on_progress, timeout=float(config.STEMS_TIMEOUT_S))
-        if not _files_complete(tmp):
+        def cancelled() -> bool:
+            return _job_status(job_id) == "cancelled"
+
+        # A finished karaoke separation already holds the RoFormer's vocals: do not compute them twice.
+        kar = get_ready(track_id, KARAOKE_MODEL) if model == "melband_htdemucs" else None
+        extra = {"vocals_from": (str(sep_dir(track_id, KARAOKE_MODEL)), float(kar["gain"] or 1.0))} if kar else {}
+        wait_for_vram(model, cancelled=cancelled, on_wait=lambda: _set_job(job_id, message="waiting for the GPU"))
+        res = separator(path, str(tmp), model, cancelled=cancelled,
+                        on_progress=on_progress, timeout=float(config.STEMS_TIMEOUT_S), **extra)
+        if not _files_complete(tmp, model):
             raise RuntimeError("worker produced no stems")
+        if model != KARAOKE_MODEL:
+            _set_job(job_id, message="encoding the mix")
+            _encode_mix(tmp)                          # best effort: made on demand if it fails here
         if final.exists():
             shutil.rmtree(final, ignore_errors=True)
         final.parent.mkdir(parents=True, exist_ok=True)
@@ -640,7 +748,7 @@ def zip_stream(track_id: str, model: str, fmt: str, readme: str = "") -> Iterato
     sink = _Sink()
     base = display_name(track_id)
     files = []
-    for n in ALL_NAMES:
+    for n in names_for(model):
         p = resolve_file(track_id, model, n, fmt)
         if p is None:
             raise FileNotFoundError(n)
