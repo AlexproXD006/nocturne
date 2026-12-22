@@ -30,6 +30,7 @@ def yt_env(app, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "YT_CACHE_DIR", str(tmp_path / "ytcache"))
     yt._search_cache.clear(); yt._resolved.clear(); yt._meta.clear(); yt._filling.clear(); yt._warming.clear()
     monkeypatch.setattr(yt, "WARM_ENABLED", False)
+    monkeypatch.setattr(yt, "_artists_cache", (time.time() + 1e9, frozenset()))  # no library artists unless a test sets them
     with connect() as c:
         c.execute("DELETE FROM v1_yt_usage"); c.execute("DELETE FROM v1_yt_map")
         c.execute("DELETE FROM v1_settings"); c.execute("UPDATE v1_accounts SET can_stream_youtube=0")
@@ -55,6 +56,30 @@ def test_clean_title_keeps_feat_and_remix():
     assert yt.clean_title("Song (Remix) [Letra]") == "Song (Remix)"
     assert yt.clean_title("Song (Video Oficial)") == "Song"
     assert yt.clean_title("Song ft. X | Canal Z") == "Song ft. X"
+
+
+def test_title_first_videos_are_swapped_when_the_artist_is_known():
+    raw = "TE IMAGINO - MYKE TOWERS | Audio Oficial (2026)"
+    # a label's channel, artist unknown: keep the usual "Artist - Title" reading
+    assert yt.parse_artist_title(raw, "Roma Records", known=frozenset()) == ("TE IMAGINO", "MYKE TOWERS")
+    # the second half is an artist of the library -> swapped
+    assert yt.parse_artist_title(raw, "Roma Records", known=frozenset({"myketowers"})) == ("MYKE TOWERS", "TE IMAGINO")
+    # or it is the channel's own name
+    assert yt.parse_artist_title("Enchule - Rauw Alejandro", "Rauw Alejandro", known=frozenset()) == ("Rauw Alejandro", "Enchule")
+    # both halves known: the usual order wins
+    assert yt.parse_artist_title("Bad Bunny - Rosalia", "x", known=frozenset({"badbunny", "rosalia"})) == ("Bad Bunny", "Rosalia")
+
+
+def test_known_artists_splits_collaborations(monkeypatch):
+    class Lib:
+        def execute(self, _sql):
+            return [("Myke Towers, Bad Bunny",), ("Wisin y Yandel",), ("J",)]
+        def close(self):
+            pass
+    import database as nova_db
+    monkeypatch.setattr(nova_db, "connect", lambda: Lib())
+    monkeypatch.setattr(yt, "_artists_cache", (0.0, frozenset()))
+    assert yt.known_artists() == frozenset({"myketowers", "badbunny", "wisin", "yandel"})
 
 
 def test_parse_artist_title():
@@ -415,3 +440,23 @@ async def test_stream_info_warms_and_play_reuses_it(client, enabled, admin_token
 
 def test_warm_ignores_bad_ids_and_respects_limit():
     assert yt.warm(["../etc", 5, "short"]) == 0
+
+
+def test_spotify_match_accepts_title_first_youtube_titles(monkeypatch):
+    from nocturne_api import routes_youtube as ry, spotify_download as sd, spotify_import as si
+    monkeypatch.setattr(config, "SPOTIFY_CLIENT_ID", "id")
+    monkeypatch.setattr(config, "SPOTIFY_CLIENT_SECRET", "secret")
+    item = {"id": "sp1", "name": "Te Imagino", "artists": [{"name": "Myke Towers"}], "duration_ms": 251_000,
+            "album": {"name": "Single", "images": []}}
+
+    async def fake_get(path, params):
+        return {"tracks": {"items": [item]}}
+    done = []
+    monkeypatch.setattr(sd, "_cc_get", fake_get)
+    monkeypatch.setattr(si, "_map_put", lambda *a: None)
+    monkeypatch.setattr(si, "postprocess_track", lambda tid, meta: done.append((tid, meta["name"], meta["artists"])))
+    # what the old parser produced for "TE IMAGINO - MYKE TOWERS": artist and title swapped
+    assert asyncio.run(ry.spotify_enrich("t1", "TE IMAGINO", "MYKE TOWERS", 251)) is True
+    assert done == [("t1", "Te Imagino", ["Myke Towers"])]
+    # a different song is still refused
+    assert asyncio.run(ry.spotify_enrich("t2", "Otra", "Cosa", 251)) is False

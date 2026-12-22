@@ -93,15 +93,60 @@ def is_topic(channel: str) -> bool:
     return bool(re.search(r"-\s*Topic$", channel or "", re.I))
 
 
-def parse_artist_title(raw_title: str, channel: str) -> tuple[str, str]:
-    """(artist, title): "Artist - Title" when the title has it, else the cleaned channel."""
+_ARTISTS_TTL = 600
+_artists_cache: tuple[float, frozenset] = (0.0, frozenset())
+_ARTIST_SPLIT_RE = re.compile(r"\s*(?:,|&|\bfeat\.?|\bft\.?|\bx\b|\by\b)\s*", re.I)
+
+
+def known_artists() -> frozenset:
+    """Normalised artist names in the library (cached 10 min); empty when the library is unavailable."""
+    global _artists_cache
+    now = time.time()
+    if now - _artists_cache[0] < _ARTISTS_TTL:
+        return _artists_cache[1]
+    names: set[str] = set()
+    try:
+        import database as nova_db
+        lib = nova_db.connect()
+        try:
+            for row in lib.execute("SELECT DISTINCT artist FROM tracks WHERE artist IS NOT NULL AND artist != ''"):
+                for part in _ARTIST_SPLIT_RE.split(row[0] or ""):
+                    n = _norm(part)
+                    if len(n) >= 3:
+                        names.add(n)
+        finally:
+            lib.close()
+    except Exception as e:
+        logger.debug("known artists unavailable: %s", type(e).__name__)
+    _artists_cache = (now, frozenset(names))
+    return _artists_cache[1]
+
+
+def _looks_like_artist(name: str, channel: str, known: frozenset) -> bool:
+    n = _norm(name)
+    if not n:
+        return False
+    if n in known:
+        return True
+    ch = _norm(clean_channel(channel))
+    return bool(ch) and n == ch
+
+
+def parse_artist_title(raw_title: str, channel: str, known: Optional[frozenset] = None) -> tuple[str, str]:
+    """(artist, title): "Artist - Title" when the title has it, else the cleaned channel.
+    Labels often post "Title - Artist": when only the second half is a known artist (in the library, or
+    the channel's name) the halves are swapped."""
     title = clean_title(raw_title)
     ch = clean_channel(channel)
     if is_topic(channel):
         return ch, title
     parts = _SPLIT_RE.split(title, maxsplit=1)
     if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        return parts[0].strip(), clean_title(parts[1])
+        first, second = parts[0].strip(), clean_title(parts[1])
+        k = known_artists() if known is None else known
+        if not _looks_like_artist(first, channel, k) and _looks_like_artist(second, channel, k):
+            return second, first
+        return first, second
     return ch, title
 
 

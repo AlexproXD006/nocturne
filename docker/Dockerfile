@@ -38,9 +38,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     NOCTURNE_DOWNLOADS_DIR=/downloads
 
 # ffmpeg/ffprobe: used by spotdl and yt-dlp (audio extraction) and the mood analyzer.
+# libstdc++6: needed by the node binary below.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates libstdc++6 \
  && rm -rf /var/lib/apt/lists/*
+
+# Node.js: the JavaScript runtime yt-dlp uses to solve YouTube's signature / "n" challenges
+# (YTDLP_JS_RUNTIME=node, the default). Without it YouTube formats go missing or fail with HTTP 403.
+# Taken from the official image for the target platform (not the build stage, which is $BUILDPLATFORM).
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 COPY server/requirements.txt server/requirements-whisper.txt ./

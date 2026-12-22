@@ -147,15 +147,17 @@ async def spotify_enrich(track_id: str, artist: str, title: str, dur_s: int) -> 
     except Exception as e:
         logger.info("spotify match skipped: %s", type(e).__name__)
         return False
+    # YouTube titles come as "Artist - Title" or "Title - Artist": accept the song in either order.
+    orders = [(artist, title), (title, artist)] if artist and title and artist != title else [(artist, title)]
     for t in (data.get("tracks") or {}).get("items") or []:
         meta = sc.track_meta(t)
         if not meta["name"] or not meta["duration_ms"]:
             continue
         if abs(round(meta["duration_ms"] / 1000) - dur_s) > si.MAX_DURATION_DELTA + 2:
             continue
-        if ca.title_similarity(title, meta["name"]) < 0.85:
-            continue
-        if ca.artist_overlap(meta["artists"], [artist], f"{artist} {title}") < 0.5:
+        # title_similarity compares normalised text: "TE IMAGINO" (YouTube) vs "Te Imagino" (Spotify)
+        if not any(ca.title_similarity(ca.norm(ti), ca.norm(meta["name"])) >= 0.85
+                   and ca.artist_overlap(meta["artists"], [ar], f"{ar} {ti}") >= 0.5 for ar, ti in orders):
             continue
         if meta.get("id"):
             si._map_put(meta["id"], track_id, "youtube")

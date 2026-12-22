@@ -16,7 +16,9 @@ requests==2.33.1
 mutagen==1.47.0
 spotdl==4.4.3
 spotipy==2.26.0
-yt-dlp==2026.3.17
+# [default] brings yt-dlp-ejs, the solver for YouTube's JS challenges (needs a JS runtime: node, see YTDLP_JS_RUNTIME).
+# Keep it recent: YouTube player changes break older solvers (signature / "n" challenge -> missing formats, HTTP 403).
+yt-dlp[default]==2026.12.12
 pytube==15.0.0
 
 # Nocturne API: auth tokens, password hashing, artwork resizing
