@@ -19,10 +19,16 @@ export interface Toast {
 interface UiState {
   panel: SidePanel
   fullscreen: boolean
+  /** Now playing shows the YouTube clip instead of the cover (when the track has one). */
+  videoOn: boolean
+  /** The clip fills the whole screen. */
+  videoFull: boolean
   toasts: Toast[]
   togglePanel(panel: Exclude<SidePanel, null>): void
   closePanel(): void
   setFullscreen(on: boolean): void
+  setVideoOn(on: boolean): void
+  setVideoFull(on: boolean): void
   toast(message: string, tone?: Toast['tone'], opts?: { action?: ToastAction }): void
   dismissToast(id: number): void
 }
@@ -32,6 +38,8 @@ let toastId = 0
 export const useUi = create<UiState>((set, get) => ({
   panel: null,
   fullscreen: false,
+  videoOn: false,
+  videoFull: false,
   toasts: [],
   togglePanel(panel) {
     set({ panel: get().panel === panel ? null : panel })
@@ -39,8 +47,14 @@ export const useUi = create<UiState>((set, get) => ({
   closePanel() {
     set({ panel: null })
   },
+  setVideoOn(on) {
+    set({ videoOn: on, videoFull: false })
+  },
+  setVideoFull(on) {
+    set({ videoFull: on })
+  },
   setFullscreen(on) {
-    set({ fullscreen: on })
+    set({ fullscreen: on, videoFull: false })
   },
   toast(message, tone = 'info', opts) {
     const id = ++toastId

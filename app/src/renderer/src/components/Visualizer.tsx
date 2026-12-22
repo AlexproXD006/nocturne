@@ -1,7 +1,8 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import type { Rgb } from '../lib/color'
 import { getEngine, usePlayer } from '../services'
-import { useFrame } from '../hooks/useClock'
+import { readPosition, useFrame } from '../hooks/useClock'
+import { pulseReader, readPulse } from '../player/pulse'
 import { BeatDetector, computeBands, smoothBands, syntheticBands, type Bands } from '../player/analysis'
 import type { VisualizerStyle } from '../store/settings'
 
@@ -34,6 +35,9 @@ const rgba = (c: Rgb, a: number): string => `rgba(${c.r},${c.g},${c.b},${a})`
  * Full-bleed reactive background. Reads the analyser every frame (no React state),
  * so it costs one canvas draw per frame and nothing else.
  */
+/** No analyser data in this frame: the spectrum draws from the bands instead. */
+const EMPTY = new Uint8Array(1024) as Uint8Array<ArrayBuffer>
+
 export function Visualizer({
   accent,
   style,
@@ -52,9 +56,12 @@ export function Visualizer({
     bands: { bass: 0, mid: 0, treble: 0, energy: 0 } as Bands,
     beat: new BeatDetector(),
     pulse: 0,
+    hit: false,
+    lastBeat: 0,
+    r: pulseReader(),
     t: 0,
     particles: [] as Particle[],
-    freq: new Uint8Array(1024) as Uint8Array<ArrayBuffer>,
+    freq: EMPTY,
     palette: [accent, shiftHue(accent, 40), shiftHue(accent, -50), shiftHue(accent, 160)]
   })
 
@@ -84,17 +91,19 @@ export function Visualizer({
     const s = state.current
     s.t += dt * (reduced ? 0.25 : 1)
 
-    const engine = getEngine()
-    let next: Bands
-    if (engine && engine.reactive && s.freq.length === engine.frequencyBinCount && engine.getFrequencyData(s.freq)) {
-      next = computeBands(s.freq, engine.sampleRate)
-    } else {
-      if (engine && s.freq.length !== engine.frequencyBinCount) s.freq = new Uint8Array(engine.frequencyBinCount)
-      next = syntheticBands(s.t, playing)
-    }
+    const pulse = readPulse(s.r, dt, { engine: getEngine(), position: readPosition(), playing })
+    const next = pulse.bands
+    s.freq = pulse.live ? s.r.freq : EMPTY
     s.bands = smoothBands(s.bands, next, dt)
-    if (!reduced && s.beat.update(next.bass, dt)) s.pulse = 1
-    s.pulse = Math.max(0, s.pulse - dt * 2.8)
+    if (pulse.beat !== null) {
+      // On the song's own beats: the pulse is the beat envelope itself.
+      s.hit = !reduced && pulse.beat > s.lastBeat + 0.25
+      s.lastBeat = pulse.beat
+      s.pulse = reduced ? 0 : pulse.beat
+    } else {
+      s.hit = !reduced && s.beat.update(next.bass, dt)
+      s.pulse = s.hit ? 1 : Math.max(0, s.pulse - dt * 2.8)
+    }
 
     const { width: w, height: h } = canvas
     ctx.clearRect(0, 0, w, h)
@@ -129,6 +138,7 @@ type Ring = { cx: number; cy: number; radius: number }
 type VisState = {
   bands: Bands
   pulse: number
+  hit: boolean
   t: number
   particles: Particle[]
   freq: Uint8Array<ArrayBuffer>
@@ -171,7 +181,7 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, w: number, h: number, s: Vi
   ctx.fillStyle = g
   ctx.fillRect(0, 0, w, h)
 
-  const radius = ring.radius * (1 + s.pulse * 0.04)
+  const radius = ring.radius * (1 + s.pulse * 0.06)
   const bars = 120
   const usable = Math.floor(freq.length * 0.6)
   ctx.lineCap = 'round'
@@ -194,7 +204,7 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, w: number, h: number, s: Vi
   }
 
   // Beat particles
-  if (s.pulse > 0.95 && s.particles.length < 160) {
+  if (s.hit && s.particles.length < 160) {
     for (let i = 0; i < 18; i++) {
       const a = Math.random() * Math.PI * 2
       const sp = (40 + Math.random() * 120) * (w / 800)

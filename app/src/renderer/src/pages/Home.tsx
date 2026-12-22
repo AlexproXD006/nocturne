@@ -119,10 +119,10 @@ export function HomePage(): ReactNode {
             section.kind === 'tracks' ? (
               section.items.length > 0 && (
                 <section key={section.id} className="fade-up mb-8">
-                  <div className="mb-2 flex items-end justify-between">
-                    <h2 className="text-xl font-bold tracking-tight">{section.title}</h2>
+                  <div className="mb-2 flex items-end justify-between gap-4">
+                    <h2 className="min-w-0 text-xl font-bold tracking-tight text-balance">{section.title}</h2>
                     <button
-                      className="text-sm font-semibold text-fg-muted hover:text-fg"
+                      className="shrink-0 pb-0.5 text-sm font-semibold whitespace-nowrap text-fg-muted hover:text-fg"
                       onClick={() => void playTracks(section.items, 0, { type: 'home', id: section.id, name: section.title })}
                     >
                       {tr('home.playAll')}

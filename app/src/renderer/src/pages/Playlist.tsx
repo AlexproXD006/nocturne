@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react'
-import { api, collectionWithOffline } from '../services'
+import { ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Pencil, Share2, Trash2, X } from 'lucide-react'
+import { api, collectionWithOffline, useSession } from '../services'
 import { useResource } from '../hooks/useResource'
 import type { PlaylistDetail, PlaylistTrack } from '../api/types'
 import { describeError } from '../api/errors'
@@ -15,6 +15,7 @@ import { Menu, useMenu } from '../components/Menu'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AddToPlaylistButton, PlaylistFormDialog, usePlaylistsEnabled } from '../components/Playlists'
 import { DownloadButton } from '../components/DownloadButton'
+import { SharePlaylistDialog } from '../components/SharePlaylistDialog'
 import { artistNames, formatTotal, plural } from '../lib/format'
 import { HeroHeader, Page, PlayButtons, useTint } from './Page'
 import { PageSkeleton } from './Album'
@@ -142,9 +143,10 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
   const context = useMemo(() => ({ type: 'playlist' as const, id, name: pl?.name ?? '' }), [id, pl?.name])
   const enabled = usePlaylistsEnabled()
   const canEdit = enabled && pl?.editable === true
+  const canShare = useSession((s) => s.server?.capabilities?.playlistSharing === true) && canEdit
   const replace = useNav((s) => s.replace)
   const { menu, open, close } = useMenu()
-  const [dialog, setDialog] = useState<'details' | 'delete' | null>(null)
+  const [dialog, setDialog] = useState<'details' | 'delete' | 'share' | null>(null)
   const [editing, setEditing] = useState(false)
   const opSeq = useRef(0)
   const optionsRef = useRef<HTMLSpanElement>(null)
@@ -287,6 +289,11 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
       <PlayButtons tracks={pl.tracks} context={context}>
         <AddToPlaylistButton tracks={pl.tracks} label={pl.name} size="lg" />
         <DownloadButton tracks={pl.tracks} collection={{ kind: 'playlist', id, name: pl.name }} />
+        {canShare && (
+          <IconButton label={tr('sp.title')} size="lg" active={pl.public === true} onClick={() => setDialog('share')}>
+            <Share2 className="h-5 w-5" />
+          </IconButton>
+        )}
         {canEdit && (
           <div className="ml-auto flex min-w-0 items-center gap-1">
             {pl.tracks.length > 0 && (
@@ -348,6 +355,16 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
             { label: tr('pp.editDetails'), icon: <Pencil />, onSelect: () => setDialog('details') },
             { label: tr('pp.delete'), icon: <Trash2 />, onSelect: () => setDialog('delete') }
           ]}
+        />
+      )}
+      {dialog === 'share' && (
+        <SharePlaylistDialog
+          playlist={pl}
+          onClose={() => setDialog(null)}
+          onChange={(p) => {
+            resources.mutate<PlaylistDetail>(key, (d) => ({ ...d, public: p.public, shareUrl: p.shareUrl }))
+            invalidatePlaylists()
+          }}
         />
       )}
       {dialog === 'details' && (

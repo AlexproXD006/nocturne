@@ -13,12 +13,12 @@ import {
   type AdaptiveSettings,
   type ResolvedBackdrop
 } from '../lib/adaptive'
-import { bandLevel, syntheticBands } from '../player/analysis'
+import { pulseReader, readPulse } from '../player/pulse'
 import { useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
 import { usePalette } from '../hooks/useAccent'
 import { useDeviceEnv } from '../hooks/useAdaptive'
-import { useFrame } from '../hooks/useClock'
+import { readPosition, useFrame } from '../hooks/useClock'
 import { cx } from './common'
 
 /** Palette used when there is no cover (or it can't be read): the Adaptive theme swatch colours. */
@@ -206,7 +206,7 @@ function usePulse(
   glowRef: RefObject<HTMLDivElement | null>
 ): void {
   const active = pulseActive(r, opts)
-  const st = useRef({ level: 0, written: -1, t: 0, freq: new Uint8Array(1024) as Uint8Array<ArrayBuffer> })
+  const st = useRef({ level: 0, written: -1, r: pulseReader() })
 
   // Leaving pulse mode: drop the inline styles so CSS takes over again.
   const isPulse = r.motion === 'pulse'
@@ -220,16 +220,8 @@ function usePulse(
 
   useFrame((dt) => {
     const s = st.current
-    s.t += dt
-    const engine = getEngine()
-    let bass: number
-    if (engine && engine.reactive && s.freq.length === engine.frequencyBinCount && engine.getFrequencyData(s.freq)) {
-      bass = bandLevel(s.freq, engine.sampleRate, 20, 160)
-    } else {
-      if (engine && s.freq.length !== engine.frequencyBinCount) s.freq = new Uint8Array(engine.frequencyBinCount)
-      bass = syntheticBands(s.t, opts.playing).bass
-    }
-    const rate = bass > s.level ? 14 : 3.5
+    const { bass } = readPulse(s.r, dt, { engine: getEngine(), position: readPosition(), playing: opts.playing })
+    const rate = bass > s.level ? 30 : 5
     s.level += (bass - s.level) * (1 - Math.exp(-rate * dt))
     const p = Math.min(1, Math.max(0, (s.level - 0.12) / 0.55))
     if (Math.abs(p - s.written) < 0.004) return

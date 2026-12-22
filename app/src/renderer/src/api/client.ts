@@ -65,6 +65,8 @@ import type {
   OfflineManifest,
   Session,
   StreamInfo,
+  TrackPulse,
+  TrackVideo,
   Track,
   User
 } from './types'
@@ -520,6 +522,16 @@ export class ApiClient {
     return this.request('PATCH', `/v1/playlists/${encodeURIComponent(id)}`, { body: input })
   }
 
+  /** Makes a playlist public (returns it with its `shareUrl`) or private again (the old link dies). */
+  sharePlaylist(id: string, isPublic: boolean): Promise<Playlist> {
+    return this.request('PUT', `/v1/playlists/${encodeURIComponent(id)}/share`, { body: { public: isPublic } })
+  }
+
+  /** The playlist behind a public link. */
+  sharedPlaylist(token: string): Promise<{ id: string; name: string }> {
+    return this.request('GET', `/v1/shared/${encodeURIComponent(token)}`)
+  }
+
   deletePlaylist(id: string): Promise<void> {
     return this.request('DELETE', `/v1/playlists/${encodeURIComponent(id)}`)
   }
@@ -562,6 +574,16 @@ export class ApiClient {
 
   stream(trackId: string, signal?: AbortSignal): Promise<StreamInfo> {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/stream`, { signal })
+  }
+
+  /** Beat and bass map of a track (capabilities.trackPulse). */
+  trackPulse(trackId: string, signal?: AbortSignal): Promise<TrackPulse> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/pulse`, { signal })
+  }
+
+  /** The YouTube clip of a track (capabilities.youtubeVideo); 404 `no_video` when it has none. */
+  trackVideo(trackId: string, signal?: AbortSignal): Promise<TrackVideo> {
+    return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/video`, { signal })
   }
 
   /** Universal public link for sharing a song; `{found:false}` when no catalogue match exists. */

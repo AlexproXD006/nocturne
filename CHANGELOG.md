@@ -2,6 +2,24 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.1.6-beta.10 — 2026-12-22
+
+**Vídeo, listas compartidas y ritmo** · android, windows, linux, ios
+
+### Novedades
+
+- Ver el vídeo de las canciones de YouTube mientras suenan, también a pantalla completa y con calidad automática
+- Listas públicas o privadas: comparte un enlace de Nocturne y deja de funcionar si la vuelves privada
+- Las animaciones siguen el ritmo real de cada canción, también en Android
+- Qué probar en esta beta: el vídeo de una canción de YouTube, compartir una lista y las animaciones al ritmo
+- Tarjeta de letra nueva, con los colores vivos de la portada
+
+### Correcciones
+
+- Clear Glass: sin rectángulos blancos ni fondos grises, con mejor cristal y bordes
+- Textos partidos o tapados en Inicio, Ajustes y el reproductor a pantalla completa
+- La barra de progreso del minirreproductor ya no se sale por la esquina
+
 ## 1.1.6-beta.9 — 2026-12-15
 
 **Actualizar desde la app** · android, windows, linux, ios

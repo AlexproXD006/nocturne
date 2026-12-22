@@ -1133,3 +1133,20 @@ img[data-art][data-l] {
     transition: none !important;
   }
 }
+
+/* Horizontal strips that may scroll on small screens without showing a bar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Now playing cover: swells and glows on the beat (`--beat` 0..1 is written on its wrapper by useBeatVar). */
+.beat-cover {
+  transform: scale(calc(1 + 0.022 * var(--beat, 0)));
+  box-shadow:
+    0 30px 90px -20px rgb(0 0 0 / 0.75),
+    0 0 calc(40px + 70px * var(--beat, 0)) rgb(var(--accent-rgb) / calc(0.12 + 0.4 * var(--beat, 0)));
+  will-change: transform;
+}

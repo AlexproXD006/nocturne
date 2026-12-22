@@ -1,7 +1,10 @@
 import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react'
 import { RotateCw, X } from 'lucide-react'
 import { t, useT } from './i18n'
-import { useSession } from './services'
+import { api, useSession } from './services'
+import { describeError } from './api/errors'
+import { takeSharedToken } from './lib/sharedLink'
+import { usePulseLoader } from './hooks/usePulse'
 import { useNav, type Route } from './store/nav'
 import { useUi } from './store/ui'
 import { useLikes } from './store/likes'
@@ -257,10 +260,22 @@ export function App(): ReactNode {
   useTheme()
   useClearGlass()
   useAdaptiveRoot()
+  usePulseLoader()
 
   useEffect(() => {
     void useSession.getState().restore()
   }, [])
+
+  // Opened from a public playlist's page (/app/?lista=<token>): show it once signed in.
+  const [shared, setShared] = useState(() => takeSharedToken())
+  useEffect(() => {
+    if (status !== 'signedIn' || !shared) return
+    setShared(null)
+    api
+      .sharedPlaylist(shared)
+      .then((p) => useNav.getState().go({ name: 'playlist', id: p.id }))
+      .catch((err: unknown) => useUi.getState().toast(describeError(err), 'error'))
+  }, [status, shared])
 
   // Forget everything that belongs to the previous account.
   useEffect(() => {

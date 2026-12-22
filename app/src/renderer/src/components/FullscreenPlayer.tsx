@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Share2, ChevronDown, ListMusic, Mic2, Sparkles, Waves, CircleDot, SlidersHorizontal, Layers } from 'lucide-react'
-import { platform } from '../services'
+import { Share2, ChevronDown, ListMusic, Mic2, Sparkles, Waves, CircleDot, SlidersHorizontal, Layers, Clapperboard } from 'lucide-react'
+import { platform, useSession } from '../services'
 import { useIsRemote, useNowContext, useNowStatus, useNowTrack } from '../hooks/useNowPlaying'
 import { DevicesButton, ListeningBar, useDevicesUi } from './Devices'
 import { useUi } from '../store/ui'
 import { accentRgb, prefersReducedMotion, useSettings, type VisualizerStyle } from '../store/settings'
 import { clearAccent } from '../lib/clearGlass'
 import { usePalette } from '../hooks/useAccent'
+import { useBeatVar } from '../hooks/usePulse'
 import { pickImage } from '../lib/url'
 import { FALLBACK_ACCENT, paletteAccent, rgbString } from '../lib/color'
 import { showFullscreenBackdrop } from '../lib/adaptive'
@@ -22,6 +23,7 @@ import { shareStreamed } from '../lib/youtube'
 import { SeekBar, TransportControls, VolumeControl } from './controls'
 import { LyricsView } from './LyricsView'
 import { QueuePanel } from './QueuePanel'
+import { VideoPane } from './VideoPane'
 import { Visualizer } from './Visualizer'
 import { AddToPlaylistButton } from './Playlists'
 import { SleepTimerButton } from './SleepTimer'
@@ -64,10 +66,15 @@ export function FullscreenPlayer(): ReactNode {
       ? clearAccent({ preset: presetRgb, cover: paletteAccent(coverPalette, accentSource), fromCover: clearFromCover, scheme: 'dark' })
       : (coverAccent ?? FALLBACK_ACCENT)
   const reduced = prefersReducedMotion(motion)
+  const videoCap = useSession((s) => s.server?.capabilities?.youtubeVideo === true)
+  const videoOn = useUi((s) => s.videoOn)
+  const setVideoOn = useUi((s) => s.setVideoOn)
+  const setVideoFull = useUi((s) => s.setVideoFull)
   const [idle, setIdle] = useState(false)
   const [tab, setTab] = useState<MobileTab>('player')
   const [sidePane, setSidePane] = useState<'lyrics' | 'queue'>(lyricsOn ? 'lyrics' : 'queue')
   const coverRef = useRef<HTMLDivElement>(null)
+  useBeatVar(coverRef, status === 'playing', !reduced)
   const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => {
@@ -78,6 +85,13 @@ export function FullscreenPlayer(): ReactNode {
   useEffect(() => {
     if (!track) setFullscreen(false)
   }, [track, setFullscreen])
+
+  const hasVideo = videoCap && isStreamed(track)
+  const showVideo = hasVideo && videoOn
+  // The clip is only mounted on the song tab, and the next track may have none.
+  useEffect(() => {
+    if (!showVideo) setVideoFull(false)
+  }, [showVideo, setVideoFull])
 
   const wake = (): void => {
     setIdle(false)
@@ -145,8 +159,9 @@ export function FullscreenPlayer(): ReactNode {
           </IconButton>
           <SleepTimerButton />
           <DevicesButton onClick={() => useDevicesUi.getState().show('sheet')} />
+          {/* On phones the visualizer style lives in Settings: here it squeezed the title out. */}
           {STYLES.map((s) => (
-            <IconButton key={s.id} label={tr('fs.visualizer', { name: tr(s.label) })} active={visualizer === s.id} onClick={() => update({ visualizer: s.id })} size="sm">
+            <IconButton className="hidden sm:inline-flex" key={s.id} label={tr('fs.visualizer', { name: tr(s.label) })} active={visualizer === s.id} onClick={() => update({ visualizer: s.id })} size="sm">
               {s.icon}
             </IconButton>
           ))}
@@ -172,11 +187,18 @@ export function FullscreenPlayer(): ReactNode {
           <div
             ref={coverRef}
             className={cx(
-              'aspect-square w-full max-w-[min(72vw,460px)] transition-transform duration-700 ease-[var(--ease-out-soft)] lg:max-w-[min(38vw,520px)]',
-              status === 'playing' ? 'scale-100' : 'scale-[0.94]'
+              // No scale around the clip: it would trap its full-screen (fixed) mode inside this box.
+              showVideo
+                ? 'w-full max-w-[520px]'
+                : 'aspect-square w-full max-w-[min(72vw,460px)] transition-transform duration-700 ease-[var(--ease-out-soft)] lg:max-w-[min(38vw,520px)]',
+              !showVideo && (status === 'playing' ? 'scale-100' : 'scale-[0.94]')
             )}
           >
-            <Artwork images={track.artwork} size={640} eager alt={`${track.title} cover`} className="h-full w-full shadow-[0_30px_90px_-20px_rgba(0,0,0,0.75)]" rounded="rounded-2xl" />
+            {showVideo ? (
+              <VideoPane key={track.id} track={track} controlsHidden={idle} />
+            ) : (
+              <Artwork images={track.artwork} size={640} eager alt={`${track.title} cover`} className="beat-cover h-full w-full" rounded="rounded-2xl" />
+            )}
           </div>
           <div className="mt-8 flex w-full max-w-[520px] items-center justify-between gap-4">
             <div className="min-w-0">
@@ -187,7 +209,7 @@ export function FullscreenPlayer(): ReactNode {
                     close()
                     go({ name: 'artist', id: artist.id })
                   }}
-                  className="mt-1 truncate text-base text-fg/70 hover:text-fg hover:underline md:text-lg"
+                  className="mt-1 block max-w-full truncate text-left text-base text-fg/70 hover:text-fg hover:underline md:text-lg"
                 >
                   {track.artists.map((a) => a.name).join(', ')}
                 </button>
@@ -203,6 +225,11 @@ export function FullscreenPlayer(): ReactNode {
               <IconButton label={tr('share.menu')} size="lg" onClick={() => (streamed ? shareStreamed(track) : useSongShare.getState().open(track))}>
                 <Share2 className="h-5 w-5" />
               </IconButton>
+              {hasVideo && (
+                <IconButton label={tr(videoOn ? 'video.hide' : 'video.show')} active={videoOn} size="lg" onClick={() => setVideoOn(!videoOn)}>
+                  <Clapperboard className="h-5 w-5" />
+                </IconButton>
+              )}
               {stemsOn && !remote && !streamed && (
                 <IconButton label={tr('stems.menu')} size="lg" onClick={() => useStems.getState().openSheet(track)}>
                   <Layers className="h-5 w-5" />

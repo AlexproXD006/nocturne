@@ -1,6 +1,6 @@
-import { paletteFor } from './lyricCard'
+import { paintCardBackground, paletteFor } from './lyricCard'
 import { paletteAccent, type ImagePalette } from './color'
-import { cssColorToHex, storyColorsFromAccent, storyColorsFromPalette, type StoryColors } from './instagramStory'
+import { storyColorsFromAccent, storyColorsFromPalette, type StoryColors } from './instagramStory'
 
 /**
  * "Share song" card (Midnight Glass look): large rounded cover with a soft shadow, title, artist, album and a
@@ -70,11 +70,6 @@ export function songCardColors(palette: ImagePalette | null, seed: string): Stor
   return accent ? storyColorsFromAccent([accent.r, accent.g, accent.b]) : storyColorsFromPalette(paletteFor(seed))
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const h = cssColorToHex(hex) ?? '#1c2433'
-  return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
-}
-
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2))
   ctx.beginPath()
@@ -122,8 +117,7 @@ export function drawSongCard(
   canvas: HTMLCanvasElement,
   variant: SongCardVariant,
   content: SongCardContent,
-  cover: HTMLImageElement | null,
-  colors: StoryColors
+  cover: HTMLImageElement | null
 ): void {
   const L = songCardLayout(variant)
   canvas.width = L.w
@@ -132,26 +126,9 @@ export function drawSongCard(
   if (!ctx) return
   const { w, h } = L
 
-  const bg = ctx.createLinearGradient(0, 0, w * 0.35, h)
-  bg.addColorStop(0, colors.top)
-  bg.addColorStop(1, colors.bottom)
-  ctx.fillStyle = bg
-  ctx.fillRect(0, 0, w, h)
-
-  // Soft glow behind the cover, then a vignette: the same glassy depth as the other cards.
-  const [r, g, b] = hexToRgb(colors.top)
+  paintCardBackground(ctx, w, h, cover, `${content.title}|${content.artist}`)
   const cx = L.cover.x + L.cover.size / 2
   const cy = L.cover.y + L.cover.size / 2
-  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, L.cover.size * 1.05)
-  glow.addColorStop(0, `rgba(${Math.min(255, r + 60)},${Math.min(255, g + 60)},${Math.min(255, b + 60)},0.30)`)
-  glow.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = glow
-  ctx.fillRect(0, 0, w, h)
-  const vignette = ctx.createRadialGradient(w / 2, h / 2, h * 0.25, w / 2, h / 2, h * 0.8)
-  vignette.addColorStop(0, 'rgba(0,0,0,0)')
-  vignette.addColorStop(1, 'rgba(0,0,0,0.45)')
-  ctx.fillStyle = vignette
-  ctx.fillRect(0, 0, w, h)
 
   // Cover: soft shadow, rounded clip, hairline border.
   const { x, y, size, radius } = L.cover

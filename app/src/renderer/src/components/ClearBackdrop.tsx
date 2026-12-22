@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { getEngine, usePlayer } from '../services'
-import { useFrame } from '../hooks/useClock'
-import { bandLevel, syntheticBands } from '../player/analysis'
+import { readPosition, useFrame } from '../hooks/useClock'
+import { pulseReader, readPulse } from '../player/pulse'
 import { prefersReducedMotion } from '../store/settings'
 import { useNowTrack } from '../hooks/useNowPlaying'
 import { pickImage } from '../lib/url'
@@ -41,9 +41,9 @@ function Layer({ wallpaper }: { wallpaper: string }): ReactNode {
   const src = pickImage(artwork, 160)
   const useCover = wallpaper === 'cover' && Boolean(src)
   const layers = useLayers(useCover ? src : undefined)
-  // Without a cover (or a non-cover choice) the built-in wallpaper shows; "cover" falls back to the ribbons.
-  const css = wallpaperCss(wallpaper === 'cover' ? 'ribbon' : (wallpaper as Parameters<typeof wallpaperCss>[0]))
-  const veil = useVeil(useCover ? src : undefined, wallpaper === 'cover' ? 'ribbon' : (wallpaper as Exclude<WallpaperId, 'cover'>))
+  // Without a cover (or a non-cover choice) the built-in wallpaper shows; "cover" falls back to the lilac haze (grey ribbons read as "off").
+  const css = wallpaperCss(wallpaper === 'cover' ? 'lilac' : (wallpaper as Parameters<typeof wallpaperCss>[0]))
+  const veil = useVeil(useCover ? src : undefined, wallpaper === 'cover' ? 'lilac' : (wallpaper as Exclude<WallpaperId, 'cover'>))
   return (
     <div aria-hidden data-testid="clear-backdrop" data-wallpaper={useCover ? 'cover' : wallpaper} className="cg-wp pointer-events-none fixed inset-0 -z-10 overflow-hidden">
       {!useCover && <div className="cg-wp-fill absolute inset-0" style={{ background: css ?? undefined }} />}
@@ -108,7 +108,7 @@ function BeatGlow(): ReactNode {
   const playing = usePlayer((p) => p.status === 'playing')
   const reduced = prefersReducedMotion(motion)
   const ref = useRef<HTMLDivElement | null>(null)
-  const st = useRef({ level: 0, written: -1, t: 0, freq: new Uint8Array(1024) as Uint8Array<ArrayBuffer> })
+  const st = useRef({ level: 0, written: -1, r: pulseReader() })
   const active = enabled && !reduced && playing
   useEffect(() => {
     if (active || !ref.current) return
@@ -119,16 +119,8 @@ function BeatGlow(): ReactNode {
   }, [active])
   useFrame((dt) => {
     const s = st.current
-    s.t += dt
-    const engine = getEngine()
-    let bass: number
-    if (engine && engine.reactive && s.freq.length === engine.frequencyBinCount && engine.getFrequencyData(s.freq)) {
-      bass = bandLevel(s.freq, engine.sampleRate, 20, 160)
-    } else {
-      if (engine && s.freq.length !== engine.frequencyBinCount) s.freq = new Uint8Array(engine.frequencyBinCount)
-      bass = syntheticBands(s.t, true).bass
-    }
-    const rate = bass > s.level ? 14 : 3.5
+    const { bass } = readPulse(s.r, dt, { engine: getEngine(), position: readPosition(), playing: true })
+    const rate = bass > s.level ? 30 : 5
     s.level += (bass - s.level) * (1 - Math.exp(-rate * dt))
     const p = Math.min(1, Math.max(0, (s.level - 0.12) / 0.55))
     if (Math.abs(p - s.written) < 0.004 || !ref.current) return

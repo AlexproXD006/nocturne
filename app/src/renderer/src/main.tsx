@@ -26,7 +26,8 @@ async function setupAndroid(): Promise<void> {
     await CapApp.addListener('backButton', () => {
       const ui = useUi.getState()
       const nav = useNav.getState()
-      if (ui.fullscreen) ui.setFullscreen(false)
+      if (ui.videoFull) ui.setVideoFull(false)
+      else if (ui.fullscreen) ui.setFullscreen(false)
       else if (ui.panel) ui.closePanel()
       else if (nav.canBack) nav.back()
       else void CapApp.minimizeApp()

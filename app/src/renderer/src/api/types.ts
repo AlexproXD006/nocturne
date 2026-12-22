@@ -78,6 +78,9 @@ export interface Playlist {
   trackCount?: number
   /** True when the signed-in user may rename / delete / change the tracks of this playlist. */
   editable?: boolean
+  /** Only for playlists the user may edit: anyone with `shareUrl` can see it (capabilities.playlistSharing). */
+  public?: boolean
+  shareUrl?: string
   /** True for a generated "Hecho para ti" mix (opens the read-only mix page; id is `daily-1`, `rediscover`, ...). */
   mix?: boolean
 }
@@ -201,6 +204,12 @@ export interface ServerInfo {
     instagramStories?: boolean
     /** Optional YouTube streaming is enabled by the admin (see GET /v1/youtube/search). */
     youtubeStreaming?: boolean
+    /** Server implements GET /v1/tracks/{id}/video (watch the clip of a YouTube item while it plays). */
+    youtubeVideo?: boolean
+    /** Server implements PUT /v1/playlists/{id}/share and GET /v1/shared/{token} (public playlists). */
+    playlistSharing?: boolean
+    /** Server implements GET /v1/tracks/{id}/pulse (beat and bass map for the animations). */
+    trackPulse?: boolean
     /** Server implements GET /v1/tracks/{id}/offline-manifest and POST /v1/offline/manifest. */
     offline?: boolean
     /** Server implements GET /v1/tracks/{id}/share-link (universal public link for sharing a song). */
@@ -475,6 +484,31 @@ export interface LyricsVersion {
   source: string | null
   format: LyricsFormat
   lines: number
+}
+
+/** One video-only (no audio) H.264 MP4 rendition of a YouTube clip, proxied and signed by the server. */
+export interface VideoRendition {
+  height: number
+  fps: number
+  bitrateKbps: number
+  /** Pre-signed URL (no auth headers needed); supports Range requests. */
+  url: string
+}
+
+/** GET /v1/tracks/{id}/video: the renditions of a track's YouTube clip, lowest first. */
+export interface TrackVideo {
+  videoId: string
+  renditions: VideoRendition[]
+  /** ISO 8601 timestamp after which the URLs stop working. */
+  expiresAt: string
+}
+
+/** GET /v1/tracks/{id}/pulse: beat times (ms) and bass level (base64 uint8 at `hz`) for the animations. */
+export interface TrackPulse {
+  bpm: number | null
+  beats: number[]
+  hz: number
+  bass: string
 }
 
 export interface StreamInfo {

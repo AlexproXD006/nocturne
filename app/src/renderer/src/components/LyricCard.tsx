@@ -8,14 +8,13 @@ import {
   drawLyricCard,
   paletteFor,
   ensureCardFonts,
-  loadCardImage,
-  type CardRatio
+  loadCardImage
 } from '../lib/lyricCard'
 import { exportCard } from '../lib/cardExport'
 import { storyColorsFromPalette } from '../lib/instagramStory'
 import { InstagramStoryButton } from './InstagramStoryButton'
 import type { ImageIntent } from '../platform'
-import { useT, type MessageKey } from '../i18n'
+import { useT } from '../i18n'
 
 export interface LyricCardProps {
   title: string
@@ -25,11 +24,6 @@ export interface LyricCardProps {
   coverUrl?: string
   onClose: () => void
 }
-
-const RATIO_OPTIONS: Array<{ id: CardRatio; label: MessageKey }> = [
-  { id: 'square', label: 'card.square' },
-  { id: 'story', label: 'card.story' }
-]
 
 /**
  * Modal that turns selected lyric lines into a shareable image. A single canvas
@@ -41,7 +35,6 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
   const tr = useT()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const coverRef = useRef<HTMLImageElement | null>(null)
-  const [ratio, setRatio] = useState<CardRatio>('square')
   const [coverVersion, setCoverVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -73,18 +66,18 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
     }
   }, [coverUrl])
 
-  // Draw / redraw whenever the ratio, lines or cover change.
+  // Draw / redraw whenever the lines or cover change.
   useEffect(() => {
     let alive = true
     void ensureCardFonts().then(() => {
       const canvas = canvasRef.current
       if (!alive || !canvas) return
-      drawLyricCard(canvas, ratio, { title, artist, lines }, coverRef.current)
+      drawLyricCard(canvas, { title, artist, lines }, coverRef.current)
     })
     return () => {
       alive = false
     }
-  }, [ratio, title, artist, lines, coverVersion])
+  }, [title, artist, lines, coverVersion])
 
   // Esc closes; also keep global player shortcuts from firing behind the dialog.
   useEffect(() => {
@@ -106,7 +99,7 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
     try {
       const result = await exportCard(
         canvas,
-        () => drawLyricCard(canvas, ratio, { title, artist, lines }, null),
+        () => drawLyricCard(canvas, { title, artist, lines }, null),
         'nocturne-lyrics.png',
         intent,
         { title, text: artist ? `${title} — ${artist}` : title }
@@ -151,31 +144,12 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
           </button>
         </div>
 
-        <div className="px-5 pt-3" role="group" aria-label={tr('card.shapeGroup')}>
-          <div className="inline-flex rounded-full bg-ink-900 p-1">
-            {RATIO_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={ratio === opt.id}
-                onClick={() => setRatio(opt.id)}
-                className={
-                  'rounded-full px-4 py-1.5 text-sm font-medium transition-colors ' +
-                  (ratio === opt.id ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg')
-                }
-              >
-                {tr(opt.label)}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-4">
           <canvas
             ref={canvasRef}
             aria-label={tr('card.lyricsPreview', { title })}
             role="img"
-            className="h-auto max-h-[56vh] w-auto max-w-full rounded-xl shadow-lg shadow-black/50"
+            className="h-auto max-h-[62vh] w-auto max-w-full rounded-xl shadow-lg shadow-black/50"
           />
         </div>
 
@@ -204,7 +178,7 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
         <div className="px-5 pb-5">
           <InstagramStoryButton
             canvas={() => canvasRef.current}
-            redrawWithoutImages={() => canvasRef.current && drawLyricCard(canvasRef.current, ratio, { title, artist, lines }, null)}
+            redrawWithoutImages={() => canvasRef.current && drawLyricCard(canvasRef.current, { title, artist, lines }, null)}
             filename="nocturne-lyrics.png"
             colors={() => storyColorsFromPalette(paletteFor(`${title}|${artist}`))}
             meta={{ title, text: artist ? `${title} — ${artist}` : title }}

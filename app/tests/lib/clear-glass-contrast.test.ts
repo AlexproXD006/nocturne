@@ -119,8 +119,8 @@ describe('Clear Glass tokens', () => {
     expect(light.a).toBeGreaterThanOrEqual(0.06)
     expect(light.a).toBeLessThanOrEqual(0.1)
   })
-  it('islands use a 14px radius token and the opaque fallback removes blur', () => {
-    expect(css).toMatch(/--cg-r:\s*14px/)
+  it('islands use a 18px radius token and the opaque fallback removes blur', () => {
+    expect(css).toMatch(/--cg-r:\s*18px/)
     expect(block(":root[data-theme='clear'][data-cg-solid='true'] {")).toMatch(/--cg-blur:\s*0px/)
   })
   it('keeps the fullscreen player on the dark tokens', () => {

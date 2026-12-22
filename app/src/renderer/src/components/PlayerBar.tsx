@@ -119,7 +119,7 @@ export function MiniPlayer(): ReactNode {
     return connectActive ? <div className="px-2 md:hidden"><RemoteSuggestion /></div> : null
   }
   return (
-    <div className="px-2 md:hidden">
+    <div className="cg-dock px-2 md:hidden">
       <div className={cx('g-float overflow-hidden rounded-xl shadow-xl shadow-black/40', remote && 'ring-1 ring-accent/40')}>
       <div
         role="button"
@@ -161,7 +161,7 @@ export function MiniPlayer(): ReactNode {
         >
           {playing ? <Pause className="h-6 w-6" fill="currentColor" /> : <Play className="h-6 w-6" fill="currentColor" />}
         </button>
-        <div className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-white/15">
+        <div className="absolute inset-x-4 bottom-[3px] h-[2px] overflow-hidden rounded-full bg-white/15">
           <div ref={barRef} className="h-full origin-left rounded-full bg-fg" style={{ transform: 'scaleX(0)' }} />
         </div>
       </div>

@@ -102,6 +102,12 @@ export function saturate(c: Rgb, factor: number): Rgb {
   return hslToRgb(h, Math.min(1, Math.max(0, s * factor)), l)
 }
 
+/** The same hue as a rich mid-tone for large painted areas (share cards): never greyish, never neon. */
+export function toVivid(c: Rgb, lightness = 0.46, hueShift = 0): Rgb {
+  const [h, s] = rgbToHsl(c)
+  return hslToRgb((h + hueShift + 1) % 1, s < 0.08 ? s : Math.min(0.88, Math.max(0.6, s * 1.15)), lightness)
+}
+
 /** A softer accent for the "muted" accent source: still readable on a dark UI, but calmer. */
 export function toMutedAccent(c: Rgb): Rgb {
   const [h, s] = rgbToHsl(c)

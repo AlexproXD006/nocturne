@@ -7,7 +7,8 @@ vi.mock('@/services', async () => {
   const { create } = await import('zustand')
   return {
     platform: { kind: 'web', hostedOrigin: null },
-    getEngine: () => svc.engine,
+    getNativeClock: () => null,
+  getEngine: () => svc.engine,
     usePlayer: create(() => ({
       status: 'playing',
       queue: { items: [{ track: { artwork: [{ url: 'https://img.test/cover.jpg', width: 300 }] } }], index: 0 }

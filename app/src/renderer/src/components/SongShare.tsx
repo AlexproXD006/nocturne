@@ -101,7 +101,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
     void ensureCardFonts().then(() => {
       const canvas = canvasRef.current
       if (!alive || !canvas) return
-      drawSongCard(canvas, variant, content, coverRef.current, colors)
+      drawSongCard(canvas, variant, content, coverRef.current)
     })
     return () => {
       alive = false
@@ -128,7 +128,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
     if (!canvas) return
     setBusy(true)
     try {
-      const result = await exportCard(canvas, () => drawSongCard(canvas, variant, content, null, colors), filename, intent, meta)
+      const result = await exportCard(canvas, () => drawSongCard(canvas, variant, content, null), filename, intent, meta)
       if (result === 'saved') toast(tr('card.saved'))
       else if (result === 'copied') toast(tr('card.copied'))
     } catch {
@@ -159,7 +159,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
   const stickerCanvas = (): HTMLCanvasElement => {
     const c = stickerRef.current ?? document.createElement('canvas')
     stickerRef.current = c
-    drawSongCard(c, 'square', content, coverRef.current, colors)
+    drawSongCard(c, 'square', content, coverRef.current)
     return c
   }
 
@@ -238,7 +238,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
         <div className="flex flex-col gap-2 overflow-y-auto px-5 pb-5">
           <InstagramStoryButton
             canvas={stickerCanvas}
-            redrawWithoutImages={() => stickerRef.current && drawSongCard(stickerRef.current, 'square', content, null, colors)}
+            redrawWithoutImages={() => stickerRef.current && drawSongCard(stickerRef.current, 'square', content, null)}
             filename={filename}
             colors={() => colors}
             meta={meta}

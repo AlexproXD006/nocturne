@@ -66,7 +66,7 @@ describe('drawSongCard', () => {
   const colors = { top: '#223344', bottom: '#050709' }
   it('sizes the canvas and draws title, artist, album and the Nocturne mark', () => {
     const { canvas, texts } = fakeCanvas()
-    drawSongCard(canvas, 'story', { title: 'Song', artist: 'Band', album: 'LP' }, null, colors)
+    drawSongCard(canvas, 'story', { title: 'Song', artist: 'Band', album: 'LP' }, null)
     expect([canvas.width, canvas.height]).toEqual([1080, 1920])
     expect(texts).toEqual(expect.arrayContaining(['Song', 'Band', 'LP', '♪ Nocturne', '♪']))
   })
@@ -75,7 +75,7 @@ describe('drawSongCard', () => {
     ctx.drawImage = () => {
       throw new Error('tainted')
     }
-    drawSongCard(canvas, 'square', { title: 'S', artist: '' }, {} as HTMLImageElement, colors)
+    drawSongCard(canvas, 'square', { title: 'S', artist: '' }, {} as HTMLImageElement)
     expect([canvas.width, canvas.height]).toEqual([1080, 1080])
     expect(texts).toContain('♪')
   })

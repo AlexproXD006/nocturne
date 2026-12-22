@@ -78,7 +78,8 @@ export function useShortcuts(): void {
           requestAnimationFrame(() => document.getElementById('search-input')?.focus())
           break
         case 'Escape':
-          if (ui.fullscreen) ui.setFullscreen(false)
+          if (ui.videoFull) ui.setVideoFull(false)
+          else if (ui.fullscreen) ui.setFullscreen(false)
           break
       }
     }
