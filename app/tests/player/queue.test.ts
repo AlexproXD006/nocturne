@@ -694,3 +694,44 @@ describe('two-tier queue (user queue + context)', () => {
     expect(q.items.some((i) => i.track.id === 'a')).toBe(false)
   })
 })
+
+describe('extendContext', () => {
+  const ctx = { type: 'library', id: 'all' } as const
+  const all = tracks(6)
+  const ids = (q: ReturnType<typeof Q.createQueue>): string[] => q.items.map((it) => it.track.id)
+  const start = (opts: { shuffle?: boolean } = {}): ReturnType<typeof Q.createQueue> => Q.createQueue(all.slice(0, 3), 1, { context: ctx, rng: () => 0, ...opts })
+
+  it('adds the missing songs at the end, keeping the current one; twice does nothing', () => {
+    const q = Q.extendContext(start(), ctx, all)
+    expect(ids(q)).toEqual(['t0', 't1', 't2', 't3', 't4', 't5'])
+    expect(q.index).toBe(1)
+    expect(Q.extendContext(q, ctx, all)).toBe(q)
+  })
+
+  it('shuffles what it adds and keeps the original order for later', () => {
+    const q = Q.extendContext(start({ shuffle: true }), ctx, all, () => 0)
+    expect(q.items[0]!.track.id).toBe('t1')
+    expect(ids(q).slice(3)).toEqual(['t4', 't5', 't3'])
+    expect(q.ordered!.map((it) => it.track.id)).toEqual(all.map((t) => t.id))
+    expect(ids(Q.setShuffle(q, false))).toEqual(all.map((t) => t.id))
+  })
+
+  it('leaves hand-queued songs where they are and stays before Autoplay', () => {
+    const queued = Q.appendAutoplay(Q.append(start(), [all[5]!]), [track('x')])
+    const q = Q.extendContext(queued, ctx, all)
+    expect(ids(q)).toEqual(['t0', 't1', 't5', 't2', 't3', 't4', 't5', 'x'])
+    expect(Q.userUpcoming(q).map((it) => it.track.id)).toEqual(['t5'])
+  })
+
+  it('does nothing when the queue now plays something else, or nothing', () => {
+    const q = start()
+    expect(Q.extendContext(q, { type: 'album', id: 'all' }, all)).toBe(q)
+    expect(Q.extendContext(q, { type: 'library', id: 'liked' }, all)).toBe(q)
+    expect(Q.extendContext(Q.emptyQueue, ctx, all)).toBe(Q.emptyQueue)
+  })
+
+  it('counts a song repeated in the list as many times as it appears', () => {
+    const q = Q.extendContext(start(), ctx, [...all.slice(0, 3), all[0]!])
+    expect(ids(q)).toEqual(['t0', 't1', 't2', 't0'])
+  })
+})

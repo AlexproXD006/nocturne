@@ -76,6 +76,11 @@ async def test_search_only_accepts_the_same_name(world):
     assert await AI.get_artist_image("Luna") == "https://i/yes"
 
 
+async def test_various_artists_have_no_photo(world):
+    world.deezer.append({"name": "Various Artists", "picture_xl": "https://dz/somebody"})
+    assert await AI.get_artist_image("Various Artists") is None and world.calls == []
+
+
 async def test_photos_from_before_are_checked_again_and_failures_keep_the_good_one(world, monkeypatch):
     aid = AI.artist_id("Luna")
     with connect() as c:

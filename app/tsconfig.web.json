@@ -28,9 +28,13 @@
       ]
     }
   },
+  "files": [
+    "tests/integration/outages.test.ts"
+  ],
   "include": [
     "src/renderer/src/**/*",
     "src/shared/**/*",
+    "src/sw/**/*",
     "src/preload/api.d.ts",
     "tests/**/*"
   ],

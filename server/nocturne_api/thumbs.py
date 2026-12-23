@@ -10,11 +10,10 @@ import hashlib
 import logging
 import os
 import threading
-import time
 from pathlib import Path
 from typing import Optional
 
-from . import config
+from . import config, lifecycle
 
 logger = logging.getLogger("nocturne.thumbs")
 
@@ -109,7 +108,7 @@ def warm_all(stop: Optional[threading.Event] = None, pause: float = 0.02) -> int
     except Exception:
         return 0
     for r in rows:
-        if stop is not None and stop.is_set():
+        if lifecycle.stop_event.is_set() or (stop is not None and stop.is_set()):
             break
         cp = r.get("cover_path") or ""
         if not cp or cp in seen:
@@ -119,7 +118,7 @@ def warm_all(stop: Optional[threading.Event] = None, pause: float = 0.02) -> int
             res = ensure_thumb(cp, sz, True)
             if res and res[1]:
                 made += 1
-                time.sleep(pause)
+                lifecycle.stop_event.wait(pause)
     logger.info("Nocturne: thumbnail warm-up done (%d created, %d covers)", made, len(seen))
     return made
 

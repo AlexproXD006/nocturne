@@ -82,6 +82,11 @@ async def stream_audio(
     if not row:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
 
+    return audio_file_response(row, request.headers.get("range"))
+
+
+def audio_file_response(row: dict, range_header: Optional[str]) -> Response:
+    """The song's file, whole or the range asked for. The caller has checked who is asking."""
     file_path = row.get("file_path", "")
     if not file_path or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail={"message": "Audio file not found.", "code": "not_found"})
@@ -102,10 +107,9 @@ async def stream_audio(
         "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
     }
     size = os.path.getsize(file_path)
-    rng = request.headers.get("range")
-    if not rng:
+    if not range_header:
         return FileResponse(file_path, media_type=mime, headers=headers)
-    span = parse_byte_range(rng, size)
+    span = parse_byte_range(range_header, size)
     if span is None:
         return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
     start, end = span
@@ -164,11 +168,16 @@ async def serve_art(
     if not verify_media_url(path, sig, exp):
         raise HTTPException(status_code=403, detail={"message": "Invalid or expired art URL.", "code": "forbidden"})
 
-    row = nova_db.get_track(track_id)
+    # Hidden songs keep their artwork: the admin lists them.
+    row = nova_db.get_track(track_id) or nova_db.get_hidden_track(track_id)
     if not row:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
 
-    cover_path = row.get("cover_path", "")
+    return await art_response(row.get("cover_path", ""), s, request)
+
+
+async def art_response(cover_path: Optional[str], s: Optional[int], request: Request) -> Response:
+    """A cover file, or its thumbnail of about `s` pixels. The caller has checked who is asking."""
     if not cover_path or not os.path.exists(cover_path):
         raise HTTPException(status_code=404, detail={"message": "Artwork not found.", "code": "not_found"})
 

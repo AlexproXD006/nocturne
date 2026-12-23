@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
@@ -272,7 +273,7 @@ async def test_not_configured(client, monkeypatch):
     monkeypatch.setattr(config, "SPOTIFY_CLIENT_SECRET", "")
     h, _ = await _login(client, "sp_none")
     r = await client.get("/spotify/status", headers=h)
-    assert r.json() == {"configured": False, "connected": False}
+    assert r.json() == {"configured": False, "connected": False, "blockedUntil": None}
     assert (await client.post("/spotify/authorize", headers=h)).status_code == 503
     assert (await client.get("/info")).json()["capabilities"]["spotifyImport"] is False
 
@@ -423,6 +424,8 @@ async def test_full_import(client, fake_spotify, monkeypatch):
         "Nadie - Sin Resultado": [_yt("x", "Something else entirely", "Random", 100)],
     })
     monkeypatch.setattr(spotify_import, "get_download_manager", lambda: dm)
+    known = {}
+    monkeypatch.setattr(spotify_import, "enqueue_postprocess", lambda tasks: known.update({t: k for t, _, k in tasks}))
 
     h, uid = await _connect(client, "sp_importer")
     r = await client.post("/spotify/imports", json={"playlist": f"https://open.spotify.com/playlist/{PL_ID}?si=x"},
@@ -449,6 +452,7 @@ async def test_full_import(client, fake_spotify, monkeypatch):
     assert d["finishedAt"]
     assert dm.downloads == ["https://www.youtube.com/watch?v=good1", "https://www.youtube.com/watch?v=good2"]
     assert dm.max_in_flight <= 2
+    assert known == {"lib_hitboy": True, "lib_reloj": True, "yt_good1": False, "yt_good2": False}
 
     p = (await client.get(f"/playlists/{d['playlistId']}", headers=h)).json()
     assert p["name"] == "Favs 2.0" and p["description"] == "Importada de Spotify"
@@ -684,3 +688,39 @@ async def test_import_and_lookup_limits(client, fake_spotify, sp_config, monkeyp
     assert r.status_code == 429 and r.json()["code"] == "rate_limited"
     codes = [(await client.get("/spotify/public", params={"link": PL_ID}, headers=h)).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+async def test_every_app_reader_shares_one_token(client, fake_spotify):
+    from nocturne_api import config, lyrics_cleanmeta, share_link, spotify_catalog, spotify_download
+    reader = spotify_catalog.SpotifyReader(config.DB_PATH, persist_tokens=False)
+    await lyrics_cleanmeta._spotify_get(f"/playlists/{PL_ID}", {})
+    await spotify_download._cc_get(f"/playlists/{PL_ID}")
+    await spotify_download._paged({"next": f"https://api.spotify.com/v1/playlists/{PL_ID}/items?offset=0"})
+    await share_link.search_spotify("Song", "Artist", 200)
+    await reader._get("cc", None, f"/playlists/{PL_ID}")
+    assert [t["grant_type"] for t in fake_spotify.token_requests] == ["client_credentials"]
+
+
+def test_the_app_token_does_not_hang_across_event_loops(monkeypatch, sp_config):
+    """Background threads run their own loop while the server's may be asking for the token."""
+    from nocturne_api import spotify
+    asking, release = threading.Event(), threading.Event()
+
+    async def token_request(data):
+        if threading.current_thread() is first:
+            asking.set()
+            await asyncio.get_running_loop().run_in_executor(None, release.wait, 5)
+        return {"access_token": "tok", "expires_in": 3600}
+
+    monkeypatch.setattr(spotify, "_token_request", token_request)
+    tokens: list[str] = []
+    first, second = (threading.Thread(target=lambda: tokens.append(asyncio.run(spotify.app_token())), daemon=True)
+                     for _ in range(2))
+    first.start()
+    assert asking.wait(5)
+    second.start()
+    second.join(2)
+    finished = not second.is_alive()
+    release.set()
+    first.join(5)
+    assert finished and tokens == ["tok", "tok"]

@@ -24,6 +24,7 @@ from typing import Optional
 
 import httpx
 
+from .catalog import VARIOUS_ARTISTS
 from .db import connect
 from .ids import artist_id, _normalise
 
@@ -182,7 +183,7 @@ async def _search(name: str) -> Optional[str]:
 async def get_artist_image(name: str, *, lookup: bool = True) -> Optional[str]:
     """Photo URL for an artist name, or None. Never raises."""
     name = (name or "").strip()
-    if not name:
+    if not name or name == VARIOUS_ARTISTS:  # nobody's face
         return None
     aid = artist_id(name)
     row = _cached(aid)

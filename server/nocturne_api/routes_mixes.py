@@ -1,5 +1,5 @@
 """
-GET  /v1/mixes            — the user's "Hecho para ti" mixes (regenerated when older than 24 h)
+GET  /v1/mixes            — the user's "Hecho para ti" mixes (rebuilt in the background when older than 24 h)
 GET  /v1/mixes/{id}       — one mix with its tracks
 POST /v1/mixes/refresh    — regenerate now
 """
@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from . import mixes as mx
 from .auth import require_user
-from .mapping import track_to_wire
+from .mapping import tracks_to_wire
 
 import database as nova_db
 
@@ -26,11 +26,9 @@ router = APIRouter(tags=["mixes"])
 def _detail(account: dict, row: dict) -> dict:
     from .routes_library import _liked_set
     liked = _liked_set(account["id"])
-    out = []
-    for tid in json.loads(row["track_ids"]):
-        t = nova_db.get_track(tid)
-        if t:
-            out.append(track_to_wire(t, liked=tid in liked))
+    ids = json.loads(row["track_ids"])
+    found = nova_db.get_tracks_by_ids(ids)
+    out = tracks_to_wire([found[t] for t in ids if t in found], liked)
     w = mx.to_wire(row)
     w["trackCount"] = len(out)
     w["tracks"] = out

@@ -10,6 +10,8 @@ export interface StoreFs {
   readFile(path: string): Promise<string>
   writeFile(path: string, data: string): Promise<void>
   rename(from: string, to: string): Promise<void>
+  /** Flushes a written file to the disk (fsync). */
+  sync(path: string): Promise<void>
 }
 
 interface FileShape {
@@ -21,11 +23,14 @@ interface FileShape {
 /**
  * Small key/value store for secrets (session tokens). Values are encrypted with
  * Electron's safeStorage (DPAPI on Windows, libsecret/kwallet on Linux). Writes are
- * atomic (tmp file + rename) and serialized.
+ * atomic (tmp file, flushed, then renamed) and serialized; the previous file stays as `.bak`,
+ * except after a delete: a removed secret stays in neither.
  */
 export class SecureStore {
   private cache: FileShape | null = null
   private queue: Promise<unknown> = Promise.resolve()
+  /** The file on disk is a good one, worth keeping as `.bak` when replaced. */
+  private intact = false
 
   constructor(
     private readonly file: string,
@@ -54,8 +59,7 @@ export class SecureStore {
     try {
       return this.decode(stored, data.encrypted)
     } catch {
-      // Keychain changed or file tampered with: treat as missing and drop it.
-      await this.delete(key)
+      // Keychain locked or changed: unreadable now, maybe not later. Never drop it for that.
       return null
     }
   }
@@ -70,9 +74,10 @@ export class SecureStore {
 
   delete(key: string): Promise<void> {
     SecureStore.validateKey(key)
+    // Written twice, so that the backup no longer holds the entry either.
     return this.mutate((data) => {
       delete data.entries[key]
-    })
+    }, 2)
   }
 
   private encode(value: string, encrypted: boolean): string {
@@ -86,33 +91,53 @@ export class SecureStore {
     return encrypted ? this.cipher.decryptString(buf) : buf.toString('utf8')
   }
 
+  /** The parsed file, or undefined when it is missing, empty or not JSON. */
+  private async read(path: string): Promise<Partial<FileShape> | null | undefined> {
+    try {
+      return JSON.parse(await this.fs.readFile(path)) as Partial<FileShape> | null
+    } catch {
+      return undefined
+    }
+  }
+
   private async load(): Promise<FileShape> {
     if (this.cache) return this.cache
     const encrypted = this.cipher.isEncryptionAvailable()
     let parsed: FileShape = { v: 1, encrypted, entries: {} }
-    try {
-      const raw = JSON.parse(await this.fs.readFile(this.file)) as Partial<FileShape>
-      if (raw && raw.v === 1 && typeof raw.entries === 'object' && raw.entries !== null) {
-        // If encryption availability changed, old entries can't be trusted to decode.
-        parsed = raw.encrypted === encrypted ? { v: 1, encrypted, entries: { ...raw.entries } } : parsed
-      }
-    } catch {
-      /* missing or corrupt file: start empty */
+    const main = await this.read(this.file)
+    const raw = main === undefined ? await this.read(`${this.file}.bak`) : main
+    if (raw && raw.v === 1 && typeof raw.entries === 'object' && raw.entries !== null) {
+      // If encryption availability changed, old entries can't be trusted to decode.
+      parsed = raw.encrypted === encrypted ? { v: 1, encrypted, entries: { ...raw.entries } } : parsed
+      this.intact = main !== undefined
     }
     this.cache = parsed
     return parsed
   }
 
-  private mutate(fn: (data: FileShape) => void): Promise<void> {
+  private async write(data: FileShape): Promise<void> {
+    const tmp = `${this.file}.tmp`
+    await this.fs.writeFile(tmp, JSON.stringify(data))
+    await this.fs.sync(tmp)
+    if (this.intact) {
+      // Losing the backup must not stop the write.
+      await this.fs.rename(this.file, `${this.file}.bak`).then(
+        () => (this.intact = false),
+        () => undefined
+      )
+    }
+    await this.fs.rename(tmp, this.file)
+    this.intact = true
+    this.cache = data
+  }
+
+  private mutate(fn: (data: FileShape) => void, writes = 1): Promise<void> {
     const run = async (): Promise<void> => {
       const current = await this.load()
       // Work on a copy so a failed write leaves the in-memory view matching the disk.
       const data: FileShape = { ...current, entries: { ...current.entries } }
       fn(data)
-      const tmp = `${this.file}.tmp`
-      await this.fs.writeFile(tmp, JSON.stringify(data))
-      await this.fs.rename(tmp, this.file)
-      this.cache = data
+      for (let i = 0; i < writes; i++) await this.write(data)
     }
     const next = this.queue.then(run, run)
     this.queue = next.catch(() => undefined)

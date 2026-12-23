@@ -111,7 +111,6 @@ All settings are environment variables; [`.env.example`](.env.example) documents
 | `NOCTURNE_WEB_DIR` | image: `/app/web` (code: `/opt/nocturne/web`) | Hosted web app served at `/`. |
 | `NOCTURNE_DOWNLOADS_DIR` | image: `/downloads` (code: `/opt/nocturne/downloads`) | App downloads (`/nocturne.apk`, `/nocturne-beta.apk`, `/nocturne-windows-x64.zip`, `/descargar`) and the in-app update feed `latest.json`. |
 | `NOCTURNE_RELEASES_REPO` | `AlexproXD006/nocturne` | GitHub repository (`owner/name`) whose Releases provide app downloads (`/descargar/<platform>` redirects) and the in-app update feed. Public API, no token. Empty = disabled (local files + `latest.json` only). |
-| `NOVA_LEGACY_API` | `off` | Legacy unauthenticated NOVA API (`/api/*`, `/ws/*`, `/docs`): `off`, `internal` (loopback only) or `on`. |
 | `NOCTURNE_ANDROID_KEYSTORE` / `NOCTURNE_ANDROID_KEY_ALIAS` / `NOCTURNE_ANDROID_KEYSTORE_PASS` | – / `nocturne` / – | Optional: lets an admin download a backup of your Android signing keystore. |
 
 ### In-app updates
@@ -168,6 +167,14 @@ The Nocturne playlist keeps Spotify's order. Tokens are stored encrypted with a 
 `NOCTURNE_JWT_SECRET` (changing that secret disconnects every Spotify account). Imports do not
 resume after a server restart: they are marked failed, and importing the same playlist again
 reuses the playlist and skips what is already there.
+
+### Other music apps (OpenSubsonic)
+
+Apps that speak Subsonic / OpenSubsonic (Amperfy on iPhone, Symfonium on Android, Feishin on the
+desktop…) can use the library with each person's own account. In the app, give it your server address
+(`NOCTURNE_PUBLIC_URL`; the API lives under `/rest`), your username and an **app password** created in
+Nocturne under *Settings › Other apps*. The account password does not work there; an app password can
+also be used as an API key, and can be revoked at any time.
 
 ## Building the apps
 
@@ -228,7 +235,7 @@ Tests: `cd server && pip install -r requirements-dev.txt && pytest nocturne_api/
 
 ## Legal
 
-Nocturne's downloader uses **spotdl** and **yt-dlp**, which fetch audio from YouTube. This may
+Nocturne's downloader uses **yt-dlp**, which fetches audio from YouTube. This may
 violate YouTube's Terms of Service, and downloading copyrighted content without permission may be
 illegal in your jurisdiction.
 
@@ -268,7 +275,13 @@ Abre `http://localhost:8000` e inicia sesión con el usuario administrador. Toda
 explicadas en [`.env.example`](.env.example) y en la tabla de [Configuration](#configuration). Para
 HTTPS, pon el contenedor detrás de un proxy inverso y ajusta `NOCTURNE_PUBLIC_URL`.
 
-**Aviso legal:** spotdl y yt-dlp usan YouTube como fuente de audio, lo que puede violar sus Términos de
+**Otras apps de música (OpenSubsonic):** las apps compatibles con Subsonic / OpenSubsonic (Amperfy en
+iPhone, Symfonium en Android, Feishin en el ordenador…) pueden usar la biblioteca con la cuenta de cada
+persona. Pon en la app la dirección de tu servidor (`NOCTURNE_PUBLIC_URL`), tu usuario y una
+**contraseña de aplicación** creada en Nocturne, en *Ajustes › Otras apps*: la contraseña de la cuenta
+no vale ahí, y cada una se puede revocar cuando quieras.
+
+**Aviso legal:** yt-dlp usa YouTube como fuente de audio, lo que puede violar sus Términos de
 Servicio; descargar contenido con derechos de autor sin permiso puede ser ilegal en tu país. Úsalo solo
 para **uso personal**: no para distribuir contenido protegido, descargas masivas ni fines comerciales.
 Eres responsable de cumplir las leyes locales y los términos de las plataformas. Usa tus propias

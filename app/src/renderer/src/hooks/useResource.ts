@@ -48,11 +48,11 @@ export function useResource<T>(key: string | null, fetcher: (signal: AbortSignal
 
   // `resources.invalidate()` marks the cached value stale and notifies subscribers: refetch while
   // mounted so edits made elsewhere (e.g. a renamed playlist) show up without a manual reload.
-  // A cleared cache (sign-out) has no value to refresh and is left alone.
+  // A cleared cache has no value to refresh: left alone (sign-out) unless the clear asks for it.
   useEffect(() => {
     if (!key) return
-    return resources.subscribe(key, () => {
-      if (resources.peek(key) !== undefined && !resources.isFresh(key)) setNonce((n) => n + 1)
+    return resources.subscribe(key, (refetch) => {
+      if (refetch || (resources.peek(key) !== undefined && !resources.isFresh(key))) setNonce((n) => n + 1)
     })
   }, [key])
 

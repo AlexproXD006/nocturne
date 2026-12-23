@@ -2,24 +2,23 @@
 # Pinned to the versions the reference deployment runs (Python 3.13).
 # Optional extras: requirements-whisper.txt (local lyric timing), requirements-dev.txt (tests).
 
-# Web stack (fastapi/starlette/uvicorn are held back by spotdl 4.x)
+# Web stack
 fastapi==0.103.2
 uvicorn==0.23.2
 websockets==14.2
 python-multipart==0.0.24
 pydantic==2.12.5
-aiofiles==25.1.0
 python-dotenv==1.2.2
 requests==2.33.1
 
-# Library, tags and downloads (spotdl/yt-dlp also need the ffmpeg binary)
+# Library, tags and downloads (yt-dlp also needs the ffmpeg binary)
 mutagen==1.47.0
-spotdl==4.4.3
-spotipy==2.26.0
 # [default] brings yt-dlp-ejs, the solver for YouTube's JS challenges (needs a JS runtime: node, see YTDLP_JS_RUNTIME).
 # Keep it recent: YouTube player changes break older solvers (signature / "n" challenge -> missing formats, HTTP 403).
 yt-dlp[default]==2026.12.12
-pytube==15.0.0
+
+# Typo-tolerant library search (nocturne_api/search_index.py)
+rapidfuzz==3.14.5
 
 # Nocturne API: auth tokens, password hashing, artwork resizing
 PyJWT==2.15.1

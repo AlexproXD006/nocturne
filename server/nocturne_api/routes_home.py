@@ -6,20 +6,23 @@ GET /v1/users/me
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
+from itertools import islice
 # NOVA backend modules (database, downloader, ...) live in <server root>/backend.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from fastapi import APIRouter, Depends, Query, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional
 
 from .auth import require_user, optional_user
-from .mapping import track_to_wire, album_to_wire, playlist_to_wire, user_to_wire
-from . import clips, config, lyrics_publish, pulse, registration, settings_store, stems
+from .mapping import albums_to_wire, artist_to_wire, playlist_to_wire, tracks_to_wire, user_to_wire
+from .db import connect
+from .ids import artist_entity, ensure_many
+from . import catalog, clips, config, lyrics_publish, pulse, registration, search_index, settings_store, stems
 
 import database as nova_db
 
@@ -52,6 +55,7 @@ async def server_info():
             "trackDownload": True,
             "youtubeVideo": True,
             "playlistSharing": True,
+            "openSubsonic": True,
             "trackPulse": pulse.available(),
             "trackClips": clips.available(),
             "stemsMix": stems.available(),
@@ -60,10 +64,15 @@ async def server_info():
             "lyricsTranslationTargets": True,
             "lyricsPublish": lyrics_publish.enabled(),
             "likes": True,
+            "libraryBulk": True,
+            "librarySync": True,
+            "catalog": True,
             "scrobble": True,
             "admin": True,
+            "cleanup": True,
             "connect": True,
             "playlists": True,
+            "smartPlaylists": True,
             "radio": True,
             "mixes": True,
             "listenbrainz": True,
@@ -85,26 +94,56 @@ async def server_info():
 
 
 @router.get("/home")
-async def home(account: dict = Depends(require_user)):
+def home(account: dict = Depends(require_user)):
     from .routes_library import _liked_set
 
     liked = _liked_set(account["id"])
 
     new_tracks = nova_db.get_new_tracks(days=30, limit=20)
-    top_tracks = nova_db.get_top_tracks(limit=20)
-    unplayed = nova_db.get_unplayed_tracks(limit=20)
-    recent = nova_db.get_recently_played_tracks(limit=20)
+
+    # History is per account: what this one played, not the library-wide counters.
+    with connect() as conn:
+        stats = conn.execute(
+            "SELECT track_id, COUNT(*) AS plays, MAX(played_at) AS last FROM v1_plays"
+            " WHERE user_id=? AND track_id NOT LIKE 'yt:%' GROUP BY track_id",
+            (account["id"],),
+        ).fetchall()
+    library = nova_db.get_tracks_by_ids(r["track_id"] for r in stats)
+    stats = [r for r in stats if r["track_id"] in library]  # songs since removed don't take a slot
+    most_played = sorted(stats, key=lambda r: (r["plays"], r["last"]), reverse=True)[:20]
+    latest = sorted(stats, key=lambda r: r["last"], reverse=True)[:20]
+    top_tracks = [library[r["track_id"]] for r in most_played]
+    recent = [library[r["track_id"]] for r in latest]
+
+    # Never let a mix failure break Home.
+    from . import mixes as _mx
+    mix_rows = []
+    try:
+        mix_rows = _mx.get_mixes(account)
+    except Exception:
+        logging.getLogger("nocturne").exception("home: mixes failed")
+
+    # "Never Played": what the unplayed mix suggests and still hasn't played; by title without one.
+    mix = next((r for r in mix_rows if r["mix_id"] == _mx.UNPLAYED_ID), None)
+    suggested = [tid for tid in json.loads(mix["track_ids"]) if tid not in library] if mix else []
+    found = nova_db.get_tracks_by_ids(suggested)
+    unplayed = [found[tid] for tid in suggested if tid in found][:20]
+    if not unplayed:
+        conn = nova_db.connect()
+        try:
+            songs = conn.execute("SELECT * FROM tracks ORDER BY title")
+            unplayed = list(islice((dict(t) for t in songs if t["id"] not in library), 20))
+        finally:
+            conn.close()
+
     # Only playlists this user may see (own + shared), already in wire format.
     from . import playlists as _pl
     playlists, _ = _pl.list_wire(account, 0, 10)
 
     sections = []
 
-    # "Hecho para ti": daily mixes. Never let a mix failure break Home; hidden if < 10 tracks.
+    # "Hecho para ti": hidden if < 10 tracks.
     try:
-        from . import mixes as _mx
-        import asyncio, json
-        mix_rows = await asyncio.to_thread(_mx.get_mixes, account)
         if sum(len(json.loads(r["track_ids"])) for r in mix_rows) >= _mx.MIN_TRACKS:
             sections.append({
                 "id": "made-for-you",
@@ -113,7 +152,6 @@ async def home(account: dict = Depends(require_user)):
                 "items": [_mx.to_wire(r) for r in mix_rows],
             })
     except Exception:
-        import logging
         logging.getLogger("nocturne").exception("home: mixes failed")
 
     if new_tracks:
@@ -121,7 +159,7 @@ async def home(account: dict = Depends(require_user)):
             "id": "new-tracks",
             "title": "Recently Added",
             "kind": "tracks",
-            "items": [track_to_wire(t, liked=t["id"] in liked) for t in new_tracks],
+            "items": tracks_to_wire(new_tracks, liked),
         })
 
     if top_tracks:
@@ -129,7 +167,7 @@ async def home(account: dict = Depends(require_user)):
             "id": "top-tracks",
             "title": "Most Played",
             "kind": "tracks",
-            "items": [track_to_wire(t, liked=t["id"] in liked) for t in top_tracks],
+            "items": tracks_to_wire(top_tracks, liked),
         })
 
     if unplayed:
@@ -137,7 +175,7 @@ async def home(account: dict = Depends(require_user)):
             "id": "unplayed",
             "title": "Never Played",
             "kind": "tracks",
-            "items": [track_to_wire(t, liked=t["id"] in liked) for t in unplayed],
+            "items": tracks_to_wire(unplayed, liked),
         })
 
     if recent:
@@ -145,7 +183,7 @@ async def home(account: dict = Depends(require_user)):
             "id": "recently-played",
             "title": "Recently Played",
             "kind": "tracks",
-            "items": [track_to_wire(t, liked=t["id"] in liked) for t in recent],
+            "items": tracks_to_wire(recent, liked),
         })
 
     if playlists:
@@ -160,61 +198,47 @@ async def home(account: dict = Depends(require_user)):
 
 
 @router.get("/search")
-async def search(
+def search(
     q: str = Query(..., min_length=1),
+    limit: int = Query(20, ge=1, le=50),
     account: dict = Depends(require_user),
 ):
+    from . import playlists as _pl
+    from . import smart_playlists as smart
     from .routes_library import _liked_set
-    from .mapping import artist_to_wire
 
     liked = _liked_set(account["id"])
+    visible = {row["id"]: (row, meta) for row, meta in _pl.visible_rows(account)}
+    smart_lists = {row["id"]: row for row in smart.rows(account["id"])}
+    titles = [(pid, row.get("name") or "") for pid, (row, _) in visible.items()]
+    titles += [(pid, row["name"]) for pid, row in smart_lists.items()]
+    found = search_index.search(q, account["id"], titles, limit)
 
-    # LIKE search (FTS index is broken: returns 0 rows for terms that exist)
-    rows = nova_db.search_tracks(q)
+    # A song deleted since the index was built is just left out.
+    rows = nova_db.get_tracks_by_ids(found.tracks)
+    tracks = tracks_to_wire([rows[tid] for tid in found.tracks if tid in rows], liked)
+    ensure_many([artist_entity(name) for name in found.artists])
 
-    tracks = [track_to_wire(t, liked=t["id"] in liked) for t in rows[:20]]
-
-    # Collect albums and artists from results
-    seen_albums: set = set()
-    seen_artists: set = set()
-    albums = []
-    artists_list = []
-
-    for t in rows:
-        a_str = t.get("artist", "")
-        al_str = t.get("album", "")
-        from .mapping import _parse_artists
-        for a_name in _parse_artists(a_str):
-            if a_name not in seen_artists:
-                seen_artists.add(a_name)
-                artists_list.append(artist_to_wire(a_name))
-        if al_str and al_str not in seen_albums:
-            seen_albums.add(al_str)
-
-    # Also do album-level results
-    all_albums = nova_db.get_all_albums()
-    q_lower = q.lower()
-    for r in all_albums:
-        if q_lower in (r.get("album") or "").lower() or q_lower in (r.get("artist") or "").lower():
-            al_rows = nova_db.get_album_tracks(r["album"], r["artist"])
-            tid = al_rows[0]["id"] if al_rows else r.get("album", "")
-            row_with_art = dict(r)
-            row_with_art["track_id_for_art"] = tid
-            if r.get("album") not in seen_albums:
-                seen_albums.add(r.get("album"))
-                albums.append(album_to_wire(row_with_art))
+    page = [visible[pid] for pid in found.playlists if pid in visible]
+    summaries = _pl._summaries([row["id"] for row, _ in page])
+    names = _pl._account_names(_pl.owner_of(meta) for _, meta in page)
+    shares = _pl.share_tokens(row["id"] for row, _ in page)
+    wires = {row["id"]: _pl.to_wire(row, meta, account, summaries[row["id"]], names, shares) for row, meta in page}
+    wires.update((w["id"], w) for w in smart.summaries(
+        account, [smart_lists[pid] for pid in found.playlists if pid in smart_lists]))
 
     result = {
         "tracks": tracks,
-        "albums": albums[:10],
-        "artists": artists_list[:10],
-        "playlists": [],
+        "albums": albums_to_wire([a for a in map(catalog.current().album, found.albums) if a]),
+        "artists": [artist_to_wire(name) for name in found.artists],
+        "playlists": [wires[pid] for pid in found.playlists],
+        "top": found.top,
     }
     # Lyric-phrase matches (new key; older clients ignore it).
     if len(q.strip()) >= 3:
         try:
             from .routes_lyrics_plus import search_lyrics_items
-            result["lyrics"] = await run_in_threadpool(search_lyrics_items, q.strip(), 10, account["id"])
+            result["lyrics"] = search_lyrics_items(q.strip(), 10, account["id"])
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).warning("lyrics section of /search failed: %s", type(exc).__name__)
             result["lyrics"] = []

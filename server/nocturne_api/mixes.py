@@ -6,7 +6,8 @@
     session / same playlist). Each mix is ~60% favourites (liked / most played
     tracks of the cluster) and ~40% related, less-played tracks ranked with the
     autoplay scorer (autoplay.score_track).
-  * "Redescubre": liked or played tracks not played for 60+ days.
+  * "Redescubre": tracks never played nor liked, the closest to what the user listens to.
+  * "Hace tiempo que no suenan": liked or played tracks not played for 60+ days.
   * "Lo más escuchado este mes": the user's most played tracks of the last 30 days.
 
 Users with little history get a library-wide popular/recent mix instead. Mixes
@@ -19,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import random
 import threading
@@ -27,9 +29,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import config
-from .autoplay import SESSION_WINDOW, _parse, artist_set, primary_artist, score_track
-from .mapping import _parse_artists
+from . import catalog, config, lifecycle
+from .autoplay import SESSION_WINDOW, _parse, artist_names, artist_set, primary_artist, score_track
 
 logger = logging.getLogger("nocturne.mixes")
 
@@ -41,13 +42,19 @@ LIST_MAX = 50
 FAVOURITE_SHARE = 0.6
 PLAY_DAYS = 90
 REDISCOVER_DAYS = 60
+UNPLAYED_ID = "unplayed"
+UNPLAYED_PER_ARTIST = 2  # raised only when the mix would otherwise be short
 MONTH_DAYS = 30
 TTL = timedelta(hours=24)
+REBUILD_RETRY = timedelta(minutes=10)
 CLUSTER_ARTISTS = 4
 TOP_ARTISTS = 24
 MIN_HISTORY = 10         # distinct played/liked tracks needed for personal mixes
 
 _locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+_rebuild_guard = threading.Lock()                # protects the two below
+_rebuilding: set[str] = set()                    # accounts with a background rebuild running
+_rebuild_failed: dict[str, datetime] = {}        # when the last background rebuild failed
 
 
 def covers_dir() -> Path:
@@ -124,7 +131,7 @@ def top_artists_of(rows: list[dict], n: int = 3) -> list[str]:
     c: Counter = Counter()
     display: dict[str, str] = {}
     for r in rows:
-        names = _parse_artists(r.get("artist"))
+        names = artist_names(r)
         if names:
             c[names[0].casefold()] += 1
             display.setdefault(names[0].casefold(), names[0])
@@ -199,6 +206,68 @@ def build_daily(cluster: list[str], by_artist: dict[str, list[dict]], pool: list
     return out[:50]
 
 
+def _spaced(rows: list[dict]) -> list[dict]:
+    """The same order, moving songs so that an artist isn't followed by itself when that can be done."""
+    left = list(rows)
+    counts = Counter(primary_artist(r) for r in left)
+    out: list[dict] = []
+    last: Optional[str] = None
+    while left:
+        top, n = counts.most_common(1)[0]
+        if n * 2 > len(left) and top != last:  # leave it for later and two would end up together
+            i = next(i for i, r in enumerate(left) if primary_artist(r) == top)
+        else:
+            i = next((i for i, r in enumerate(left) if primary_artist(r) != last), 0)
+        row = left.pop(i)
+        last = primary_artist(row)
+        counts[last] -= 1
+        out.append(row)
+    return out
+
+
+def build_unplayed(rows: list[dict], *, plays: Counter, played: set[str], liked: set[str], previous: set[str],
+                   rng: random.Random) -> list[dict]:
+    """Songs never played nor liked, by affinity with the recent listening (`plays`) and the likes."""
+    by_id = {r["id"]: r for r in rows}
+    artist_plays: Counter = Counter()
+    genre_plays: Counter = Counter()
+    for tid, n in plays.items():
+        for a in artist_set(by_id[tid]):
+            artist_plays[a] += n
+        for g in {g.casefold() for g in by_id[tid].get("genres") or []}:
+            genre_plays[g] += n
+    artist_likes = Counter(a for tid in liked for a in artist_set(by_id[tid]))
+    albums = {by_id[tid].get("album_id") for tid in played} - {None}
+    total = sum(plays.values()) or 1
+
+    def affinity(t: dict) -> float:
+        # Logarithmic, so that one artist doesn't take it all.
+        artist = max((math.log1p(artist_plays[a]) + math.log1p(artist_likes[a]) for a in artist_set(t)), default=0)
+        genre = max((genre_plays[g.casefold()] / total for g in t.get("genres") or []), default=0)
+        return artist + 2 * genre + (0.5 if t.get("album_id") in albums else 0)
+
+    scored = [(affinity(t) + rng.random() * 0.5, t)
+              for t in sorted(rows, key=lambda r: r["id"]) if t["id"] not in played and t["id"] not in liked]
+    ranked = [t for _, t in sorted(scored, key=lambda x: -x[0])]
+    chosen: list[dict] = []
+    per: Counter = Counter()
+    # What the previous selection had only comes back when nothing else is left.
+    for pool in ([t for t in ranked if t["id"] not in previous], [t for t in ranked if t["id"] in previous]):
+        cap = UNPLAYED_PER_ARTIST
+        while pool and len(chosen) < LIST_MAX:
+            rest = []
+            for t in pool:
+                artist = primary_artist(t)
+                if per[artist] < cap and len(chosen) < LIST_MAX:
+                    per[artist] += 1
+                    chosen.append(t)
+                else:
+                    rest.append(t)
+            pool = rest
+            cap += 1
+    return _spaced(chosen)
+
+
 # ---------------------------------------------------------------------------
 # Data access
 # ---------------------------------------------------------------------------
@@ -218,6 +287,7 @@ def _load(account: dict, now: datetime) -> dict:
                 pls.setdefault(r["playlist_id"], []).append(r["track_id"])
     finally:
         conn.close()
+    catalog.enrich(list(tracks.values()))
     with connect() as c2:
         liked = {r["track_id"] for r in c2.execute("SELECT track_id FROM v1_likes WHERE user_id=?", (account["id"],))}
         rows = c2.execute("SELECT track_id, played_at FROM v1_plays WHERE user_id=? ORDER BY played_at",
@@ -259,7 +329,7 @@ def _distinct_covers(track_rows: list[dict], Image, limit: int = 4) -> list[str]
     return out
 
 
-def _cover_collage(track_rows: list[dict], key: str) -> Optional[str]:
+def _cover_collage(track_rows: list[dict], key: str, keep: Optional[str] = None) -> Optional[str]:
     """2x2 collage of four DISTINCT covers; with fewer than four, a single full-size cover."""
     try:
         from PIL import Image
@@ -287,7 +357,7 @@ def _cover_collage(track_rows: list[dict], key: str) -> Optional[str]:
     d.mkdir(parents=True, exist_ok=True)
     name = f"{key}-{digest}.jpg"
     for old in d.glob(f"{key}-*.jpg"):
-        if old.name != name:
+        if old.name not in (name, keep):
             try:
                 old.unlink()
             except OSError:
@@ -325,11 +395,11 @@ def generate(account: dict, now: Optional[datetime] = None) -> list[dict]:
         weights: Counter = Counter()
         disp: dict[str, str] = {}
         for tid, n in plays90.items():
-            for a in _parse_artists(tracks[tid].get("artist"))[:1]:
+            for a in artist_names(tracks[tid])[:1]:
                 weights[a.casefold()] += n
                 disp.setdefault(a.casefold(), a)
         for tid in liked:
-            for a in _parse_artists(tracks[tid].get("artist"))[:1]:
+            for a in artist_names(tracks[tid])[:1]:
                 weights[a.casefold()] += 2
                 disp.setdefault(a.casefold(), a)
         top = Counter(dict(weights.most_common(TOP_ARTISTS)))
@@ -376,6 +446,15 @@ def generate(account: dict, now: Optional[datetime] = None) -> list[dict]:
                           "tracks": rows})
 
     # ---- Redescubre --------------------------------------------------------
+    previous = {tid for r in _cached(account["id"]) if r["mix_id"] == UNPLAYED_ID
+                for tid in json.loads(r["track_ids"])}
+    rows = build_unplayed(all_rows, plays=plays90, played={t for t, _ in allp}, liked=liked,
+                          previous=previous, rng=rng)
+    if len(rows) >= MIN_TRACKS:
+        mixes.append({"id": UNPLAYED_ID, "title": "Redescubre", "subtitle": subtitle(top_artists_of(rows)),
+                      "tracks": rows})
+
+    # ---- Hace tiempo que no suenan -----------------------------------------
     last: dict[str, datetime] = {}
     cnt = Counter(t for t, _ in allp)
     for t, d in allp:
@@ -385,7 +464,7 @@ def generate(account: dict, now: Optional[datetime] = None) -> list[dict]:
     old.sort(key=lambda i: (-(cnt.get(i, 0) + (3 if i in liked else 0)), i))
     rows = [tracks[i] for i in old[:LIST_MAX]]
     if len(rows) >= MIN_TRACKS:
-        mixes.append({"id": "rediscover", "title": "Redescubre", "subtitle": subtitle(top_artists_of(rows)), "tracks": rows})
+        mixes.append({"id": "rediscover", "title": "Hace tiempo que no suenan", "subtitle": subtitle(top_artists_of(rows)), "tracks": rows})
 
     # ---- Lo más escuchado este mes ----------------------------------------
     m = Counter(t for t, d in allp if d >= now - timedelta(days=MONTH_DAYS))
@@ -402,11 +481,13 @@ def generate(account: dict, now: Optional[datetime] = None) -> list[dict]:
 
 def _store(user_id: str, mixes: list[dict], now: datetime) -> None:
     from .db import connect
+    # The covers being served stay on disk until the next rebuild: apps may still be asking for them.
+    previous = {r["mix_id"]: r["cover"] for r in _cached(user_id)}
     rows = []
     for pos, m in enumerate(mixes):
         cover = None
         try:
-            cover = _cover_collage(m["tracks"], _key(user_id, m["id"]))
+            cover = _cover_collage(m["tracks"], _key(user_id, m["id"]), keep=previous.get(m["id"]))
         except Exception:
             logger.exception("mix cover failed")
         rows.append((user_id, m["id"], pos, m["title"], m["subtitle"],
@@ -427,19 +508,61 @@ def _cached(user_id: str) -> list[dict]:
         return [dict(r) for r in c.execute("SELECT * FROM v1_mixes WHERE user_id=? ORDER BY position", (user_id,))]
 
 
+def _expired(rows: list[dict], now: datetime) -> bool:
+    gen = _parse(rows[0]["generated_at"])
+    return gen is None or now - gen >= TTL
+
+
+def _rebuild(account: dict, now: datetime) -> None:
+    uid = account["id"]
+    try:
+        with _locks[uid]:
+            rows = _cached(uid)
+            if not rows or _expired(rows, now):      # a forced refresh may have got here first
+                _store(uid, generate(account, now), now)
+        with _rebuild_guard:
+            _rebuild_failed.pop(uid, None)
+    except Exception:
+        logger.exception("background mix rebuild failed")
+        with _rebuild_guard:
+            _rebuild_failed[uid] = now
+    finally:
+        with _rebuild_guard:
+            _rebuilding.discard(uid)
+
+
+def _rebuild_later(account: dict, now: datetime) -> None:
+    """Starts a background rebuild, unless one is running or has just failed."""
+    uid = account["id"]
+    with _rebuild_guard:
+        if lifecycle.is_stopping() or uid in _rebuilding:
+            return
+        failed = _rebuild_failed.get(uid)
+        if failed is not None and now - failed < REBUILD_RETRY:
+            return
+        _rebuilding.add(uid)
+    try:
+        threading.Thread(target=_rebuild, args=(account, now), name=f"mixes-{uid}", daemon=True).start()
+    except RuntimeError:                             # no more threads: the old mixes will do
+        logger.exception("could not start the mix rebuild")
+        with _rebuild_guard:
+            _rebuilding.discard(uid)
+
+
 def get_mixes(account: dict, *, force: bool = False, now: Optional[datetime] = None) -> list[dict]:
-    """Cached mixes (rows of v1_mixes, `_empty` marker removed), regenerated when older than 24 h."""
+    """Cached mixes (rows of v1_mixes, `_empty` marker removed). When older than 24 h they are
+    returned as they are and rebuilt in the background; only `force` or an empty cache waits."""
     now = now or _now()
     uid = account["id"]
-    with _locks[uid]:
-        rows = _cached(uid)
-        stale = force or not rows
-        if not stale:
-            gen = _parse(rows[0]["generated_at"])
-            stale = gen is None or now - gen >= TTL
-        if stale:
-            _store(uid, generate(account, now), now)
-            rows = _cached(uid)
+    rows = [] if force else _cached(uid)         # no lock: _store swaps them in one transaction
+    if not rows:
+        with _locks[uid]:
+            rows = [] if force else _cached(uid)     # another request may have just generated them
+            if not rows:
+                _store(uid, generate(account, now), now)
+                rows = _cached(uid)
+    elif _expired(rows, now):
+        _rebuild_later(account, now)
     return [r for r in rows if r["mix_id"] != "_empty"]
 
 

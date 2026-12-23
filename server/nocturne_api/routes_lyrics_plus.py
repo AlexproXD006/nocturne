@@ -91,12 +91,13 @@ async def admin_resolve(report_id: str, body: ResolveBody, account: dict = Depen
 # ── D. search by lyric phrase ─────────────────────────────────────────────────
 
 def search_lyrics_items(q: str, limit: int, user_id: str) -> list[dict]:
-    from .mapping import track_to_wire
+    from .mapping import tracks_to_wire
     from .routes_library import _liked_set
     liked = _liked_set(user_id)
-    return [{"track": track_to_wire(h["track"], liked=h["track"]["id"] in liked),
-             "snippet": h["snippet"], "lineStart": h["lineStart"]}
-            for h in lyrics_fts.search(q, limit)]
+    hits = lyrics_fts.search(q, limit)
+    wires = tracks_to_wire([h["track"] for h in hits], liked)
+    return [{"track": wire, "snippet": h["snippet"], "lineStart": h["lineStart"]}
+            for h, wire in zip(hits, wires)]
 
 
 @router.get("/search/lyrics")

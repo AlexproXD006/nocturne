@@ -22,8 +22,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 
+from . import lifecycle
 from .auth import require_user, get_account_by_id
-from .tokens import decode_access_token, is_family_revoked
+from .tokens import confirm_refresh, decode_access_token, is_family_revoked
 from .db import connect
 
 router = APIRouter(prefix="/connect", tags=["connect"])
@@ -55,6 +56,18 @@ def _push(session_id: str, event: dict) -> bool:
 
 def _is_online(session_id: str) -> bool:
     return bool(_listeners.get(session_id))
+
+
+def _wake_listeners() -> None:
+    """None ends an event stream, so that the server can stop."""
+    for queues in _listeners.values():
+        for q in queues:
+            if q.full():
+                q.get_nowait()
+            q.put_nowait(None)
+
+
+lifecycle.on_stop(_wake_listeners)
 
 
 # ---------------------------------------------------------------------------
@@ -349,6 +362,8 @@ async def _authenticate_sse(request: Request, token: Optional[str]) -> dict:
     account = get_account_by_id(payload["sub"])
     if not account or account.get("disabled"):
         raise HTTPException(status_code=401, detail={"message": "Account not available.", "code": "unauthorized"})
+    if payload.get("rid"):
+        confirm_refresh(payload["rid"])
     return account
 
 
@@ -363,14 +378,17 @@ async def session_events(session_id: str, request: Request, access_token: Option
     async def event_stream():
         try:
             yield ": connected\n\n"
-            while True:
+            while not lifecycle.is_stopping():
                 if await request.is_disconnected():
                     break
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=20)
-                    yield f"data: {json.dumps(event)}\n\n"
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
+                    continue
+                if event is None:
+                    break
+                yield f"data: {json.dumps(event)}\n\n"
         finally:
             qs = _listeners.get(session_id)
             if qs:

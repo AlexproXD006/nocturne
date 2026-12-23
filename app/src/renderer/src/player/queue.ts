@@ -134,6 +134,28 @@ export function appendAutoplay(q: QueueState, tracks: Track[], uid: () => string
   return { ...q, items: [...q.items, ...wrap(fresh, uid).map((it) => ({ ...it, autoplay: true }))] }
 }
 
+/**
+ * A paged list started playing with only part of it loaded: adds the songs of `tracks` that the context part
+ * of the queue lacks, at its end (before Autoplay), shuffled when shuffle is on. Nothing happens if the queue
+ * now plays something else.
+ */
+export function extendContext(q: QueueState, context: QueueContext, tracks: Track[], rng: Rng = Math.random, uid: () => string = makeUid): QueueState {
+  if (q.index < 0 || q.context?.type !== context.type || q.context.id !== context.id) return q
+  // Counted per id: a list may hold the same song more than once.
+  const have = new Map<string, number>()
+  for (const it of q.items) if (!it.queued && !it.autoplay) have.set(it.track.id, (have.get(it.track.id) ?? 0) + 1)
+  const missing = tracks.filter((t) => {
+    const n = have.get(t.id) ?? 0
+    if (n > 0) have.set(t.id, n - 1)
+    return n === 0
+  })
+  if (missing.length === 0) return q
+  const add = wrap(missing, uid)
+  const tail = q.items.findIndex((it, i) => i > q.index && it.autoplay)
+  const at = tail < 0 ? q.items.length : tail
+  return { ...q, items: insertAt(q.items, at, q.shuffle ? shuffled(add, rng) : add), ordered: q.ordered ? [...q.ordered, ...add] : null }
+}
+
 /** Empties the Autoplay section. */
 export function clearAutoplay(q: QueueState): QueueState {
   const ids = new Set(autoplayUpcoming(q).map((it) => it.uid))

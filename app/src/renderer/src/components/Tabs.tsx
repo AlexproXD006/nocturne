@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useSelectedTabInView } from '../hooks/useSelectedTabInView'
 
 export interface TabDef<T extends string> {
   id: T
@@ -28,6 +29,7 @@ export function Tabs<T extends string>({
   idPrefix: string
 }): ReactNode {
   const refs = useRef(new Map<T, HTMLButtonElement>())
+  const row = useSelectedTabInView(value)
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     const i = tabs.findIndex((t) => t.id === value)
@@ -44,7 +46,7 @@ export function Tabs<T extends string>({
   }
 
   return (
-    <div className="hide-scrollbar -mx-4 overflow-x-auto px-4 md:mx-0 md:overflow-visible md:px-0">
+    <div ref={row} className="hide-scrollbar -mx-4 overflow-x-auto px-4 md:mx-0 md:overflow-visible md:px-0">
       <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="inline-flex min-w-full gap-1 border-b border-line md:flex md:min-w-0 md:flex-wrap">
         {tabs.map((t) => {
           const selected = t.id === value

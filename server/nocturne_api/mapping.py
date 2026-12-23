@@ -9,9 +9,11 @@ import os
 import re
 from typing import Optional
 
-from . import config
-from .ids import ensure_artist, ensure_album, artist_id, album_id
-from .signing import sign_art_url
+from . import catalog, config
+from .ids import Entity, _normalise, ensure_artist, ensure_many, artist_entity, album_entity, artist_id
+from .signing import sign_art_urls
+
+ART_SIZES = (300, 640)
 
 
 # ---------------------------------------------------------------------------
@@ -35,30 +37,25 @@ def _parse_artists(artist_str: Optional[str]) -> list[str]:
     return result
 
 
-def _artist_refs(artist_str: Optional[str]) -> list[dict]:
-    names = _parse_artists(artist_str)
-    return [{"id": ensure_artist(n), "name": n} for n in names]
-
-
 def art_version(cover_path: Optional[str]) -> Optional[str]:
     """Short cache-busting token for a cover file: changes when path or mtime/size change."""
     if not cover_path:
         return None
     try:
         st = os.stat(cover_path)
-    except OSError:
+    except (OSError, ValueError):
         return None
     raw = f"{cover_path}|{st.st_mtime_ns}|{st.st_size}".encode()
     return hashlib.sha1(raw).hexdigest()[:10]
 
 
 def _art_images(track_id: str, cover_path: Optional[str]) -> list[dict]:
-    if not cover_path or not os.path.exists(cover_path):
-        return []
     v = art_version(cover_path)
+    if v is None:  # no cover, or the file is gone
+        return []
     return [
-        {"url": sign_art_url(track_id, 300, v), "width": 300, "height": 300},
-        {"url": sign_art_url(track_id, 640, v), "width": 640, "height": 640},
+        {"url": url, "width": size, "height": size}
+        for size, url in zip(ART_SIZES, sign_art_urls(track_id, ART_SIZES, v))
     ]
 
 
@@ -66,65 +63,82 @@ def _art_images(track_id: str, cover_path: Optional[str]) -> list[dict]:
 # Track mapping
 # ---------------------------------------------------------------------------
 
-def track_to_wire(row, liked: bool = False) -> dict:
+def _album_row_entity(album: catalog.Album) -> Entity:
+    return (album.id, "album", album.title.strip(), _normalise(album.artists[0] if album.artists else ""))
+
+
+def _track_entities(row, song: catalog.Song, cat: catalog.Catalog) -> list[Entity]:
+    entities = [artist_entity(n) for n in song.artists]
+    album = cat.albums.get(song.album_id or "")
+    if album:
+        entities.append(_album_row_entity(album))
+    elif song.album_id:  # not in the catalogue yet
+        entities.append(album_entity(row["album"], song.artists[0] if song.artists else ""))
+    return entities
+
+
+def track_to_wire(row, liked: bool = False, cat: Optional[catalog.Catalog] = None) -> dict:
     """
     row: sqlite3.Row or dict with NOVA's tracks table columns.
     """
+    cat = cat or catalog.current()
+    song = cat.song(row)
     track_id = row["id"]
-    artist_str = row["artist"] if "artist" in row.keys() else None
     album_str = row["album"] if "album" in row.keys() else None
+    ensure_many(_track_entities(row, song, cat))
 
-    album_ref = None
-    if album_str:
-        # Build an artist name for the album (first artist)
-        artists = _parse_artists(artist_str)
-        first_artist = artists[0] if artists else ""
-        al_id = ensure_album(album_str, first_artist)
-        album_ref = {"id": al_id, "title": album_str}
-
-    return {
+    wire = {
         "id": track_id,
         "title": row["title"] or "",
-        "artists": _artist_refs(artist_str),
-        "album": album_ref,
+        "artists": [{"id": artist_id(n), "name": n} for n in song.artists],
+        "album": {"id": song.album_id, "title": album_str} if album_str and song.album_id else None,
         "duration": row["duration"] or 0,
         "artwork": _art_images(track_id, row["cover_path"] if "cover_path" in row.keys() else None),
         "liked": liked,
     }
+    # Only what is known.
+    for name, value in (("trackNumber", song.number), ("discNumber", song.disc), ("year", song.year),
+                        ("explicit", song.explicit), ("genres", list(song.genres) or None)):
+        if value is not None:
+            wire[name] = value
+    return wire
+
+
+def tracks_to_wire(rows: list, liked_ids: set = frozenset()) -> list[dict]:
+    """track_to_wire for a page of songs, creating the new artists and albums all at once."""
+    cat = catalog.current()
+    ensure_many([entity for row in rows for entity in _track_entities(row, cat.song(row), cat)])
+    return [track_to_wire(row, liked=row["id"] in liked_ids, cat=cat) for row in rows]
 
 
 # ---------------------------------------------------------------------------
 # Album mapping
 # ---------------------------------------------------------------------------
 
-def album_to_wire(row) -> dict:
-    """row: result of an aggregate query with album, artist, track_count, cover_path, added_at."""
-    album_name = row["album"] or ""
-    artist_str = row["artist"] or ""
-    artists = _parse_artists(artist_str)
-    al_id = ensure_album(album_name, artists[0] if artists else "")
+def _album_entities(album: catalog.Album) -> list[Entity]:
+    return [_album_row_entity(album), *(artist_entity(n) for n in album.artists)]
 
-    # Use the cover of the first track in this album for art
-    cover_path = row["cover_path"] if "cover_path" in row.keys() else None
-    track_id_for_art = row["track_id_for_art"] if "track_id_for_art" in row.keys() else al_id
 
-    artwork: list[dict] = []
-    if cover_path and os.path.exists(cover_path):
-        v = art_version(cover_path)
-        artwork = [
-            {"url": sign_art_url(track_id_for_art, 300, v), "width": 300, "height": 300},
-            {"url": sign_art_url(track_id_for_art, 640, v), "width": 640, "height": 640},
-        ]
-
+def album_to_wire(album: catalog.Album) -> dict:
+    ensure_many(_album_entities(album))
     obj: dict = {
-        "id": al_id,
-        "title": album_name,
-        "artists": [{"id": ensure_artist(n), "name": n} for n in artists],
-        "artwork": artwork,
+        "id": album.id,
+        "title": album.title,
+        "artists": [{"id": artist_id(n), "name": n} for n in album.artists],
+        "artwork": _art_images(album.art_id, album.cover_path),
+        "trackCount": len(album.songs),
     }
-    if "track_count" in row.keys():
-        obj["trackCount"] = row["track_count"]
+    for name, value in (("type", album.type), ("year", album.year), ("totalTracks", album.total),
+                        ("genres", list(album.genres) or None)):
+        if value is not None:
+            obj[name] = value
     return obj
+
+
+def albums_to_wire(albums: list[catalog.Album]) -> list[dict]:
+    """album_to_wire for a page of albums, creating the new artists and albums all at once."""
+    ensure_many([entity for album in albums for entity in _album_entities(album)])
+    return [album_to_wire(album) for album in albums]
 
 
 # ---------------------------------------------------------------------------

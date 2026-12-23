@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from .auth import require_user
 from . import config
+from . import catalog
 from .mapping import track_to_wire
 from .signing import sign_stream_url, sign_art_url
 
@@ -40,7 +41,7 @@ def _size(path: str) -> Optional[int]:
         return None
 
 
-async def build_manifest(track_id: str) -> Optional[dict[str, Any]]:
+async def build_manifest(track_id: str, cat: Optional[catalog.Catalog] = None) -> Optional[dict[str, Any]]:
     """Manifest of one track, or None when it does not exist / has no readable audio file."""
     from . import media
 
@@ -63,7 +64,7 @@ async def build_manifest(track_id: str) -> Optional[dict[str, Any]]:
         lyrics = None
     return {
         "trackId": track_id,
-        "track": track_to_wire(row),
+        "track": track_to_wire(row, cat=cat),
         "stream": {"url": url, "expiresAt": expires_at, "mimeType": media._AUDIO_TYPES.get(ext, "audio/mpeg")},
         "sizeBytes": _size(file_path),
         "art": {"url": sign_art_url(track_id, ART_SIZE), "size": ART_SIZE} if cover and os.path.exists(cover) else None,
@@ -87,8 +88,9 @@ async def offline_manifest_batch(body: ManifestBody, account: dict = Depends(req
     if len(ids) > MAX_BATCH:
         raise HTTPException(status_code=400, detail={"message": f"At most {MAX_BATCH} tracks per request.", "code": "bad_request"})
     items, missing = [], []
+    cat = catalog.current()
     for tid in ids:
-        m = await build_manifest(tid)
+        m = await build_manifest(tid, cat)
         if m is None:
             missing.append(tid)
         else:

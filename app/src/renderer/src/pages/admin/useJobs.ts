@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { AdminJob } from '../../api/types'
-import { describeError } from '../../api/errors'
+import { ApiError, describeError } from '../../api/errors'
 import { resources } from '../../lib/resource'
 import { api, useSession } from '../../services'
 import { useUi } from '../../store/ui'
@@ -14,15 +14,29 @@ export function jobKindLabel(kind: AdminJob['kind']): string {
     case 'rescan': return t('job.kind.rescan')
     case 'backup': return t('job.kind.backup')
     case 'restore': return t('job.kind.restore')
+    case 'cleanup': return t('job.kind.cleanup')
   }
+}
+
+/** The server's "New: 1 · Errors: 0 · Missing: 0" line of a finished scan, in the user's language. */
+export function rescanSummary(message: string | undefined): string | null {
+  const counts = /^New: (\d+) · Errors: (\d+) · Missing: (\d+)$/.exec(message ?? '')
+  if (!counts) return null
+  const [added, errors, missing] = counts.slice(1).map(Number)
+  const parts = [added ? t('job.scanNew', { count: added }) : t('job.scanNothing')]
+  if (errors) parts.push(t('job.scanErrors', { count: errors }))
+  if (missing) parts.push(t('job.scanMissing', { count: missing }))
+  return parts.join(' · ')
 }
 
 function announce(job: AdminJob): void {
   const toast = useUi.getState().toast
   if (job.status === 'done') {
-    // New tracks / a restored database make cached home, library and search data stale.
-    if (job.kind !== 'backup') resources.invalidate('')
-    toast(job.kind === 'download' || job.kind === 'import' ? t('job.toastAdded', { title: job.title }) : t('job.toastFinished', { kind: jobKindLabel(job.kind) }))
+    // New tracks make cached home, library and search data stale; after a restore none of it holds.
+    if (job.kind === 'restore') resources.clear(true)
+    else if (job.kind !== 'backup') resources.invalidate('')
+    const summary = job.kind === 'rescan' ? rescanSummary(job.message) : null
+    toast(job.kind === 'download' || job.kind === 'import' ? t('job.toastAdded', { title: job.title }) : summary ?? t('job.toastFinished', { kind: jobKindLabel(job.kind) }))
   } else if (job.status === 'failed') {
     toast(job.error ? t('job.toastFailedWith', { kind: jobKindLabel(job.kind), error: job.error }) : t('job.toastFailed', { kind: jobKindLabel(job.kind) }), 'error')
   }
@@ -76,7 +90,8 @@ export async function startRescan(): Promise<boolean> {
     useUi.getState().toast(t('job.toastScan'))
     return true
   } catch (err) {
-    useUi.getState().toast(describeError(err), 'error')
+    const running = err instanceof ApiError && err.status === 409
+    useUi.getState().toast(running ? t('job.scanRunning') : describeError(err), 'error')
     return false
   }
 }

@@ -46,16 +46,21 @@ def sign_art_url(track_id: str, size: Optional[int] = None, version: Optional[st
     adding ?v= does not affect verify_media_url(); it only makes the URL change
     when the cover changes, defeating the week-long `immutable` cache.
     """
+    return sign_art_urls(track_id, [size], version)[0]
+
+
+def sign_art_urls(track_id: str, sizes: list[Optional[int]], version: Optional[str] = None) -> list[str]:
+    """sign_art_url for several sizes: the signature doesn't depend on the size, so it is computed once."""
     exp = _stable_art_exp()
     path = f"/v1/media/art/{track_id}"
-    query = []
-    if size:
-        query.append(f"s={size}")
-    if version:
-        query.append(f"v={version}")
-    sig = _sign(config.MEDIA_SECRET, path, exp)
-    query += [f"sig={sig}", f"exp={exp}"]
-    return f"{config.PUBLIC_URL}{path}?{'&'.join(query)}"
+    signature = [f"sig={_sign(config.MEDIA_SECRET, path, exp)}", f"exp={exp}"]
+    urls = []
+    for size in sizes:
+        query = [f"s={size}"] if size else []
+        if version:
+            query.append(f"v={version}")
+        urls.append(f"{config.PUBLIC_URL}{path}?{'&'.join(query + signature)}")
+    return urls
 
 
 def sign_mix_art_url(name: str) -> str:

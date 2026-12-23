@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OfflineBanner } from '@/components/OfflineBanner'
@@ -80,10 +80,10 @@ describe('track rows offline', () => {
     act(() => useOffline.setState({ available: { a: 'pinned', c: 'auto' } } as never))
     render(<TrackList tracks={list} context={ctx} searchable />)
     await user.click(screen.getByRole('button', { name: /Available offline/ }))
-    const rows = screen.getAllByRole('row').filter((r) => r.getAttribute('tabindex') === '0')
+    const rows = screen.getAllByRole('row').filter((r) => r.hasAttribute('tabindex'))
     expect(rows.map((r) => within(r).getByText(/Alfa|Gamma|Beta/).textContent)).toEqual(['Alfa', 'Gamma'])
     await user.click(screen.getByRole('button', { name: /Available offline/ }))
-    expect(screen.getAllByRole('row').filter((r) => r.getAttribute('tabindex') === '0')).toHaveLength(3)
+    expect(screen.getAllByRole('row').filter((r) => r.hasAttribute('tabindex'))).toHaveLength(3)
   })
 
   it('the row menu offers Download', async () => {
@@ -124,5 +124,15 @@ describe('download button', () => {
     await user.click(screen.getByRole('button', { name: 'Downloaded' }))
     await user.click(screen.getByRole('button', { name: 'Remove download' }))
     expect(h.removeCollection).toHaveBeenCalledWith('playlist:p')
+  })
+})
+
+describe('download button over a paged list', () => {
+  it('loads the whole list first and says how many it queued', async () => {
+    const loadTracks = vi.fn(async () => list)
+    render(<DownloadButton tracks={list.slice(0, 1)} loadTracks={loadTracks} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }))
+    await waitFor(() => expect(h.download).toHaveBeenLastCalledWith(list))
+    expect(useUi.getState().toasts.at(-1)!.message).toContain(String(list.length))
   })
 })

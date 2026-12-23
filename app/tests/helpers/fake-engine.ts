@@ -11,16 +11,23 @@ export class FakeEngine implements PlaybackEngine {
   isTransitioning = false
   reactive = false
   preloaded = new Set<string>()
+  currentKey: string | null = null
 
-  load = vi.fn((_key: string, _url: string, _opts?: { autoplay?: boolean; startAt?: number }) => undefined)
+  load = vi.fn((key: string, _url: string, _opts?: { autoplay?: boolean; startAt?: number }) => {
+    this.currentKey = key
+  })
   preload = vi.fn((key: string, _url: string) => {
     this.preloaded.add(key)
   })
   hasPreloaded = vi.fn((key: string) => this.preloaded.has(key))
-  crossfadeTo = vi.fn((_key: string, _url: string, _seconds: number) => undefined)
+  crossfadeTo = vi.fn((key: string, _url: string, _seconds: number) => {
+    this.currentKey = key
+  })
   play = vi.fn(async () => undefined)
   pause = vi.fn(async () => undefined)
   seek = vi.fn((_s: number) => undefined)
   setVolume = vi.fn((_v: number) => undefined)
-  stop = vi.fn(() => undefined)
+  stop = vi.fn(() => {
+    this.currentKey = null
+  })
 }

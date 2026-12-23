@@ -87,7 +87,7 @@ describe('playlist editing endpoints', () => {
   })
 
   it('maps 403 to forbidden and does not retry mutations', async () => {
-    const f = fakeFetch(() => jsonResponse({ message: "You can't change this playlist." }, { status: 403 }))
+    const f = fakeFetch(() => jsonResponse({ code: 'error', message: "You can't change this playlist." }, { status: 403 }))
     const err = await client(f).addToPlaylist('p1', ['t1']).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect(err).toMatchObject({ code: 'forbidden', message: "You can't change this playlist." })

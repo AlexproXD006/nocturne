@@ -180,8 +180,7 @@ Hashed assets are `immutable`; `index.html` is `no-cache`. The SPA fallback neve
 ## Legacy NOVA API
 
 NOVA's original `/api/*` had no authentication and leaked file paths. With Nocturne as the only front end it is no longer public: it is not mounted on the public app, it is blocked (404) at the proxy as
-well as in the app, and `/docs`, `/redoc` and `/openapi.json` are off. NOVA's internals are called in-process by the admin service layer, so nothing needs the old routes. An optional loopback-only listener
-(`NOVA_LEGACY_API=internal`) exists for operators and must never be proxied. Anything that used the old API from outside must move to `/v1/admin`.
+well as in the app, and `/docs`, `/redoc` and `/openapi.json` are off. NOVA's internals are called in-process by the admin service layer, so nothing needs the old routes. Anything that used the old API from outside must move to `/v1/admin`.
 
 ## What the server must provide
 

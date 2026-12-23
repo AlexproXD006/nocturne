@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useOverlay } from '../hooks/useOverlay'
 
 export interface MenuItem {
   label: string
@@ -12,6 +13,7 @@ export interface MenuItem {
 export function Menu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }): ReactNode {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
+  useOverlay(onClose)
 
   useLayoutEffect(() => {
     const el = ref.current

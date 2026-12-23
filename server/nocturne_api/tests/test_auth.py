@@ -75,7 +75,8 @@ async def test_refresh_rotation(client):
     assert d["refreshToken"] != old_refresh
 
 
-async def test_refresh_reuse_detection(client):
+async def test_refresh_reuse_detection(client, monkeypatch):
+    from nocturne_api import config
     from nocturne_api.auth import create_account
     from nocturne_api.db import connect
     with connect() as conn:
@@ -90,13 +91,17 @@ async def test_refresh_reuse_detection(client):
     r1 = await client.post("/auth/refresh", json={"refreshToken": old_refresh})
     assert r1.status_code == 200
 
-    # Second use of the same (now rotated) token — reuse detection
-    r2 = await client.post("/auth/refresh", json={"refreshToken": old_refresh})
-    assert r2.status_code == 401
-    # Even the new token from r1 should now be revoked
-    new_refresh = r1.json()["refreshToken"]
-    r3 = await client.post("/auth/refresh", json={"refreshToken": new_refresh})
+    # The new token is used in turn, so the client did get it
+    r2 = await client.post("/auth/refresh", json={"refreshToken": r1.json()["refreshToken"]})
+    assert r2.status_code == 200
+
+    # Second use of the old token, past the grace window — reuse detection
+    monkeypatch.setattr(config, "REFRESH_GRACE_S", -1)
+    r3 = await client.post("/auth/refresh", json={"refreshToken": old_refresh})
     assert r3.status_code == 401
+    # Even the newest token should now be revoked
+    r4 = await client.post("/auth/refresh", json={"refreshToken": r2.json()["refreshToken"]})
+    assert r4.status_code == 401
 
 
 async def test_logout(client):

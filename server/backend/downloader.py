@@ -246,23 +246,31 @@ def _resolve_cover_path(file_path: str) -> str | None:
     return _extract_embedded_cover(file_path)
 
 
-def scan_and_upsert(directory: str) -> list[dict]:
+def scan_and_upsert(
+    directory: str,
+    on_progress: Callable[[int, int], None] | None = None,
+    errors: list[str] | None = None,
+) -> list[dict]:
     """
-    Walk *directory*, read tags for every audio file found and upsert into DB.
-    Returns the list of track dicts that were added/updated.
+    Walk *directory*, read tags for every audio file not yet known and upsert into DB.
+    Songs already in the library (same id or path) and hidden ones are left alone.
+    A file that fails is logged, appended to *errors* and skipped.
+    Returns the list of track dicts that were added.
     """
     added: list[dict] = []
     directory = str(Path(directory).resolve())
-    for root, _dirs, files in os.walk(directory):
+    files: list[str] = []
+    for root, _dirs, names in os.walk(directory):
         _dirs[:] = [d for d in _dirs if not d.startswith('.')]  # skip hidden dirs (.stems, .covers, ...)
-        for fname in files:
-            if Path(fname).suffix.lower() not in AUDIO_EXTENSIONS:
-                continue
-            full_path = os.path.join(root, fname)
+        files.extend(os.path.join(root, n) for n in names if _is_final_audio(n))
+
+    known_ids, known_paths = db.get_known_tracks()
+    known_paths = {os.path.realpath(p) for p in known_paths}
+    for done, full_path in enumerate(files, 1):
+        try:
             track_id  = _stable_id(full_path)
-            existing  = db.get_track(track_id)
-            if existing:
-                continue  # already in library
+            if track_id in known_ids or os.path.realpath(full_path) in known_paths:
+                continue  # already in library, or hidden
 
             tags       = _read_tags(full_path)
             cover_path = _resolve_cover_path(full_path)
@@ -279,7 +287,7 @@ def scan_and_upsert(directory: str) -> list[dict]:
             db.upsert_track(track)
             added.append(track)
             logger.info("Imported: %s", full_path)
-            
+
             # Search for lyrics after importing
             try:
                 lyrics = search_lyrics(tags.get("artist", ""), tags.get("title", ""))
@@ -289,6 +297,13 @@ def scan_and_upsert(directory: str) -> list[dict]:
                         logger.info(f"Saved lyrics for {tags.get('title', '')}")
             except Exception as e:
                 logger.warning(f"Failed to fetch lyrics for {full_path}: {e}")
+        except Exception as e:
+            logger.warning("Could not import %s: %s", full_path, e)
+            if errors is not None:
+                errors.append(full_path)
+        finally:
+            if on_progress:
+                on_progress(done, len(files))
     return added
 
 
@@ -364,49 +379,38 @@ class DownloadManager:
 
     async def search_spotify(self, query: str) -> list[dict]:
         """
-        Search for tracks with spotipy and the server's Spotify credentials.
+        Search for tracks with the server's Spotify credentials.
         Returns a list of candidate dicts with keys: title, artist, album, url.
+        spotify.RateLimited goes up; other failures give an empty list.
         """
-        loop = asyncio.get_running_loop()
-        results = await loop.run_in_executor(self._executor, self._search_sync, query)
-        return results
+        from nocturne_api import spotify
 
-    def _search_sync(self, query: str) -> list[dict]:
-        candidates: list[dict] = []
-        
-        # spotipy with the server's own credentials (never spotdl's shared default client)
+        if not spotify.configured():
+            return []
         try:
-            import spotipy
-            from spotipy.oauth2 import SpotifyClientCredentials
-            
-            client_id = os.getenv("SPOTIPY_CLIENT_ID", "")
-            client_secret = os.getenv("SPOTIPY_CLIENT_SECRET", "")
-            
-            if client_id and client_secret:
-                auth = SpotifyClientCredentials(client_id=client_id, client_secret=client_secret)
-                sp = spotipy.Spotify(auth_manager=auth)
-                results = sp.search(q=query, type='track', limit=10)
-                
-                for track in results.get('tracks', {}).get('items', []):
-                    artists = ", ".join([a['name'] for a in track.get('artists', [])])
-                    candidates.append({
-                        "title": track.get('name', 'Unknown'),
-                        "artist": artists,
-                        "album": track.get('album', {}).get('name', ''),
-                        "url": track.get('external_urls', {}).get('spotify', ''),
-                        "id": track.get('id', ''),
-                        "duration_ms": track.get('duration_ms', 0),
-                        "cover_url": (track.get('album', {}).get('images', [{}])[1].get('url') or 
-                                     track.get('album', {}).get('images', [{}])[0].get('url') or ''),
-                    })
-                logger.info("Spotify search via spotipy: %d results", len(candidates))
-                return candidates
-        except ImportError:
-            logger.warning("spotipy not installed")
+            data = await spotify.app_get("/search", {"q": query, "type": "track", "limit": 10})
+            candidates: list[dict] = []
+            for track in data.get("tracks", {}).get("items", []):
+                album = track.get("album") or {}
+                images = album.get("images") or []
+                # The second image is the medium one; some albums have one or none.
+                preferred = images[1:2] + images[:1]
+                candidates.append({
+                    "title": track.get("name", "Unknown"),
+                    "artist": ", ".join([a["name"] for a in track.get("artists", [])]),
+                    "album": album.get("name", ""),
+                    "url": track.get("external_urls", {}).get("spotify", ""),
+                    "id": track.get("id", ""),
+                    "duration_ms": track.get("duration_ms", 0),
+                    "cover_url": next((i["url"] for i in preferred if i.get("url")), ""),
+                })
+            logger.info("Spotify search: %d results", len(candidates))
+            return candidates
+        except spotify.RateLimited:
+            raise
         except Exception as e:
-            logger.warning("spotipy search failed: %s", e)
-        
-        return candidates
+            logger.warning("Spotify search failed: %s", e)
+            return []
 
     # ── YouTube search ────────────────────────────────────────────────────
 

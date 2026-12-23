@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { create } from 'zustand'
 import { SearchPage } from '@/pages/Search'
@@ -51,6 +51,50 @@ beforeEach(() => {
 })
 
 describe('Search: En YouTube', () => {
+  it('searches once for six letters typed in a row, and Enter skips the wait', async () => {
+    vi.useFakeTimers()
+    try {
+      h.api.youtubeSearch.mockResolvedValue({ results: [] })
+      render(<SearchPage />)
+      const box = screen.getByRole('searchbox')
+      const type = async (value: string, then: number): Promise<void> => {
+        fireEvent.change(box, { target: { value } })
+        await act(() => vi.advanceTimersByTimeAsync(then))
+      }
+      for (const value of ['e', 'en', 'enc', 'ench', 'enchu', 'enchul']) await type(value, 200)
+      expect(h.api.youtubeSearch).not.toHaveBeenCalled()
+      await act(() => vi.advanceTimersByTimeAsync(250))
+      expect(h.api.youtubeSearch).toHaveBeenCalledTimes(1)
+      expect(h.api.youtubeSearch).toHaveBeenLastCalledWith('enchul', expect.anything())
+
+      await type('enchule', 0)
+      fireEvent.keyDown(box, { key: 'Enter' })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(h.api.youtubeSearch).toHaveBeenCalledTimes(2)
+      expect(h.api.youtubeSearch).toHaveBeenLastCalledWith('enchule', expect.anything())
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect(h.api.youtubeSearch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not search for a single letter', async () => {
+    render(<SearchPage initial="e" />)
+    await screen.findAllByText('Plain match')
+    expect(screen.queryByTestId('yt-section')).toBeNull()
+    expect(h.api.youtubeSearch).not.toHaveBeenCalled()
+  })
+
+  it('Enter on the YouTube filter only searches', async () => {
+    h.api.youtubeSearch.mockResolvedValue({ results: [yt('aaaaaaaaaaa')] })
+    render(<SearchPage initial="enchule" />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'YouTube' }))
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' })
+    expect(await screen.findAllByTestId('yt-row')).toHaveLength(1)
+    expect(h.playTracks).not.toHaveBeenCalled()
+  })
+
   it('shows nothing when the server does not offer YouTube streaming', async () => {
     h.caps = {}
     render(<SearchPage initial="enchule" />)

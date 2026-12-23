@@ -13,9 +13,10 @@ from . import config
 _lock = Lock()
 
 
-def connect() -> sqlite3.Connection:
-    Path(config.DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(config.DB_PATH, check_same_thread=False)
+def connect(path: str | None = None) -> sqlite3.Connection:
+    path = path or config.DB_PATH
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -647,12 +648,103 @@ _MIGRATIONS: list[tuple[int, str]] = [
             checked_at INTEGER NOT NULL
         );
     """),
+    (23, """
+        ALTER TABLE v1_refresh_tokens ADD COLUMN parent_id TEXT;     -- token it was issued for
+        ALTER TABLE v1_refresh_tokens ADD COLUMN confirmed_at TEXT;  -- first proof that the client received it
+        CREATE INDEX IF NOT EXISTS idx_v1_rt_parent ON v1_refresh_tokens(parent_id);
+    """),
+    # 25: the catalogue (nocturne_api/catalog_sync.py): what Deezer knows about the library
+    (25, """
+        CREATE TABLE IF NOT EXISTS v1_album_facts (
+            id INTEGER PRIMARY KEY,            -- Deezer album id
+            title TEXT NOT NULL,
+            artist TEXT NOT NULL,
+            type TEXT,                         -- album | ep | single | compilation
+            released TEXT,                     -- YYYY-MM-DD
+            total_tracks INTEGER,
+            genres TEXT NOT NULL DEFAULT '[]', -- names in English, as Deezer gives them
+            tracks TEXT NOT NULL DEFAULT '[]', -- [[isrc, disc, position, title, explicit], ...]
+            checked_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS v1_track_facts (
+            track_id TEXT PRIMARY KEY,
+            basis TEXT NOT NULL,               -- what was looked up; a change (title fixed) looks it up again
+            status TEXT NOT NULL,              -- found | no_album | none
+            album_id INTEGER,                  -- v1_album_facts.id, only when it is the album our library names
+            disc INTEGER,
+            position INTEGER,
+            explicit INTEGER,
+            released TEXT,                     -- of its album, or of the recording when the album is unknown
+            genres TEXT NOT NULL DEFAULT '[]',
+            checked_at TEXT NOT NULL
+        );
+    """),
+    # 26: library cleanup (nocturne_api/cleanup.py): proposals to review and the undo history
+    (26, """
+        CREATE TABLE IF NOT EXISTS v1_cleanup_proposals (
+            id         TEXT PRIMARY KEY,
+            kind       TEXT NOT NULL,          -- data | duplicate | cover
+            track_id   TEXT NOT NULL,          -- the song, or the one to keep
+            confidence REAL NOT NULL,
+            basis      TEXT NOT NULL,          -- hash of the rows it was made from
+            payload    TEXT NOT NULL,          -- JSON
+            status     TEXT NOT NULL,          -- open | ignored
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS v1_cleanup_changes (
+            id         TEXT PRIMARY KEY,
+            batch_id   TEXT NOT NULL,
+            kind       TEXT NOT NULL,
+            summary    TEXT NOT NULL,          -- JSON shown in the history
+            journal    TEXT NOT NULL,          -- JSON: everything needed to undo it
+            state      TEXT NOT NULL,          -- applying | applied | undone
+            created_by TEXT,
+            created_at TEXT NOT NULL,
+            undone_at  TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_cleanup_changes_at ON v1_cleanup_changes(created_at);
+    """),
+    # 27: smart playlists (nocturne_api/smart_playlists.py)
+    (27, """
+        CREATE TABLE IF NOT EXISTS v1_smart_playlists (
+            id TEXT PRIMARY KEY,           -- sp_...
+            owner_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT,
+            rules TEXT NOT NULL,           -- JSON, already checked
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_smart_playlists_owner ON v1_smart_playlists(owner_id);
+        -- «Redescubre» is new: the mixes made before it are due now, not tomorrow.
+        UPDATE v1_mixes SET generated_at='1970-01-01T00:00:00+00:00';
+    """),
+    # 28: other music apps over OpenSubsonic (nocturne_api/subsonic, app_passwords.py)
+    (28, """
+        CREATE TABLE IF NOT EXISTS v1_app_passwords (
+            id TEXT PRIMARY KEY,          -- 4 characters; the password starts with them
+            user_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            last_used_at TEXT,
+            last_used_by TEXT             -- the `c` parameter of the app
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_app_passwords_user ON v1_app_passwords(user_id);
+        CREATE TABLE IF NOT EXISTS v1_subsonic_queue (
+            user_id TEXT PRIMARY KEY,
+            track_ids TEXT NOT NULL,
+            current TEXT,
+            position_ms INTEGER NOT NULL DEFAULT 0,
+            changed_at TEXT NOT NULL,
+            changed_by TEXT
+        );
+    """),
 ]
 
-def migrate() -> None:
-    """Run all pending additive migrations. Idempotent."""
+def migrate(path: str | None = None) -> None:
+    """Run all pending additive migrations (on `path`: a copy being restored). Idempotent."""
     with _lock:
-        conn = connect()
+        conn = connect(path) if path else connect()
         try:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS v1_schema_version (

@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import random
+import secrets
+import threading
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nocturne_api import mixes as M
+from nocturne_api import lifecycle, mixes as M
+from nocturne_api.auth import create_account
 
 NOW = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
 
@@ -57,6 +60,13 @@ def _uid(username):
     from nocturne_api.db import connect
     with connect() as c:
         return c.execute("SELECT id FROM v1_accounts WHERE username=?", (username,)).fetchone()["id"]
+
+
+def _wait_rebuild(uid):
+    for thread in threading.enumerate():
+        if thread.name == f"mixes-{uid}":
+            thread.join(10)
+            assert not thread.is_alive()
 
 
 def _seed_library(n_artists=3, per=20):
@@ -121,7 +131,10 @@ async def test_mixes_endpoints_and_cache(client, user_token):
     with connect() as c:
         c.execute("UPDATE v1_mixes SET generated_at=? WHERE user_id=?", ((now - timedelta(hours=25)).isoformat(), uid))
     old = (await client.get("/mixes", headers=H(user_token))).json()["items"][0]["generatedAt"]
-    assert old > (now - timedelta(hours=1)).isoformat()
+    assert old == (now - timedelta(hours=25)).isoformat()     # answered at once with the old ones
+    _wait_rebuild(uid)
+    new = (await client.get("/mixes", headers=H(user_token))).json()["items"][0]["generatedAt"]
+    assert new > (now - timedelta(hours=1)).isoformat()
 
     assert (await client.get("/mixes")).status_code == 401
 
@@ -175,7 +188,7 @@ async def test_low_history_fallback_and_cover(client, user_token, tmp_path):
     uid = _uid("testuser")
     _seed_plays(uid, [])  # no history
     items = (await client.get("/mixes", headers=H(user_token))).json()["items"]
-    assert [m["id"] for m in items] == ["daily-1"]
+    assert [m["id"] for m in items] == ["daily-1", "unplayed"]
     art = items[0]["artwork"]
     assert art and "/v1/media/mix-art/" in art[0]["url"]
     path = art[0]["url"].replace("http://testserver/v1", "")
@@ -218,3 +231,116 @@ def test_cover_collage_uses_distinct_covers_only(tmp_path, monkeypatch):
     with Image.open(M.covers_dir() / name) as im:
         px = {im.getpixel(xy)[:3] for xy in ((5, 5), (600, 5), (5, 600), (600, 600))}
         assert len(px) == 4
+
+
+# ---------------------------------------------------------------------------
+# Background rebuild
+# ---------------------------------------------------------------------------
+
+def _account():
+    name = "mixer_" + secrets.token_hex(4)
+    return {"id": create_account(name, "mixertest12345!"), "username": name}
+
+
+def _fake_mixes(title):
+    return [{"id": "daily-1", "title": title, "subtitle": "", "tracks": [{"id": "track001"}]}]
+
+
+def _fake_generate(monkeypatch, title="new", gate=None, error=None):
+    """Replaces the generation; returns the list of calls."""
+    calls = []
+
+    def generate(account, now=None):
+        calls.append(account["id"])
+        if gate:
+            assert gate.wait(10)
+        if error:
+            raise error
+        return _fake_mixes(title)
+
+    monkeypatch.setattr(M, "generate", generate)
+    return calls
+
+
+def _stale_account(now=NOW):
+    account = _account()
+    M._store(account["id"], _fake_mixes("old"), now - timedelta(days=2))
+    return account
+
+
+def _titles(rows):
+    return [r["title"] for r in rows]
+
+
+def test_stale_mixes_are_answered_at_once_and_rebuilt_once(client, monkeypatch):
+    account = _stale_account()
+    gate = threading.Event()
+    calls = _fake_generate(monkeypatch, gate=gate)
+    try:
+        assert _titles(M.get_mixes(account, now=NOW)) == ["old"]
+        assert _titles(M.get_mixes(account, now=NOW)) == ["old"]     # neither waits nor starts another
+    finally:
+        gate.set()
+        _wait_rebuild(account["id"])
+    assert calls == [account["id"]]
+    assert _titles(M.get_mixes(account, now=NOW)) == ["new"]
+
+
+def test_failed_rebuild_keeps_old_mixes_and_waits_before_retrying(client, monkeypatch):
+    account = _stale_account()
+    calls = _fake_generate(monkeypatch, error=RuntimeError("boom"))
+    for minutes, expected in ((0, 1), (9, 1), (10, 2)):
+        assert _titles(M.get_mixes(account, now=NOW + timedelta(minutes=minutes))) == ["old"]
+        _wait_rebuild(account["id"])
+        assert len(calls) == expected
+
+
+def test_force_and_empty_cache_generate_at_once(client, monkeypatch):
+    account = _account()
+    calls = _fake_generate(monkeypatch)
+    assert _titles(M.get_mixes(account, now=NOW)) == ["new"]
+    assert _titles(M.get_mixes(account, now=NOW)) == ["new"]
+    assert len(calls) == 1
+    M._store(account["id"], _fake_mixes("old"), NOW - timedelta(days=2))
+    assert _titles(M.get_mixes(account, force=True, now=NOW)) == ["new"]
+    assert len(calls) == 2
+
+
+def test_no_rebuild_while_stopping(client, monkeypatch):
+    account = _stale_account()
+    calls = _fake_generate(monkeypatch)
+    monkeypatch.setattr(lifecycle, "is_stopping", lambda: True)
+    assert _titles(M.get_mixes(account, now=NOW)) == ["old"]
+    _wait_rebuild(account["id"])
+    assert calls == []
+
+
+def test_rebuild_keeps_the_covers_being_served(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(M.config, "MUSIC_ROOT", str(tmp_path))
+    account = _account()
+    names = []
+    for i, color in enumerate([(250, 0, 0), (0, 250, 0), (0, 0, 250)]):
+        mix = _fake_mixes("m")
+        mix[0]["tracks"] = [{"id": "track001", "cover_path": _png(tmp_path / f"art{i}.png", color)}]
+        M._store(account["id"], mix, NOW)
+        names.append(M._cached(account["id"])[0]["cover"])
+    assert sorted(p.name for p in M.covers_dir().iterdir()) == sorted(names[1:])
+
+
+def test_updating_brings_redescubre_without_waiting_a_day(tmp_path, monkeypatch):
+    import sqlite3
+    from nocturne_api import db
+    path = str(tmp_path / "before.db")
+    every = db._MIGRATIONS
+    monkeypatch.setattr(db, "_MIGRATIONS", [m for m in every if m[0] < 27])
+    db.migrate(path)
+    fresh = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(path) as c:
+        c.execute("INSERT INTO v1_mixes(user_id,mix_id,position,title,subtitle,track_ids,generated_at)"
+                  " VALUES ('u','daily-1',0,'Mix diario 1','','[\"a\"]',?)", (fresh,))
+    monkeypatch.setattr(db, "_MIGRATIONS", every)
+    db.migrate(path)
+    with db.connect(path) as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM v1_mixes")]
+    assert [r["mix_id"] for r in rows] == ["daily-1"]            # still there to be served meanwhile
+    assert M._expired(rows, datetime.now(timezone.utc))

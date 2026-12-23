@@ -1,6 +1,8 @@
-import { ApiError } from './errors'
+import { ApiError, isSessionEnd, sessionEndFor } from './errors'
 import { t as tl } from '../i18n'
 import { buildUrl } from '../lib/url'
+import type { SessionEnd } from '../store/session'
+import type { NativeAuth } from '../platform/nativePlayerTypes'
 import type {
   TrackDownloadInfo,
   EqPresetInput,
@@ -11,8 +13,10 @@ import type {
   StatsSummary,
   AlbumDetail,
   Album,
+  AlbumSort,
   Artist,
   ArtistDetail,
+  LibraryGenre,
   Home,
   Page,
   Playlist,
@@ -22,6 +26,8 @@ import type {
   PlaylistTrack,
   CreatePlaylistInput,
   UpdatePlaylistInput,
+  SmartPreview,
+  SmartRules,
   AdminJob,
   AdminSettings,
   YoutubeResult,
@@ -32,6 +38,15 @@ import type {
   AdminUser,
   AdminUserResult,
   Backup,
+  BackupPart,
+  HiddenTrack,
+  Cleanup,
+  CleanupApplyItem,
+  CleanupApplyResult,
+  CleanupChange,
+  CleanupUndoResult,
+  EditedTrack,
+  TrackFields,
   DiagnosticReport,
   ConnectCommandKind,
   ConnectPlaybackState,
@@ -56,6 +71,8 @@ import type {
   ShareLink,
   SpotifyImport,
   ListenBrainzStatus,
+  AppPasswordList,
+  CreatedAppPassword,
   SpotifyPlaylist,
   SpotifyStatus,
   StartSpotifyImportInput,
@@ -82,19 +99,29 @@ export interface StoredSession extends Session {
 
 type Query = Record<string, string | number | boolean | undefined>
 
+const CLEANUP_TIMEOUT_MS = 180_000
+
 interface RequestOptions {
   query?: Query
   /** Sent as JSON, or as it is when it is a Blob. */
   body?: unknown
   signal?: AbortSignal
   auth?: boolean
+  /** For requests the server takes long to answer. */
+  timeoutMs?: number
 }
 
 export interface ApiClientOptions {
   /** Reports every request outcome: `null` on success, the error otherwise (feeds the offline detection). */
   onResult?: (err: unknown | null) => void
   getSession: () => StoredSession | null
-  setSession: (session: StoredSession | null) => void
+  /** May resolve once the session is on disk: a new key is not used before that. */
+  setSession: (session: StoredSession | null) => void | Promise<void>
+  /** True once the server has ended the session: authenticated requests then fail without using the network. */
+  isEnded?: () => boolean
+  onSessionEnd?: (end: SessionEnd) => void
+  /** Android: the native side owns the refresh token and is the only one that refreshes. */
+  nativeAuth?: NativeAuth
   /** Called when any request is refused with 403 `password_change_required` (route to the mandatory screen). */
   onPasswordChangeRequired?: () => void
   fetch?: typeof fetch
@@ -112,6 +139,8 @@ export const COOKIE_SESSION_HEADER = 'X-Nocturne-Session'
 export const COOKIE_SESSION_VALUE = 'cookie'
 
 const EXPIRY_SKEW_MS = 30_000
+/** How long a refresh waits for the new session to be stored before using it anyway. */
+const SAVE_WAIT_MS = 3000
 
 /** Combines an optional caller signal with a timeout. */
 function withTimeout(signal: AbortSignal | undefined, ms: number): { signal: AbortSignal; done: () => void; timedOut: () => boolean } {
@@ -143,19 +172,23 @@ function retryAfterSeconds(res: Response): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined
 }
 
-async function readError(res: Response): Promise<{ message?: string; code?: string; detected?: string }> {
+async function readError(res: Response): Promise<{ message?: string; code?: string; detected?: string; reason?: string }> {
   try {
-    const body = (await res.json()) as { message?: unknown; error?: unknown; code?: unknown; detected?: unknown }
+    const body = (await res.json()) as { message?: unknown; error?: unknown; code?: unknown; detected?: unknown; reason?: unknown }
     const msg = body.message ?? body.error
     return {
       message: typeof msg === 'string' ? msg : undefined,
       code: typeof body.code === 'string' ? body.code : undefined,
-      detected: typeof body.detected === 'string' ? body.detected : undefined
+      detected: typeof body.detected === 'string' ? body.detected : undefined,
+      reason: typeof body.reason === 'string' ? body.reason : undefined
     }
   } catch {
     return {}
   }
 }
+
+/** Refusals that a filter, router or proxy also answers with on its own. */
+const REFUSALS = [400, 401, 403, 407, 511]
 
 async function rawRequest<T>(
   fetchImpl: typeof fetch,
@@ -178,9 +211,13 @@ async function rawRequest<T>(
   t.done()
   if (!res.ok) {
     const e = await readError(res)
-    const err = ApiError.fromStatus(res.status, e.message, retryAfterSeconds(res), e.code)
+    // Someone else's refusal says nothing about the session or the account.
+    const foreign = e.code === undefined && REFUSALS.includes(res.status)
+    const err = ApiError.fromStatus(res.status, foreign ? tl('err.notFromServer') : e.message, retryAfterSeconds(res), e.code)
     err.serverCode = e.code
     err.detected = e.detected
+    err.reason = e.reason
+    err.genuine = e.code !== undefined
     throw err
   }
   if (res.status === 204) return undefined as T
@@ -281,6 +318,16 @@ export const ServerApi = {
   }
 }
 
+async function waitForSave(saved: void | Promise<void>): Promise<void> {
+  if (!saved) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, SAVE_WAIT_MS)
+  })
+  await Promise.race([saved.catch(() => undefined), limit])
+  clearTimeout(timer)
+}
+
 /** Accepts either a bare array or a `Page`-like `{ items }` body. */
 function listOf<T>(body: T[] | { items?: T[] } | null | undefined): T[] {
   if (Array.isArray(body)) return body
@@ -302,8 +349,9 @@ export class ApiClient {
   }
 
   private session(): StoredSession {
+    if (this.opts.isEnded?.()) throw new ApiError('unauthorized', tl('session.ended'))
     const s = this.opts.getSession()
-    if (!s) throw new ApiError('unauthorized', tl('err.signedOut'), 401)
+    if (!s) throw new ApiError('unauthorized', tl('err.signedOut'))
     return s
   }
 
@@ -316,34 +364,73 @@ export class ApiClient {
     } catch (err) {
       return Promise.reject(err)
     }
-    this.refreshing = rawRequest<Session>(
-      this.fetchImpl,
-      buildUrl(current.serverUrl, '/v1/auth/refresh'),
-      {
-        method: 'POST',
-        headers: this.cookie ? COOKIE_HEADERS : JSON_HEADERS,
-        body: JSON.stringify(this.cookie ? {} : { refreshToken: current.refreshToken })
-      },
-      this.timeoutMs,
-      undefined,
-      this.cookie ? 'same-origin' : 'omit'
-    )
-      .then((s) => {
-        const stored = toStoredSession(current.serverUrl, s, this.now(), { cookieSession: this.cookie })
-        this.opts.setSession(stored)
-        return stored
-      })
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && (err.code === 'unauthorized' || err.code === 'bad_request' || err.code === 'forbidden')) {
-          this.opts.setSession(null)
-          throw new ApiError('unauthorized', tl('err.sessionExpired'), 401)
-        }
-        throw err
-      })
-      .finally(() => {
-        this.refreshing = null
-      })
+    const native = this.opts.nativeAuth
+    this.refreshing = (native ? this.refreshNative(current, native) : this.refreshHttp(current)).finally(() => {
+      this.refreshing = null
+    })
     return this.refreshing
+  }
+
+  private async refreshHttp(current: StoredSession): Promise<StoredSession> {
+    let session: Session
+    try {
+      session = await rawRequest<Session>(
+        this.fetchImpl,
+        buildUrl(current.serverUrl, '/v1/auth/refresh'),
+        {
+          method: 'POST',
+          headers: this.cookie ? COOKIE_HEADERS : JSON_HEADERS,
+          body: JSON.stringify(this.cookie ? {} : { refreshToken: current.refreshToken })
+        },
+        this.timeoutMs,
+        undefined,
+        this.cookie ? 'same-origin' : 'omit'
+      )
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err
+      // A 400 in cookie mode: there is no cookie left to refresh with.
+      if (isSessionEnd(err) || (this.cookie && err.genuine && err.status === 400)) return this.endSession(current, sessionEndFor(err.reason ?? (err.serverCode === 'account_disabled' ? 'disabled' : undefined)))
+      if (!err.genuine && [400, 401, 403].includes(err.status)) throw new ApiError('bad_response', tl('err.notFromServer'), err.status)
+      throw err
+    }
+    return this.adopt(current, toStoredSession(current.serverUrl, session, this.now(), { cookieSession: this.cookie }))
+  }
+
+  private async refreshNative(current: StoredSession, native: NativeAuth): Promise<StoredSession> {
+    const result = await native.refresh()
+    if ('ended' in result) return this.endSession(current, sessionEndFor(result.ended))
+    const { userId, serverUrl, accessToken, refreshToken, expiresAt } = result.tokens
+    // Another account's keys (a sign-in still on its way to the native side): never mix them.
+    if (userId !== current.user.id || serverUrl !== current.serverUrl) throw new ApiError('aborted', tl('err.cancelled'))
+    const expiresIn = Math.max(0, Math.round((expiresAt - this.now()) / 1000))
+    return this.adopt(current, { ...current, accessToken, refreshToken, expiresAt, expiresIn })
+  }
+
+  /** False when the user signed out, or in again, while the refresh was on its way. */
+  private stillCurrent(before: StoredSession): boolean {
+    const s = this.opts.getSession()
+    return s !== null && s.serverUrl === before.serverUrl && s.user.id === before.user.id && s.accessToken === before.accessToken
+  }
+
+  private async adopt(before: StoredSession, next: StoredSession): Promise<StoredSession> {
+    if (!this.stillCurrent(before)) return this.session()
+    await waitForSave(this.opts.setSession(next))
+    return next
+  }
+
+  private endSession(before: StoredSession, end: SessionEnd): never {
+    if (this.stillCurrent(before)) this.opts.onSessionEnd?.(end)
+    const err = new ApiError('unauthorized', tl('err.sessionExpired'), 401)
+    err.genuine = true
+    throw err
+  }
+
+  /** Reachability probe: /v1/info, outside request() so that it never reports on itself. */
+  async ping(): Promise<void> {
+    const base = this.opts.getSession()?.serverUrl
+    if (!base) throw new ApiError('unauthorized', tl('err.signedOut'))
+    const info = await ServerApi.info(base, this.fetchImpl)
+    if (typeof info?.apiVersion !== 'number') throw new ApiError('bad_response', tl('err.badResponse'))
   }
 
   async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
@@ -352,9 +439,8 @@ export class ApiClient {
       this.opts.onResult?.(null)
       return res
     } catch (err) {
-      // An answer from the server (even 4xx/5xx) proves it is reachable; only transport failures matter.
       if (err instanceof ApiError && err.code === 'password_change_required') this.opts.onPasswordChangeRequired?.()
-      if (err instanceof ApiError && err.code !== 'aborted') this.opts.onResult?.(err.code === 'network' || err.code === 'timeout' ? err : null)
+      if (!(err instanceof ApiError && err.code === 'aborted')) this.opts.onResult?.(err)
       throw err
     }
   }
@@ -364,7 +450,7 @@ export class ApiClient {
     let session = auth ? this.session() : this.opts.getSession()
     if (auth && session && session.expiresAt - EXPIRY_SKEW_MS <= this.now()) session = await this.refresh()
     const base = session?.serverUrl
-    if (!base) throw new ApiError('unauthorized', tl('err.signedOut'), 401)
+    if (!base) throw new ApiError('unauthorized', tl('err.signedOut'))
 
     const send = (token: string | undefined): Promise<T> => {
       const headers: Record<string, string> = { Accept: 'application/json' }
@@ -376,7 +462,7 @@ export class ApiClient {
         this.fetchImpl,
         buildUrl(base, path, options.query),
         { method, headers, body: blob ?? (options.body === undefined ? undefined : JSON.stringify(options.body)) },
-        this.timeoutMs,
+        options.timeoutMs ?? this.timeoutMs,
         options.signal,
         this.cookie ? 'same-origin' : 'omit'
       )
@@ -386,7 +472,8 @@ export class ApiClient {
       return await send(auth ? session!.accessToken : undefined)
     } catch (err) {
       if (!(err instanceof ApiError)) throw err
-      if (auth && err.code === 'unauthorized') {
+      // A 401 that is not Nocturne's says nothing about the token: someone else is answering.
+      if (auth && err.code === 'unauthorized' && err.genuine) {
         const fresh = await this.refresh()
         return send(fresh.accessToken)
       }
@@ -456,12 +543,14 @@ export class ApiClient {
     return this.request('GET', '/v1/library/tracks', { signal, query: { offset, limit } })
   }
 
-  librarySongs(offset = 0, limit = 50, signal?: AbortSignal): Promise<Page<Track>> {
-    return this.request('GET', '/v1/library/songs', { signal, query: { offset, limit } })
+  /** `genre` needs capabilities.catalog. */
+  librarySongs(offset = 0, limit = 50, signal?: AbortSignal, genre?: string): Promise<Page<Track>> {
+    return this.request('GET', '/v1/library/songs', { signal, query: { offset, limit, genre } })
   }
 
-  libraryAlbums(offset = 0, limit = 50, signal?: AbortSignal): Promise<Page<Album>> {
-    return this.request('GET', '/v1/library/albums', { signal, query: { offset, limit } })
+  /** `filter` needs capabilities.catalog; `type` is a comma-separated list of album types. */
+  libraryAlbums(offset = 0, limit = 50, signal?: AbortSignal, filter: { sort?: AlbumSort; type?: string } = {}): Promise<Page<Album>> {
+    return this.request('GET', '/v1/library/albums', { signal, query: { offset, limit, ...filter } })
   }
 
   libraryArtists(offset = 0, limit = 50, signal?: AbortSignal): Promise<Page<Artist>> {
@@ -470,6 +559,10 @@ export class ApiClient {
 
   libraryPlaylists(offset = 0, limit = 50, signal?: AbortSignal): Promise<Page<Playlist>> {
     return this.request('GET', '/v1/library/playlists', { signal, query: { offset, limit } })
+  }
+
+  libraryGenres(signal?: AbortSignal): Promise<{ items: LibraryGenre[] }> {
+    return this.request('GET', '/v1/library/genres', { signal })
   }
 
   /** A single track by id (GET /v1/library/tracks/{id}). */
@@ -483,6 +576,11 @@ export class ApiClient {
 
   artist(id: string, signal?: AbortSignal): Promise<ArtistDetail> {
     return this.request('GET', `/v1/artists/${encodeURIComponent(id)}`, { signal })
+  }
+
+  /** Every song of an artist, most played first (capabilities.catalog). */
+  artistTracks(id: string, offset = 0, limit = 50, signal?: AbortSignal): Promise<Page<Track>> {
+    return this.request('GET', `/v1/artists/${encodeURIComponent(id)}/tracks`, { signal, query: { offset, limit } })
   }
 
   /** Listening stats for a period; `offset` counts periods back (0 = current). */
@@ -549,6 +647,11 @@ export class ApiClient {
 
   updatePlaylist(id: string, input: UpdatePlaylistInput): Promise<Playlist> {
     return this.request('PATCH', `/v1/playlists/${encodeURIComponent(id)}`, { body: input })
+  }
+
+  /** What a set of rules would give (capabilities.smartPlaylists). `id`: the playlist being edited, to keep its random order. */
+  previewSmartPlaylist(input: { rules: SmartRules; id?: string }, signal?: AbortSignal): Promise<SmartPreview> {
+    return this.request('POST', '/v1/smart-playlists/preview', { body: input, signal })
   }
 
   /** Makes a playlist public (returns it with its `shareUrl`) or private again (the old link dies). */
@@ -769,6 +872,21 @@ export class ApiClient {
     return this.request('POST', '/v1/listenbrainz/now-playing', { body: { trackId } })
   }
 
+  // ---- App passwords for Subsonic apps (capabilities.openSubsonic) -----
+
+  appPasswords(signal?: AbortSignal): Promise<AppPasswordList> {
+    return this.request('GET', '/v1/me/app-passwords', { signal })
+  }
+
+  /** The password comes back this once only: callers must not store it. */
+  createAppPassword(name: string): Promise<CreatedAppPassword> {
+    return this.request('POST', '/v1/me/app-passwords', { body: { name } })
+  }
+
+  revokeAppPassword(id: string): Promise<void> {
+    return this.request('DELETE', `/v1/me/app-passwords/${encodeURIComponent(id)}`)
+  }
+
   // ---- Connect (remote playback control) --------------------------------
 
   connectRegister(name: string, platform: string, controllable: boolean): Promise<ConnectSession> {
@@ -903,7 +1021,7 @@ export class ApiClient {
     let session = this.session()
     if (session && session.expiresAt - EXPIRY_SKEW_MS <= this.now()) session = await this.refresh()
     const base = session?.serverUrl
-    if (!base) throw new ApiError('unauthorized', tl('err.signedOut'), 401)
+    if (!base) throw new ApiError('unauthorized', tl('err.signedOut'))
     const headers: Record<string, string> = { Accept: 'application/zip' }
     if (this.cookie) headers[COOKIE_SESSION_HEADER] = COOKIE_SESSION_VALUE
     else headers['Authorization'] = `Bearer ${session.accessToken}`
@@ -947,6 +1065,47 @@ export class ApiClient {
 
   adminDeleteTrack(id: string): Promise<void> {
     return this.request('DELETE', `/v1/admin/tracks/${encodeURIComponent(id)}`)
+  }
+
+  adminHiddenTracks({ offset = 0, limit = 50, signal }: { offset?: number; limit?: number; signal?: AbortSignal } = {}): Promise<Page<HiddenTrack>> {
+    return this.request('GET', '/v1/admin/library/hidden', { signal, query: { offset, limit } })
+  }
+
+  adminRestoreTrack(id: string): Promise<AdminTrack> {
+    return this.request('POST', `/v1/admin/library/hidden/${encodeURIComponent(id)}/restore`)
+  }
+
+  /** Changes the data of a song in the database only; it goes to the clean-up history. */
+  adminEditTrack(id: string, input: TrackFields): Promise<EditedTrack> {
+    return this.request('PATCH', `/v1/admin/tracks/${encodeURIComponent(id)}`, { body: input })
+  }
+
+  adminCleanup(signal?: AbortSignal): Promise<Cleanup> {
+    return this.request('GET', '/v1/admin/cleanup', { signal })
+  }
+
+  adminCleanupScan(): Promise<{ jobId: string }> {
+    return this.request('POST', '/v1/admin/cleanup/scan')
+  }
+
+  /**
+   * Up to 50 proposals. The server backs up and fetches covers first, hence the longer wait.
+   * Later chunks of one batch pass the `batchId` the first one returned, so the batch stays one undo.
+   */
+  adminCleanupApply(items: CleanupApplyItem[], batchId?: string): Promise<CleanupApplyResult> {
+    return this.request('POST', '/v1/admin/cleanup/apply', { body: { items, batchId }, timeoutMs: CLEANUP_TIMEOUT_MS })
+  }
+
+  adminCleanupIgnore(ids: string[]): Promise<void> {
+    return this.request('POST', '/v1/admin/cleanup/ignore', { body: { ids } })
+  }
+
+  adminCleanupHistory({ offset = 0, limit = 50, signal }: { offset?: number; limit?: number; signal?: AbortSignal } = {}): Promise<Page<CleanupChange>> {
+    return this.request('GET', '/v1/admin/cleanup/history', { signal, query: { offset, limit } })
+  }
+
+  adminCleanupUndo(target: { ids: string[] } | { batchId: string }): Promise<CleanupUndoResult> {
+    return this.request('POST', '/v1/admin/cleanup/undo', { body: target, timeoutMs: CLEANUP_TIMEOUT_MS })
   }
 
   adminUsers(signal?: AbortSignal): Promise<{ users: AdminUser[] }> {
@@ -1006,8 +1165,13 @@ export class ApiClient {
     return this.request('POST', '/v1/admin/backups')
   }
 
-  adminRestoreBackup(id: string): Promise<AdminJob> {
-    return this.request('POST', `/v1/admin/backups/${encodeURIComponent(id)}/restore`, { body: { confirm: true } })
+  /** Without `parts`, restores everything the backup holds. */
+  adminRestoreBackup(id: string, parts?: BackupPart[]): Promise<AdminJob> {
+    return this.request('POST', `/v1/admin/backups/${encodeURIComponent(id)}/restore`, { body: { confirm: true, parts } })
+  }
+
+  adminDeleteBackup(id: string): Promise<void> {
+    return this.request('DELETE', `/v1/admin/backups/${encodeURIComponent(id)}`, { body: { confirm: true } })
   }
 
   /**
@@ -1043,7 +1207,9 @@ export class ApiClient {
           }
           const msg = body && typeof (body as { message?: unknown }).message === 'string' ? (body as { message: string }).message : undefined
           const failed = xhr.status >= 300 || (xhr.status > 0 && xhr.status < 200)
-          reject(failed ? ApiError.fromStatus(xhr.status, msg) : new ApiError('bad_response', tl('err.badResponse')))
+          const err = failed ? ApiError.fromStatus(xhr.status, msg) : new ApiError('bad_response', tl('err.badResponse'))
+          err.genuine = typeof (body as { code?: unknown } | null)?.code === 'string'
+          reject(err)
         }
         xhr.onerror = () => reject(new ApiError('network', tl('err.network')))
         xhr.onabort = () => reject(new ApiError('aborted', tl('err.uploadCancelled')))
@@ -1059,7 +1225,7 @@ export class ApiClient {
     try {
       return await send(session.accessToken)
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'unauthorized') {
+      if (err instanceof ApiError && err.code === 'unauthorized' && err.genuine) {
         session = await this.refresh()
         return send(session.accessToken)
       }

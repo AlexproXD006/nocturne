@@ -2,6 +2,26 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.2.0 — 2026-12-23
+
+**Más rápida, listas inteligentes y biblioteca ordenada** · android, windows, linux, ios
+
+### Novedades
+
+- Listas inteligentes: eliges las reglas (género, artista, año, escuchas...) y se rellenan solas
+- Redescubre: una mezcla con canciones que te gustaban y hace tiempo que no escuchas
+- Biblioteca por álbumes completos y en su orden, con géneros, y la lista de todas tus canciones
+- Otras apps de música: entra con Amperfy, Symfonium o Feishin usando una contraseña de aplicación (Ajustes › Otras apps)
+- Administración › Limpieza: propone arreglar títulos, duplicados y portadas, y todo se puede deshacer
+- La web se abre aunque el servidor no responda
+
+### Correcciones
+
+- Las listas largas, el inicio y la biblioteca cargan mucho más rápido
+- Buscar entiende faltas, palabras en cualquier orden y nombres como C.R.O o 3 Am
+- Sin conexión con el servidor ya no pide iniciar sesión para escuchar lo descargado
+- En ventanas pequeñas la cola ya no deja las canciones sin nombre
+
 ## 1.1.8 — 2026-12-22
 
 **Letra correcta y volumen sin tirones** · android, windows, linux, ios

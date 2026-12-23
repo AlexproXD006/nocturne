@@ -132,8 +132,31 @@ describe('offline like queue', () => {
     expect(q.list()).toEqual([])
   })
   it('rethrows non-network errors without queueing', async () => {
-    const q = createLikeQueue({ owner: () => 'u1', key: 'test.likes2', send: async () => { throw new ApiError('not_found', 'gone', 404) } })
+    const gone = Object.assign(new ApiError('not_found', 'gone', 404), { genuine: true })
+    const q = createLikeQueue({ owner: () => 'u1', key: 'test.likes2', send: async () => { throw gone } })
     await expect(q.set('x', true)).rejects.toBeInstanceOf(ApiError)
+    expect(q.list()).toEqual([])
+  })
+
+  it('queues and keeps a like that something else refused (403 page, 502 proxy)', async () => {
+    localStorage.removeItem('test.likes3')
+    let status: number | null = 403
+    const q = createLikeQueue({
+      owner: () => 'u1',
+      key: 'test.likes3',
+      send: async () => {
+        if (status !== null) throw ApiError.fromStatus(status)
+      }
+    })
+    await q.set('t1', true)
+    status = 502
+    await q.set('t2', true)
+    expect(q.list().map((e) => e.trackId)).toEqual(['t1', 't2'])
+    status = 403
+    await q.flush()
+    expect(q.list()).toHaveLength(2)
+    status = null
+    await q.flush()
     expect(q.list()).toEqual([])
   })
 })

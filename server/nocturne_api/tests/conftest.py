@@ -32,60 +32,29 @@ _SERVER_ROOT = Path(__file__).resolve().parents[2]  # <repo>/server
 sys.path.insert(0, str(_SERVER_ROOT / "backend"))
 sys.path.insert(0, str(_SERVER_ROOT))
 
-# Seed a fake NOVA database in the temp music dir
+# The library database of the tests, in the temp music dir
 _FAKE_DB = str(Path(_music_tmpdir) / "library.db")
 os.environ["_NOVA_TEST_DB"] = _FAKE_DB
 
-import sqlite3 as _sqlite3
-
-def _create_fake_nova_db():
-    conn = _sqlite3.connect(_FAKE_DB)
-    conn.row_factory = _sqlite3.Row
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS tracks (
-            id TEXT PRIMARY KEY,
-            title TEXT,
-            artist TEXT,
-            album TEXT,
-            duration INTEGER,
-            file_path TEXT,
-            cover_path TEXT,
-            added_at TEXT,
-            mood TEXT,
-            bpm REAL,
-            energy REAL,
-            valence REAL,
-            play_count INTEGER DEFAULT 0,
-            last_played TEXT
-        );
-        CREATE TABLE IF NOT EXISTS playlists (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            created_at TEXT
-        );
-        CREATE TABLE IF NOT EXISTS playlist_tracks (
-            playlist_id TEXT,
-            track_id TEXT,
-            position INTEGER,
-            PRIMARY KEY (playlist_id, track_id)
-        );
-        INSERT OR IGNORE INTO tracks VALUES
-            ('track001','Test Track','Test Artist','Test Album',180,'/tmp/t1.mp3',NULL,
-             '2026-01-01T00:00:00+00:00',NULL,NULL,NULL,NULL,0,NULL),
-            ('track002','Another Track','Other Artist','Other Album',200,'/tmp/t2.mp3',NULL,
-             '2026-01-02T00:00:00+00:00',NULL,NULL,NULL,NULL,5,'2026-01-02T00:00:00+00:00');
-    """)
-    conn.commit()
-    conn.close()
-
-_create_fake_nova_db()
-
-# Monkey-patch database module to use test DB
+# Point the database module at the test DB and create it exactly as production does
+# (real schema, indexes and triggers), then seed two tracks.
 import database as _nova_db
+
 _nova_db.DB_PATH = _FAKE_DB
-# The fake DB starts with the legacy playlist_tracks schema; run NOVA's startup
-# migration (entry ids, repeats allowed) exactly as production does.
-_nova_db.migrate_playlist_entries()
+_nova_db.init_db()
+
+with _nova_db.connect() as _conn:
+    _conn.executemany(
+        "INSERT OR IGNORE INTO tracks(id, title, artist, album, duration, file_path, added_at, play_count, last_played)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+            ("track001", "Test Track", "Test Artist", "Test Album", 180, "/tmp/t1.mp3",
+             "2026-01-01T00:00:00+00:00", 0, None),
+            ("track002", "Another Track", "Other Artist", "Other Album", 200, "/tmp/t2.mp3",
+             "2026-01-02T00:00:00+00:00", 5, "2026-01-02T00:00:00+00:00"),
+        ],
+    )
+_conn.close()
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +64,16 @@ def reset_rate_limiter():
     ratelimit._windows.clear()
     yield
     ratelimit._windows.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_spotify_brake(monkeypatch):
+    """The pacing and pause of spotify.py are process-wide: tests of anything else must not feel them."""
+    from nocturne_api import spotify
+    monkeypatch.setattr(spotify, "BUCKET_SIZE", 1_000_000)
+    monkeypatch.setattr(spotify, "_bucket", spotify._Bucket())
+    monkeypatch.setattr(spotify, "_app_token", ("", 0.0))  # nor share a cached app token
+    monkeypatch.setattr(spotify, "_app_lock", None)
 
 
 @pytest.fixture(scope="session")

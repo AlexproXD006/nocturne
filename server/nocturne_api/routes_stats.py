@@ -4,20 +4,21 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal
 
-sys.path.insert(0, "/opt/music-server/backend")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from . import stats as S
+from . import catalog, stats as S
 from .artist_images import get_artist_image, get_artist_images
 from .auth import require_user
 from .db import connect
-from .ids import lookup_entity
-from .mapping import _parse_artists, album_to_wire, artist_to_wire, track_to_wire
+from .ids import artist_id, lookup_entity
+from .mapping import album_to_wire, artist_to_wire, track_to_wire
 
 import database as nova_db
 
@@ -42,18 +43,12 @@ def _track_rows(track_ids: set[str]) -> dict[str, dict]:
     return rows
 
 
-def _meta(plays: list[dict]):
+def _meta(plays: list[dict], cat: catalog.Catalog):
+    """rows and durations by track, and the ids of each one's artists."""
     rows = _track_rows({p["track_id"] for p in plays})
     durations = {tid: r.get("duration") or 0 for tid, r in rows.items()}
-    artists_of = {tid: _parse_artists(r.get("artist")) for tid, r in rows.items()}
+    artists_of = {tid: [artist_id(n) for n in cat.song(r).artists] for tid, r in rows.items()}
     return rows, durations, artists_of
-
-
-def _album_key(row: dict) -> Optional[tuple[str, str]]:
-    if not row.get("album"):
-        return None
-    a = _parse_artists(row.get("artist"))
-    return (row["album"], a[0] if a else "")
 
 
 def _today():
@@ -81,42 +76,36 @@ async def stats_summary(
 ):
     uid = account["id"]
     start, end, plays = _range_totals(uid, range, offset)
-    rows, durations, artists_of = _meta(plays)
+    cat = catalog.current()
+    rows, durations, artists_of = _meta(plays, cat)
     cur = S.totals(plays, durations, artists_of)
 
     prev = None
     if range != "all":
         _, _, pplays = _range_totals(uid, range, offset + 1)
-        prows, pdur, part = _meta(pplays)
+        prows, pdur, part = _meta(pplays, cat)
         prev = S.totals(pplays, pdur, part)
 
     top_tracks = []
     for tid, n, secs in S.group_by_key(plays, durations, lambda t: [t] if t in rows else [])[:limit]:
-        top_tracks.append({"track": track_to_wire(rows[tid]), "plays": n, "minutes": S.minutes(secs)})
+        top_tracks.append({"track": track_to_wire(rows[tid], cat=cat), "plays": n, "minutes": S.minutes(secs)})
 
     art = S.group_by_key(plays, durations, lambda t: artists_of.get(t, []))[:limit]
-    images = await get_artist_images([a[0] for a in art])
+    names = {artist_id(n): n for r in rows.values() for n in cat.song(r).artists}
+    names.update((aid, cat.artists[aid].name) for aid, _, _ in art if aid in cat.artists)
+    images = await get_artist_images([names[a[0]] for a in art])
     top_artists = []
-    for name, n, secs in art:
-        w = artist_to_wire(name)
-        w["image"] = images.get(name)
+    for aid, n, secs in art:
+        w = artist_to_wire(names[aid])
+        w["image"] = images.get(names[aid])
         top_artists.append({"artist": w, "plays": n, "minutes": S.minutes(secs)})
 
     def album_keys(t):
-        k = _album_key(rows[t]) if t in rows else None
-        return [k] if k else []
+        key = cat.song(rows[t]).album_id if t in rows else None
+        return [key] if key in cat.albums else []
 
-    first_track: dict[tuple[str, str], dict] = {}
-    for p in plays:
-        r = rows.get(p["track_id"])
-        k = _album_key(r) if r else None
-        if k and k not in first_track:
-            first_track[k] = r
-    top_albums = []
-    for k, n, secs in S.group_by_key(plays, durations, album_keys)[:limit]:
-        r = dict(first_track[k])
-        r["track_id_for_art"] = r["id"]
-        top_albums.append({"album": album_to_wire(r), "plays": n, "minutes": S.minutes(secs)})
+    top_albums = [{"album": album_to_wire(cat.albums[key]), "plays": n, "minutes": S.minutes(secs)}
+                  for key, n, secs in S.group_by_key(plays, durations, album_keys)[:limit]]
 
     return {
         "range": range,
@@ -143,7 +132,7 @@ async def stats_history(
     buckets = S.history_buckets(period, count, _today())
     with connect() as conn:
         plays = S.fetch_plays(conn, account["id"], buckets[0], None)
-    _, durations, _ = _meta(plays)
+    _, durations, _ = _meta(plays, catalog.current())
     return {"period": period, "timezone": "Europe/Madrid",
             "items": S.bucketize(plays, durations, period, buckets)}
 
@@ -155,7 +144,7 @@ async def stats_heatmap(
     account: dict = Depends(require_user),
 ):
     _, _, plays = _range_totals(account["id"], range, offset)
-    _, durations, _ = _meta(plays)
+    _, durations, _ = _meta(plays, catalog.current())
     return {"range": range, "offset": offset, "timezone": "Europe/Madrid",
             "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
             "minutes": S.heatmap(plays, durations)}

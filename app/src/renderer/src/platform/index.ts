@@ -19,7 +19,7 @@ export type { MetaStore, NativeOffline, OfflineBackend } from './offline/types'
 export type { NativeDiagnostics, CrashReport } from './diagnostics'
 export type { InstagramStoryShare } from './instagramStory'
 export type { ImageIntent, ImageResult, SaveOrShareImage } from './saveImage'
-export type { NativePlayer, NativePlayerEvent, NativeQueueItem, NativeSnapshot, NativeSession } from './nativePlayerTypes'
+export type { NativePlayer, NativePlayerEvent, NativeQueueItem, NativeSnapshot } from './nativePlayerTypes'
 
 export type PlatformKind = 'desktop' | 'android' | 'ios' | 'web'
 

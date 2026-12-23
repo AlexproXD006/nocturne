@@ -19,6 +19,8 @@ export interface PlaybackEngine {
   seek(seconds: number): void
   setVolume(v: number): void
   stop(): void
+  /** Key of the loaded track; engines that cannot tell leave it out (Android keeps its own queue). */
+  readonly currentKey?: string | null
   readonly currentTime: number
   readonly duration: number
   readonly isTransitioning: boolean
@@ -38,6 +40,8 @@ export interface PlayerState {
   reactive: boolean
   /** Sleep timer "End of track": playback pauses (instead of advancing) when the current track ends. */
   sleepAfterTrack: boolean
+  /** What was playing when the connection cut it off; `at` is when. Never saved between runs. */
+  interrupted: { uid: string; position: number; at: number } | null
 
   playTracks(tracks: Track[], startIndex?: number, context?: Q.QueueContext | null, opts?: { shuffle?: boolean }): Promise<void>
   playItem(uid: string): Promise<void>
@@ -54,6 +58,8 @@ export interface PlayerState {
   setRepeat(mode: Q.RepeatMode): void
   addNext(tracks: Track[]): void
   addToQueue(tracks: Track[]): void
+  /** Completes the current context with the songs of `tracks` it lacks (see `extendContext` in the queue). */
+  extendContext(tracks: Track[], context: Q.QueueContext): void
   removeFromQueue(uid: string): void
   moveInQueue(from: number, to: number): void
   clearUpcoming(): void
@@ -70,6 +76,8 @@ export interface PlayerState {
   stop(): void
   /** Intent to play (hover / press): resolve the stream and start buffering its first bytes. Best effort. */
   warm(trackId: string): void
+  /** The connection is back: carries on with what it cut off, unless that was too long ago. */
+  resumeInterrupted(): void
 }
 
 export interface PlayerDeps {
@@ -90,6 +98,11 @@ export interface PlayerDeps {
   onTrackStarted?(track: Track): void
   /** Called when nothing in the queue can play offline. */
   onNothingPlayable?(): void
+  /** True when an error from `resolveStream` means the server cannot be reached. */
+  isConnectionError?(err: unknown): boolean
+  online?(): boolean
+  /** The connection cut playback off; called once per cut. */
+  onInterrupted?(): void
   reportPlayed?(trackId: string, seconds: number, meta?: { playId: string; at: string; dur: number }): void
   /** Persists the listen in progress (~every 15 s) so it survives the app being killed. */
   persistListen?(listen: { playId: string; trackId: string; seconds: number; at: string; dur: number }): void
@@ -130,6 +143,10 @@ const RESTART_THRESHOLD = 3
 const AUTOPLAY_EXCLUDE = 100
 /** How often the session (queue position) is written while playing. */
 const PERSIST_SESSION_MS = 5000
+/** A song cut off longer ago than this does not start again by itself. */
+const RESUME_WINDOW_MS = 10 * 60_000
+/** Songs given up on in a row before the queue stops. */
+const MAX_FAILURES = 5
 
 /** The queue as sent to the native service. */
 export function toNativeItems(q: Q.QueueState): NativeQueueItem[] {
@@ -175,6 +192,9 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
   const now = deps.now ?? Date.now
   const streams = new Map<string, { url: string; expiresAt: number }>()
   const retried = new Set<string>()
+  let failures = 0
+  /** The current cut has already been told to the user. */
+  let announced = false
   let played = { uid: '', trackId: '', seconds: 0, last: 0, reported: false, dur: 0, playId: '', at: '', persisted: 0 }
   const newListen = (uid: string, trackId: string, last: number, dur: number): typeof played => ({
     uid, trackId, seconds: 0, last, reported: false, dur, playId: newPlayId(), at: new Date(now()).toISOString(), persisted: 0
@@ -298,7 +318,8 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     onPlaying() {
       const item = Q.currentItem(store.getState().queue)
       if (item) retried.delete(item.uid)
-      store.setState({ status: 'playing', error: null })
+      failures = 0
+      store.setState({ status: 'playing', error: null, interrupted: null })
     },
     onPause() {
       if (store.getState().status !== 'loading') store.setState({ status: 'paused' })
@@ -359,9 +380,24 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     return null
   }
 
+  /** Keeps the song and position, to be picked up when the connection is back. */
+  function interrupt(uid: string, position: number, resume: boolean): void {
+    const prev = store.getState().interrupted
+    // An automatic attempt that fails again does not stretch the resume window.
+    const at = resume && prev?.uid === uid ? prev.at : now()
+    retried.delete(uid)
+    store.setState({ status: 'paused', position, error: null, interrupted: { uid, position, at } })
+  }
+
+  function announceInterrupted(): void {
+    if (announced) return
+    announced = true
+    deps.onInterrupted?.()
+  }
+
   /** True once something started playback in this run (a late native snapshot must not override it). */
   let touched = false
-  async function startCurrent(opts: { autoplay?: boolean; startAt?: number; forceUrl?: boolean } = {}): Promise<void> {
+  async function startCurrent(opts: { autoplay?: boolean; startAt?: number; forceUrl?: boolean; resume?: boolean } = {}): Promise<void> {
     touched = true
     const item = Q.currentItem(store.getState().queue)
     if (!item) {
@@ -374,13 +410,19 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     if (deps.isPlayable && !deps.isPlayable(item.track.id)) {
       const q = firstPlayable(store.getState().queue)
       if (!q) {
+        const { status } = store.getState()
+        const sounding = announced || status === 'playing' || status === 'buffering' || status === 'loading'
+        const wanted = opts.autoplay !== false
         engine.stop()
-        store.setState({ status: 'paused', position: 0, error: null })
-        deps.onNothingPlayable?.()
+        if (wanted) interrupt(item.uid, opts.startAt ?? 0, opts.resume === true)
+        else store.setState({ status: 'paused', position: opts.startAt ?? 0, error: null, interrupted: null })
+        if (wanted && sounding) announceInterrupted()
+        else deps.onNothingPlayable?.()
         return
       }
       store.setState({ queue: q })
-      return startCurrent({ ...opts, startAt: undefined })
+      // Another song: from its start, and its stored copy is good.
+      return startCurrent({ ...opts, startAt: undefined, forceUrl: false })
     }
     deps.onTrackStarted?.(item.track)
     store.setState({ status: 'loading', position: opts.startAt ?? 0, duration: item.track.duration, error: null })
@@ -388,7 +430,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       const q = store.getState().queue
       nativeSig = uidSig(q)
       native.setQueue(toNativeItems(q), q.index, { play: opts.autoplay !== false, startAt: opts.startAt ?? 0, reset: true })
-      if (opts.autoplay === false) store.setState({ status: 'paused' })
+      if (opts.autoplay === false) store.setState({ status: 'paused', interrupted: null })
       void ensureAutoplay()
       return
     }
@@ -396,11 +438,25 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       const url = await resolveUrl(item.track.id, opts.forceUrl)
       // The user may have skipped again while we were resolving.
       if (Q.currentItem(store.getState().queue)?.uid !== item.uid) return
-      engine.load(item.uid, url, { autoplay: opts.autoplay !== false, startAt: opts.startAt })
-      if (opts.autoplay === false) store.setState({ status: 'paused' })
+      // Paused while we were asking: load it, but stay paused.
+      const autoplay = opts.autoplay !== false && store.getState().status !== 'paused'
+      engine.load(item.uid, url, { autoplay, startAt: opts.startAt })
+      if (!autoplay) store.setState({ status: 'paused', interrupted: null })
       void ensureAutoplay()
     } catch (err) {
       if (Q.currentItem(store.getState().queue)?.uid !== item.uid) return
+      if (deps.isConnectionError?.(err) || deps.online?.() === false) {
+        // Paused while we were asking: the user no longer wants it to carry on by itself.
+        const wanted = opts.autoplay !== false && store.getState().status !== 'paused'
+        engine.stop()
+        if (!wanted) {
+          store.setState({ status: 'paused', error: null, interrupted: null })
+          return
+        }
+        interrupt(item.uid, opts.startAt ?? 0, opts.resume === true)
+        announceInterrupted()
+        return
+      }
       const message = describeError(err)
       store.setState({ status: 'error', error: message })
       deps.onError?.(message)
@@ -449,14 +505,19 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     const s = store.getState()
     const item = Q.currentItem(s.queue)
     if (!item) return
-    if (!retried.has(item.uid)) {
+    const position = engine.currentTime || s.position
+    // Offline and not stored is not the song's fault: startCurrent keeps it for later.
+    const unreachable = deps.isPlayable?.(item.track.id) === false
+    if (unreachable || !retried.has(item.uid)) {
       // Signed URLs expire: fetch a fresh one once and resume where we were.
       retried.add(item.uid)
-      await startCurrent({ startAt: engine.currentTime || s.position, forceUrl: true })
+      await startCurrent({ startAt: position, forceUrl: true, autoplay: s.status !== 'paused' })
       return
     }
-    store.setState({ status: 'error', error: message })
+    failures += 1
+    store.setState({ status: 'error', error: message, position })
     deps.onError?.(message)
+    if (failures >= MAX_FAILURES) return
     const nextQ = Q.advance(s.queue, false)
     if (nextQ && nextQ.index !== s.queue.index) {
       store.setState({ queue: nextQ })
@@ -478,19 +539,22 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     error: null,
     reactive: engine.reactive,
     sleepAfterTrack: false,
+    interrupted: null,
 
     async playTracks(tracks, startIndex = 0, context = null, opts = {}) {
       if (tracks.length === 0) return
       const { queue } = get()
       const shuffle = opts.shuffle ?? queue.shuffle
-      set({ queue: Q.createQueue(tracks, startIndex, { shuffle, repeat: queue.repeat, context, rng: deps.rng }) })
+      retried.clear()
+      failures = 0
+      set({ queue: Q.createQueue(tracks, startIndex, { shuffle, repeat: queue.repeat, context, rng: deps.rng }), interrupted: null })
       await startCurrent()
     },
 
     async playItem(uid) {
       const q = Q.jumpTo(get().queue, uid)
       if (q === get().queue && Q.currentItem(q)?.uid !== uid) return
-      set({ queue: q })
+      set({ queue: q, interrupted: null })
       await startCurrent()
     },
 
@@ -501,10 +565,12 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     },
 
     play() {
-      const { status, queue, position } = get()
-      if (!Q.currentItem(queue)) return
-      if (status === 'error' || status === 'idle') {
-        void startCurrent({ startAt: position })
+      const { status, queue, position, interrupted } = get()
+      const item = Q.currentItem(queue)
+      if (!item) return
+      const loaded = native ? status !== 'error' && status !== 'idle' : engine.currentKey === item.uid
+      if (!loaded || interrupted || status === 'error' || status === 'idle') {
+        void startCurrent({ startAt: position, forceUrl: interrupted !== null || status === 'error' })
         return
       }
       void engine.play()
@@ -512,10 +578,11 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
 
     pause() {
       void engine.pause()
-      set({ status: 'paused' })
+      set({ status: 'paused', interrupted: null })
     },
 
     async next() {
+      set({ interrupted: null })
       let nextQ = Q.advance(get().queue, false)
       if (!nextQ && (await ensureAutoplay())) nextQ = Q.advance(get().queue, false)
       if (!nextQ) return
@@ -524,6 +591,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     },
 
     async previous() {
+      set({ interrupted: null })
       if (engine.currentTime > RESTART_THRESHOLD || get().queue.index === 0 && get().queue.repeat !== 'all') {
         get().seek(0)
         return
@@ -535,7 +603,9 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     seek(seconds) {
       if (!Number.isFinite(seconds)) return
       engine.seek(seconds)
-      set({ position: Math.max(0, seconds) })
+      const position = Math.max(0, seconds)
+      const { interrupted } = get()
+      set({ position, interrupted: interrupted && { ...interrupted, position } })
       if (played.uid) played.last = seconds
     },
 
@@ -577,6 +647,11 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       const wasEmpty = get().queue.items.length === 0
       set({ queue: Q.append(get().queue, tracks) })
       if (wasEmpty) void startCurrent()
+    },
+
+    extendContext(tracks, context) {
+      const queue = Q.extendContext(get().queue, context, tracks, deps.rng)
+      if (queue !== get().queue) set({ queue })
     },
 
     removeFromQueue(uid) {
@@ -622,7 +697,15 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       played = newListen('', '', 0, 0)
       engine.stop()
       nativeSig = ''
-      set({ queue: { ...Q.emptyQueue, repeat: get().queue.repeat, shuffle: get().queue.shuffle }, status: 'idle', position: 0, duration: 0, error: null, sleepAfterTrack: false })
+      retried.clear()
+      failures = 0
+      set({ queue: { ...Q.emptyQueue, repeat: get().queue.repeat, shuffle: get().queue.shuffle }, status: 'idle', position: 0, duration: 0, error: null, sleepAfterTrack: false, interrupted: null })
+    },
+
+    resumeInterrupted() {
+      const { interrupted, queue } = get()
+      if (!interrupted || Q.currentItem(queue)?.uid !== interrupted.uid || now() - interrupted.at >= RESUME_WINDOW_MS) return
+      void startCurrent({ startAt: interrupted.position, forceUrl: true, resume: true })
     },
 
     warm(trackId) {
@@ -647,6 +730,10 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
         })
     }
   }))
+
+  store.subscribe((s, prev) => {
+    if (!s.interrupted && prev.interrupted) announced = false
+  })
 
   // Restore the last session paused (the user presses play to continue from where they were).
   const saved = deps.loadSession?.() ?? null
@@ -745,7 +832,8 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
         status: snap.playing ? 'playing' : 'paused',
         position: snap.position,
         duration: item?.track.duration ?? 0,
-        error: null
+        error: null,
+        ...(snap.playing ? { interrupted: null } : {})
       })
     }
 
@@ -754,7 +842,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       switch (e.type) {
         case 'state':
           deps.onNativePlaying?.(e.status === 'playing')
-          if (e.status === 'playing') store.setState({ status: 'playing', error: null })
+          if (e.status === 'playing') store.setState({ status: 'playing', error: null, interrupted: null })
           else if (e.status === 'buffering') store.setState({ status: 'buffering' })
           else if (e.status === 'paused') store.setState({ status: 'paused' })
           else if (e.status === 'ended') {
@@ -794,10 +882,18 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
           void ensureAutoplay()
           return
         }
-        case 'error':
+        case 'error': {
+          const item = Q.currentItem(s.queue)
+          if (e.waiting && item) {
+            // Not a broken song: kept as interrupted, so that Play here loads it again.
+            interrupt(item.uid, s.position, false)
+            announceInterrupted()
+            return
+          }
           store.setState({ status: 'error', error: e.message || null })
           if (e.message) deps.onError?.(e.message)
           return
+        }
         case 'queue':
           adopt(e.snapshot)
           return

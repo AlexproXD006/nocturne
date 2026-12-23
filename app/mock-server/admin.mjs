@@ -3,6 +3,7 @@
 // and all "Spotify"/"YouTube" content is invented locally (sources.mjs). Nothing is fetched.
 
 import { HttpError } from './auth.mjs'
+import { createCleanup } from './cleanup.mjs'
 import { inspectAudio, parseUploadName } from './audiofile.mjs'
 import { avatarFor } from './userjson.mjs'
 import { addPlaylist, addTrack, reindex, removeTrack, restoreLibrary, snapshotLibrary, snapshotSize, storageBytes, uploadedBytes } from './library.mjs'
@@ -364,8 +365,11 @@ export function createAdmin(env) {
     }
   }
 
+  const cleanup = createCleanup({ opt, lib, jobs, ctxFor, originOf, adminTrackJson })
+
   const E = '([^/]+)'
   const routes = [
+    ...cleanup.routes,
     [['GET'], /^\/v1\/admin\/stats$/, handlers.stats],
     [['GET'], /^\/v1\/admin\/sources\/search$/, handlers.sourcesSearch],
     [['POST'], /^\/v1\/admin\/downloads$/, handlers.startDownload],

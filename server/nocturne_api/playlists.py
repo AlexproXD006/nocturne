@@ -170,9 +170,10 @@ def existing_track_ids(ids: Iterable[str]) -> set[str]:
     return found
 
 
-def _insert_entries(playlist_id: str, track_ids: list[str]) -> list[str]:
-    """Append one entry per id (no checks). One NOVA backup per call. Returns entry ids."""
-    if not track_ids:
+def _insert_entries(playlist_id: str, track_ids: list[str], *, replace: bool = False) -> list[str]:
+    """Append one entry per id (no checks), or put them in place of what there was, in one step.
+    One NOVA backup per call. Returns entry ids."""
+    if not track_ids and not replace:
         return []
     nova_db._backup_before_write()
     now = _now()
@@ -180,6 +181,8 @@ def _insert_entries(playlist_id: str, track_ids: list[str]) -> list[str]:
     conn = nova_db.connect()
     try:
         with conn:
+            if replace:
+                conn.execute("DELETE FROM playlist_tracks WHERE playlist_id=?", (playlist_id,))
             max_pos = conn.execute(
                 "SELECT COALESCE(MAX(position), -1) FROM playlist_tracks WHERE playlist_id=?",
                 (playlist_id,),
@@ -214,6 +217,12 @@ def append_tracks(playlist_id: str, track_ids: list[str],
         added.append(tid)
     _insert_entries(playlist_id, added)
     return added, skipped
+
+
+def replace_tracks(playlist_id: str, track_ids: list[str]) -> None:
+    """These songs in place of the ones it has; unknown ids are left out, repeats are kept."""
+    known = existing_track_ids(track_ids)
+    _insert_entries(playlist_id, [t for t in track_ids if t in known], replace=True)
 
 
 def set_order(playlist_id: str, ordered_ids: list[str]) -> None:
@@ -453,20 +462,31 @@ def visible_rows(account: dict) -> list[tuple[dict, Optional[dict]]]:
         elif owner == account["id"]:
             own.append((row, meta))
 
-    def created(item):
-        row, meta = item
-        return (meta or {}).get("created_at") or row.get("created_at") or ""
-
-    own.sort(key=created, reverse=True)
-    shared.sort(key=created, reverse=True)
+    own.sort(key=_created, reverse=True)
+    shared.sort(key=_created, reverse=True)
     return own + shared
 
 
+def _created(item: tuple[dict, Optional[dict]]) -> str:
+    row, meta = item
+    return (meta or {}).get("created_at") or row.get("created_at") or ""
+
+
 def list_wire(account: dict, offset: int = 0, limit: Optional[int] = None) -> tuple[list[dict], int]:
+    """Like visible_rows, with the account's smart playlists among its own."""
+    from . import smart_playlists as smart
     items = visible_rows(account)
+    own = [item for item in items if owner_of(item[1])]
+    own += [(row, None) for row in smart.rows(account["id"])]
+    own.sort(key=_created, reverse=True)
+    items = own + [item for item in items if not owner_of(item[1])]
     total = len(items)
     page = items[offset:] if limit is None else items[offset:offset + limit]
-    summaries = _summaries([r["id"] for r, _ in page])
-    names = _account_names(owner_of(m) for _, m in page)
-    shares = share_tokens(r["id"] for r, _ in page)
-    return [to_wire(r, m, account, summaries[r["id"]], names, shares) for r, m in page], total
+    normal = [(r, m) for r, m in page if not smart.is_smart(r["id"])]
+    summaries = _summaries([r["id"] for r, _ in normal])
+    names = _account_names(owner_of(m) for _, m in normal)
+    shares = share_tokens(r["id"] for r, _ in normal)
+    wires = {r["id"]: to_wire(r, m, account, summaries[r["id"]], names, shares) for r, m in normal}
+    wires.update((w["id"], w) for w in smart.summaries(
+        account, [r for r, _ in page if smart.is_smart(r["id"])]))
+    return [wires[r["id"]] for r, _ in page], total

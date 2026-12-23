@@ -538,6 +538,7 @@ describe('capability gating (server without capabilities.playlists)', () => {
     await screen.findByText('List a')
     expect(screen.queryByRole('button', { name: /New playlist/ })).toBeNull()
     unmount()
+    resources.clear() // the list is remembered between visits
     h.api.libraryPlaylists.mockResolvedValue(page([]))
     render(<LibraryPage tab="playlists" />)
     await screen.findByText('No playlists yet')

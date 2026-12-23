@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, ArrowDownUp, ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Pencil, Share2, Trash2, X } from 'lucide-react'
-import { api, collectionWithOffline, useSession } from '../services'
+import { Check, ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Pencil, Save, Share2, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { api, collectionWithOffline, useConnectivity, useSession } from '../services'
 import { useResource } from '../hooks/useResource'
 import type { PlaylistDetail, PlaylistTrack } from '../api/types'
 import { describeError } from '../api/errors'
 import { resources } from '../lib/resource'
 import { useNav } from '../store/nav'
 import { useUi } from '../store/ui'
-import { addTracks, invalidatePlaylists, moveItem, playlistKey, usePlaylistUi } from '../store/playlists'
+import { addTracks, createPlaylist, invalidatePlaylists, moveItem, playlistKey, usePlaylistUi } from '../store/playlists'
 import { mapLimit } from '../lib/bulk'
 import { Artwork, EmptyState, ErrorState, IconButton, cx } from '../components/common'
 import { TrackList } from '../components/TrackList'
@@ -16,8 +16,12 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AddToPlaylistButton, PlaylistFormDialog, usePlaylistsEnabled } from '../components/Playlists'
 import { DownloadButton } from '../components/DownloadButton'
 import { SharePlaylistDialog } from '../components/SharePlaylistDialog'
+import { SmartPlaylistDialog } from '../components/SmartPlaylistEditor'
+import { useSmartPlaylistsEnabled } from '../hooks/useSmartPlaylistsEnabled'
+import { describeRules } from '../lib/smartRules'
 import { artistNames, formatTotal, plural } from '../lib/format'
 import { HeroHeader, Page, PlayButtons, useTint } from './Page'
+import { SortSelect } from '../components/SortSelect'
 import { PageSkeleton } from './Album'
 import { getLanguage, useT } from '../i18n'
 import { PLAYLIST_SORTS, savedSort, saveSort, sortedOrder, type PlaylistSort } from '../lib/playlistSort'
@@ -135,27 +139,6 @@ function PlaylistEditList({
   )
 }
 
-function SortSelect({ value, onChange }: { value: PlaylistSort; onChange: (s: PlaylistSort) => void }): ReactNode {
-  const tr = useT()
-  return (
-    <label className={cx('relative inline-flex h-10 min-w-0 items-center rounded-full text-sm font-semibold transition', value === 'custom' ? 'bg-white/[0.08] text-fg hover:bg-white/[0.14]' : 'bg-accent text-ink-950')}>
-      <ArrowDownUp className="pointer-events-none absolute left-3.5 h-4 w-4" aria-hidden />
-      <select
-        aria-label={tr('ps.label')}
-        value={value}
-        onChange={(e) => onChange(e.target.value as PlaylistSort)}
-        className="h-full min-w-0 cursor-pointer appearance-none truncate rounded-full border-0 !bg-transparent pr-4 pl-10 font-semibold !text-inherit outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        {PLAYLIST_SORTS.map((s) => (
-          <option key={s} value={s} className="bg-ink-850 text-fg">
-            {tr(`ps.${s}`)}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
-
 export function PlaylistPage({ id }: { id: string }): ReactNode {
   const tr = useT()
   const key = playlistKey(id)
@@ -166,9 +149,15 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
   const enabled = usePlaylistsEnabled()
   const canEdit = enabled && pl?.editable === true
   const canShare = useSession((s) => s.server?.capabilities?.playlistSharing === true) && canEdit
+  const smartEnabled = useSmartPlaylistsEnabled()
+  const smart = smartEnabled && pl?.smart === true
+  const online = useConnectivity((s) => s.online)
+  // Offline a downloaded one plays like any list: nothing about it can be changed.
+  const canEditRules = smart && online && pl?.rules !== undefined
   const replace = useNav((s) => s.replace)
+  const go = useNav((s) => s.go)
   const { menu, open, close } = useMenu()
-  const [dialog, setDialog] = useState<'details' | 'delete' | 'share' | null>(null)
+  const [dialog, setDialog] = useState<'details' | 'delete' | 'share' | 'rules' | null>(null)
   const [editing, setEditing] = useState(false)
   const opSeq = useRef(0)
   const optionsRef = useRef<HTMLSpanElement>(null)
@@ -274,6 +263,21 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
     [applyTracks, id]
   )
 
+  const copying = useRef(false)
+  const saveCopy = useCallback(async (): Promise<void> => {
+    if (!pl || copying.current) return
+    copying.current = true
+    try {
+      const created = await createPlaylist(api, { name: pl.name, description: pl.description, tracks: pl.tracks })
+      useUi.getState().toast(tr('smart.copied', { name: pl.name }))
+      if (created?.id) go({ name: 'playlist', id: created.id })
+    } catch (err) {
+      useUi.getState().toast(describeError(err), 'error')
+    } finally {
+      copying.current = false
+    }
+  }, [pl, go, tr])
+
   const [sort, setSort] = useState<PlaylistSort>(() => savedSort(id))
   const order = useMemo(() => sortedOrder(pl?.tracks ?? [], sort, getLanguage()), [pl?.tracks, sort])
   const shown = useMemo(() => order.map((i) => pl!.tracks[i]!), [order, pl])
@@ -300,8 +304,37 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
 
   const total = pl.tracks.reduce((s, t) => s + t.duration, 0)
 
+  const optionsButton = (
+    <span ref={optionsRef} className="inline-flex">
+      <IconButton
+        label={tr('pp.options')}
+        size="lg"
+        onClick={() => {
+          const r = optionsRef.current?.getBoundingClientRect()
+          open(r ? r.right - 210 : 16, r ? r.bottom + 6 : 16)
+        }}
+      >
+        <MoreHorizontal className="h-6 w-6" />
+      </IconButton>
+    </span>
+  )
+  const editRules = (
+    <button
+      type="button"
+      aria-label={tr('smart.editRules')}
+      onClick={() => setDialog('rules')}
+      className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-white/[0.08] text-sm font-semibold text-fg transition hover:bg-white/[0.14] active:scale-[0.97] max-sm:w-11 max-sm:justify-center sm:px-4"
+    >
+      <SlidersHorizontal className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden />
+      <span className="max-sm:hidden">{tr('smart.editRules')}</span>
+    </button>
+  )
+  // An order by "last added" means nothing when songs are not added by hand.
+  const sorts = smart ? PLAYLIST_SORTS.filter((s) => s !== 'added') : PLAYLIST_SORTS
+
   const meta = (
     <div className="flex flex-col items-center gap-2 md:items-start">
+      {smart && pl.rules && <p className="max-w-xl break-words text-fg">{describeRules(pl.rules, tr)}</p>}
       {pl.description && <p className="line-clamp-2 max-w-xl break-words text-fg-muted">{pl.description}</p>}
       <p className="flex flex-wrap items-center justify-center gap-x-1.5 md:justify-start">
         {pl.owner && <span className="font-semibold text-fg">{pl.owner.name}</span>}
@@ -316,7 +349,7 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
 
   return (
     <Page tint={tint}>
-      <HeroHeader images={pl.artwork} kind={tr('nav.playlist')} title={pl.name} meta={meta} />
+      <HeroHeader images={pl.artwork} kind={smart ? tr('smart.kind') : tr('nav.playlist')} title={pl.name} meta={meta} />
       <PlayButtons tracks={shown} context={context}>
         <AddToPlaylistButton tracks={pl.tracks} label={pl.name} size="lg" />
         <DownloadButton tracks={pl.tracks} collection={{ kind: 'playlist', id, name: pl.name }} />
@@ -342,23 +375,20 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
                 <span className="max-sm:hidden">{editing ? tr('pp.done') : tr('pp.edit')}</span>
               </button>
             )}
-            <span ref={optionsRef} className="inline-flex">
-              <IconButton
-                label={tr('pp.options')}
-                size="lg"
-                onClick={() => {
-                  const r = optionsRef.current?.getBoundingClientRect()
-                  open(r ? r.right - 210 : 16, r ? r.bottom + 6 : 16)
-                }}
-              >
-                <MoreHorizontal className="h-6 w-6" />
-              </IconButton>
-            </span>
+            {optionsButton}
+          </div>
+        )}
+        {canEditRules && (
+          <div className="ml-auto flex min-w-0 items-center gap-1">
+            {editRules}
+            {optionsButton}
           </div>
         )}
       </PlayButtons>
       {res.error && <ErrorState message={res.error} onRetry={res.reload} />}
-      {pl.tracks.length === 0 ? (
+      {pl.tracks.length === 0 && smart ? (
+        <EmptyState icon={<ListMusic className="h-9 w-9" strokeWidth={1.4} />} title={tr('smart.emptyNow')} action={canEditRules && editRules} />
+      ) : pl.tracks.length === 0 ? (
         <EmptyState
           icon={<ListMusic className="h-9 w-9" strokeWidth={1.4} />}
           title={tr('pp.emptyTitle')}
@@ -376,6 +406,9 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
             pl.tracks.length > 1 && (
               <SortSelect
                 value={sort}
+                usual="custom"
+                label={tr('ps.label')}
+                options={sorts.map((s) => ({ value: s, label: tr(`ps.${s}`) }))}
                 onChange={(s) => {
                   setSort(s)
                   saveSort(id, s)
@@ -395,7 +428,10 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
           x={menu.x}
           y={menu.y}
           onClose={close}
-          items={[
+          items={canEditRules ? [
+            { label: tr('smart.saveCopy'), icon: <Save />, disabled: !enabled || pl.tracks.length === 0, onSelect: () => void saveCopy() },
+            { label: tr('common.delete'), icon: <Trash2 />, onSelect: () => setDialog('delete') }
+          ] : [
             { label: tr('bk.addAllOther'), icon: <ListPlus />, onSelect: () => usePlaylistUi.getState().openPicker(pl.tracks, pl.name) },
             { label: tr('pp.editDetails'), icon: <Pencil />, onSelect: () => setDialog('details') },
             { label: tr('pp.delete'), icon: <Trash2 />, onSelect: () => setDialog('delete') }
@@ -427,6 +463,24 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
               artwork: Array.isArray(updated?.artwork) ? updated.artwork : p.artwork
             }))
             invalidatePlaylists()
+            useUi.getState().toast(tr('pp.updated'))
+          }}
+        />
+      )}
+      {dialog === 'rules' && pl.rules && (
+        <SmartPlaylistDialog
+          playlist={{ id, name: pl.name, description: pl.description, rules: pl.rules }}
+          onClose={() => setDialog(null)}
+          onSubmit={async (v) => {
+            const updated = await api.updatePlaylist(id, v)
+            // The server may answer with the whole playlist or only its summary.
+            if (updated && 'tracks' in updated) {
+              resources.set(key, updated)
+              invalidatePlaylists()
+            } else {
+              resources.mutate<PlaylistDetail>(key, (p) => ({ ...p, name: v.name, description: v.description || undefined, rules: v.rules }))
+              invalidatePlaylists(id)
+            }
             useUi.getState().toast(tr('pp.updated'))
           }}
         />

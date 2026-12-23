@@ -8,6 +8,7 @@ import { emptyResponse, fakeFetch, jsonResponse, textResponse, type FakeFetch, t
 
 const SERVER = 'https://music.example.com'
 const NOW = 5_000_000
+const REFUSED = { code: 'token_expired', message: 'Session expired or revoked.' }
 const INFO = { name: 'Nocturne', version: '1.0.0', apiVersion: 1 as const, capabilities: { lyrics: true } }
 
 class FakeSecure implements SecureStorage {
@@ -146,24 +147,24 @@ describe('restore', () => {
     expect(fetch.calls.find((c) => c.url.endsWith('/v1/me'))!.headers.Authorization).toBe('Bearer access-1')
   })
 
-  it('signs out (and clears secure storage) when validation answers 401 and refresh is rejected', async () => {
+  it('ends the session, keeping the profile, when validation answers 401 and refresh is rejected', async () => {
     const fetch = route({
-      'GET /v1/me': () => jsonResponse({}, { status: 401 }),
-      'POST /v1/auth/refresh': () => jsonResponse({}, { status: 401 })
+      'GET /v1/me': () => jsonResponse(REFUSED, { status: 401 }),
+      'POST /v1/auth/refresh': () => jsonResponse(REFUSED, { status: 401 })
     })
     const { s, secure } = setup(fetch)
     secure.data.set('session', JSON.stringify(stored()))
     await s().restore()
     await settlePersist()
-    expect(s()).toMatchObject({ status: 'signedOut', session: null })
-    expect(secure.data.has('session')).toBe(false)
-    expect(secure.log).toContain('delete session')
+    expect(s()).toMatchObject({ status: 'signedIn', ended: 'expired', session: { accessToken: '', refreshToken: '' } })
+    expect(JSON.parse(secure.data.get('session')!)).toMatchObject({ ended: 'expired', refreshToken: '' })
+    expect(secure.log).not.toContain('delete session')
   })
 
   it('keeps the session when the 401 is recovered by a token refresh', async () => {
     let meCalls = 0
     const fetch = route({
-      'GET /v1/me': () => (meCalls++ === 0 ? jsonResponse({}, { status: 401 }) : jsonResponse({ id: 'u1' })),
+      'GET /v1/me': () => (meCalls++ === 0 ? jsonResponse(REFUSED, { status: 401 }) : jsonResponse({ id: 'u1' })),
       'POST /v1/auth/refresh': () => jsonResponse(wireSession({ accessToken: 'fresh', refreshToken: 'r2', expiresIn: 3600 }))
     })
     const { s, secure } = setup(fetch)
@@ -422,13 +423,13 @@ describe('api client wiring', () => {
     expect(JSON.parse(secure.data.get('session')!)).toMatchObject({ accessToken: 'refreshed', refreshToken: 'refresh-2' })
   })
 
-  it('signs the store out when the refresh token is dead', async () => {
-    const { s, api, secure } = setup(route({ 'POST /v1/auth/refresh': () => jsonResponse({}, { status: 401 }) }))
+  it('ends the session when the refresh token is dead', async () => {
+    const { s, api, secure } = setup(route({ 'POST /v1/auth/refresh': () => jsonResponse(REFUSED, { status: 401 }) }))
     s().setSession(stored({ expiresAt: NOW - 1 }))
     await expect(api.me()).rejects.toMatchObject({ code: 'unauthorized' })
-    expect(s().status).toBe('signedOut')
+    expect(s()).toMatchObject({ status: 'signedIn', ended: 'expired' })
     await settlePersist()
-    expect(secure.data.has('session')).toBe(false)
+    expect(JSON.parse(secure.data.get('session')!)).toMatchObject({ ended: 'expired' })
   })
 })
 
@@ -489,7 +490,7 @@ describe('hosted (cookie) mode', () => {
   })
 
   it('restore: 401 means signed out with no error', async () => {
-    const { s } = hosted(hostedRoute({ 'POST /v1/auth/refresh': () => jsonResponse({}, { status: 401 }) }))
+    const { s } = hosted(hostedRoute({ 'POST /v1/auth/refresh': () => jsonResponse(REFUSED, { status: 401 }) }))
     await s().restore()
     expect(s()).toMatchObject({ status: 'signedOut', session: null, restoreError: null, lastServerUrl: ORIGIN })
   })

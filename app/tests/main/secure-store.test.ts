@@ -52,6 +52,9 @@ class FakeFs implements StoreFs {
       this.inflight--
     }
   }
+  async sync(path: string): Promise<void> {
+    this.log.push(`sync ${path}`)
+  }
   async rename(from: string, to: string): Promise<void> {
     this.log.push(`rename ${from} ${to}`)
     if (this.failRename) throw new Error('rename failed')
@@ -131,7 +134,8 @@ describe('roundtrip', () => {
     await store.get('a')
     await store.get('b')
     await store.set('c', 'x')
-    expect(fs.log.filter((l) => l.startsWith('read'))).toHaveLength(1)
+    // no file yet: it and its backup, once
+    expect(fs.log.filter((l) => l.startsWith('read'))).toEqual([`read ${FILE}`, `read ${FILE}.bak`])
   })
 })
 
@@ -198,23 +202,79 @@ describe('corrupt or foreign files', () => {
 })
 
 describe('decrypt failures', () => {
-  it('drops the key and returns null', async () => {
+  it('returns null and keeps the entry for when the keychain is back', async () => {
     const store = make()
     await store.set('session', 'tok')
-    await store.set('keep', 'me')
+    const before = fs.files.get(FILE)
     cipher.failDecrypt = true
     expect(await store.get('session')).toBeNull()
+    expect(fs.files.get(FILE)).toBe(before)
     cipher.failDecrypt = false
-    // the entry was removed from disk, not only from memory
-    expect(JSON.parse(fs.files.get(FILE)!).entries.session).toBeUndefined()
+    expect(await make().get('session')).toBe('tok')
+  })
+
+  it('leaves tampered ciphertext alone', async () => {
+    const content = JSON.stringify({ v: 1, encrypted: true, entries: { session: Buffer.from('garbage').toString('base64') } })
+    fs.files.set(FILE, content)
+    expect(await make().get('session')).toBeNull()
+    expect(fs.files.get(FILE)).toBe(content)
+  })
+})
+
+describe('backup copy', () => {
+  it('keeps the previous version as .bak', async () => {
+    const store = make()
+    await store.set('session', 'one')
+    const first = fs.files.get(FILE)
+    await store.set('session', 'two')
+    expect(fs.files.get(`${FILE}.bak`)).toBe(first)
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['zero bytes long', ''],
+    ['not JSON', '{"v":1,']
+  ])('reads .bak when the file is %s', async (_name, content) => {
+    const store = make()
+    await store.set('session', 'one')
+    await store.set('session', 'two')
+    if (content === undefined) fs.files.delete(FILE)
+    else fs.files.set(FILE, content)
+    expect(await make().get('session')).toBe('one')
+  })
+
+  it('a deleted entry stays in neither the file nor .bak', async () => {
+    const store = make()
+    await store.set('other', 'keep')
+    await store.set('session', 'one')
+    await store.set('session', 'two')
+    await store.delete('session')
+    for (const path of [FILE, `${FILE}.bak`]) expect(Object.keys(JSON.parse(fs.files.get(path)!).entries)).toEqual(['other'])
+    fs.files.delete(FILE)
     expect(await make().get('session')).toBeNull()
   })
 
-  it('drops tampered ciphertext', async () => {
-    fs.files.set(FILE, JSON.stringify({ v: 1, encrypted: true, entries: { session: Buffer.from('garbage').toString('base64') } }))
+  it('never replaces a good .bak with a broken file', async () => {
     const store = make()
-    expect(await store.get('session')).toBeNull()
-    expect(JSON.parse(fs.files.get(FILE)!).entries).toEqual({})
+    await store.set('session', 'one')
+    await store.set('session', 'two')
+    const good = fs.files.get(`${FILE}.bak`)
+    fs.files.set(FILE, '')
+    await make().set('other', 'v')
+    expect(fs.files.get(`${FILE}.bak`)).toBe(good)
+    expect(await make().get('session')).toBe('one')
+  })
+
+  it('a rename that fails half way leaves something to read', async () => {
+    const store = make()
+    await store.set('session', 'one')
+    const rename = fs.rename.bind(fs)
+    fs.rename = async (from, to) => {
+      if (from === `${FILE}.tmp`) throw new Error('rename failed')
+      return rename(from, to)
+    }
+    await expect(store.set('session', 'two')).rejects.toThrow('rename failed')
+    expect(await make().get('session')).toBe('one')
   })
 })
 
@@ -263,11 +323,11 @@ describe('validation', () => {
 })
 
 describe('atomic and serialized writes', () => {
-  it('writes to a tmp file and renames it over the target', async () => {
+  it('writes to a tmp file, flushes it and renames it over the target', async () => {
     const store = make()
     await store.set('a', '1')
-    const writes = fs.log.filter((l) => l !== `read ${FILE}`)
-    expect(writes).toEqual([`write ${FILE}.tmp`, `rename ${FILE}.tmp ${FILE}`])
+    const writes = fs.log.filter((l) => !l.startsWith('read'))
+    expect(writes).toEqual([`write ${FILE}.tmp`, `sync ${FILE}.tmp`, `rename ${FILE}.tmp ${FILE}`])
     expect(fs.files.has(`${FILE}.tmp`)).toBe(false)
   })
 

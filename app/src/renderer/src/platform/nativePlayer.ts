@@ -7,10 +7,15 @@ import type {
   NativePlayerEvent,
   NativeQueueItem,
   NativeRepeat,
-  NativeSession,
+  NativeAuth,
   NativeSnapshot,
+  NativeTokens,
   SetQueueOptions
 } from './nativePlayerTypes'
+import { ApiError } from '../api/errors'
+import { t } from '../i18n'
+
+type NativeAuthEvent = Parameters<Parameters<NativeAuth['on']>[0]>[0]
 
 /**
  * JS side of the app-local Capacitor plugin `NocturneMedia`
@@ -28,8 +33,9 @@ export interface NocturneNativePlugin {
   setPauseAtEnd(args: { on: boolean }): Promise<void>
   stop(): Promise<void>
   setLiked(args: { trackId: string; liked: boolean }): Promise<void>
-  setAuth(args: { session: NativeSession | null }): Promise<void>
-  getAuth(): Promise<{ session: NativeSession | null }>
+  setAuth(args: { session: NativeTokens | null }): Promise<void>
+  getAuth(): Promise<{ session?: unknown }>
+  refreshAuth(): Promise<{ session?: unknown; ended?: unknown }>
   setLyricsInCar(args: { enabled: boolean }): Promise<void>
   setEq(args: NativeEq): Promise<void>
   setAppTheme(args: { theme: string; accent: string }): Promise<void>
@@ -44,7 +50,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const TRANSPORT = new Set<RemoteTransportAction>(['play', 'pause', 'next', 'previous', 'seek'])
 const STATES = new Set(['idle', 'buffering', 'playing', 'paused', 'ended'])
 
-export function parseSession(raw: unknown): NativeSession | null {
+function parseTokens(raw: unknown): NativeTokens | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   if (typeof r.accessToken !== 'string' || typeof r.refreshToken !== 'string' || typeof r.serverUrl !== 'string') return null
@@ -53,8 +59,19 @@ export function parseSession(raw: unknown): NativeSession | null {
     accessToken: r.accessToken,
     refreshToken: r.refreshToken,
     expiresAt: num(r.expiresAt),
-    userId: str(r.userId)
+    userId: str(r.userId),
+    ...(typeof r.profile === 'string' ? { profile: r.profile } : {})
   }
+}
+
+function parseAuthEvent(raw: unknown): NativeAuthEvent | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (r.type === 'auth') {
+    const tokens = parseTokens(r.session)
+    return tokens ? { type: 'tokens', tokens } : null
+  }
+  return r.type === 'authEnded' ? { type: 'ended', reason: str(r.reason) } : null
 }
 
 export function parseSnapshot(raw: unknown): NativeSnapshot | null {
@@ -98,7 +115,7 @@ export function parseEvent(raw: unknown): NativePlayerEvent | null {
     case 'index':
       return typeof r.uid === 'string' && r.uid ? { type: 'index', uid: r.uid } : null
     case 'error':
-      return { type: 'error', message: str(r.message) }
+      return { type: 'error', message: str(r.message), ...(r.waiting === true ? { waiting: true } : {}) }
     case 'queue': {
       const snapshot = parseSnapshot(r.snapshot)
       return snapshot ? { type: 'queue', snapshot } : null
@@ -107,10 +124,6 @@ export function parseEvent(raw: unknown): NativePlayerEvent | null {
       return typeof r.trackId === 'string' ? { type: 'liked', trackId: r.trackId, liked: r.liked === true } : null
     case 'command':
       return r.kind === 'shuffle' || r.kind === 'repeat' ? { type: 'command', kind: r.kind } : null
-    case 'auth': {
-      const session = parseSession(r.session)
-      return session ? { type: 'auth', session } : null
-    }
     case 'remoteVolume':
       return typeof r.volume === 'number' && Number.isFinite(r.volume) ? { type: 'remoteVolume', volume: Math.min(1, Math.max(0, r.volume)) } : null
     case 'remoteMuted':
@@ -125,7 +138,7 @@ export function parseEvent(raw: unknown): NativePlayerEvent | null {
 }
 
 /**
- * Wraps the plugin in the platform-neutral NativePlayer. Never throws, never rejects.
+ * Wraps the plugin in the platform-neutral NativePlayer. Never throws; only `auth.get` and `auth.refresh` reject.
  *
  * Takes the plugin boxed in a plain object: Capacitor plugins are Proxies that answer *any*
  * property (including `then`), so a Promise must never resolve to the plugin itself.
@@ -138,6 +151,7 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
     chain = chain.then(() => box.then(({ plugin }) => fn(plugin))).catch(() => undefined)
   }
   const listeners = new Set<(e: NativePlayerEvent) => void>()
+  const authListeners = new Set<(e: NativeAuthEvent) => void>()
   let subscribed = false
   const subscribe = (): void => {
     if (subscribed) return
@@ -147,13 +161,51 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
         await plugin.addListener('event', (raw) => {
           const e = parseEvent(raw)
           if (e) listeners.forEach((l) => l(e))
+          const auth = parseAuthEvent(raw)
+          if (auth) authListeners.forEach((l) => l(auth))
         })
       })
       .catch(() => {
         subscribed = false
       })
   }
+  // Reads wait for the calls already queued, so they see a session set just before.
+  const auth: NativeAuth = {
+    async get() {
+      await chain
+      const { plugin } = await box
+      return parseTokens((await plugin.getAuth()).session)
+    },
+    async set(tokens) {
+      call((p) => p.setAuth({ session: tokens }))
+      await chain
+    },
+    async refresh() {
+      const unreachable = (): ApiError => new ApiError('network', t('err.network'))
+      let res: { session?: unknown; ended?: unknown }
+      try {
+        await chain
+        const { plugin } = await box
+        res = await plugin.refreshAuth()
+      } catch {
+        // Offline, or a native module that predates refreshAuth.
+        throw unreachable()
+      }
+      if (typeof res?.ended === 'string') return { ended: res.ended }
+      const tokens = parseTokens(res?.session)
+      if (!tokens) throw unreachable()
+      return { tokens }
+    },
+    on(listener) {
+      authListeners.add(listener)
+      subscribe()
+      return () => {
+        authListeners.delete(listener)
+      }
+    }
+  }
   return {
+    auth,
     setQueue(items, index, opts: SetQueueOptions = {}) {
       call((p) => p.setQueue({ items, index, play: opts.play, startAt: opts.startAt ?? 0, reset: opts.reset === true }))
     },
@@ -167,15 +219,6 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
     setPauseAtEnd: (on) => call((p) => p.setPauseAtEnd({ on })),
     stop: () => call((p) => p.stop()),
     setLiked: (trackId, liked) => call((p) => p.setLiked({ trackId, liked })),
-    setAuth: (session) => call((p) => p.setAuth({ session })),
-    async getAuth() {
-      try {
-        const { plugin } = await box
-        return parseSession((await plugin.getAuth()).session)
-      } catch {
-        return null
-      }
-    },
     setLyricsInCar: (enabled) => call((p) => p.setLyricsInCar({ enabled })),
     setAppTheme: (theme) => call((p) => p.setAppTheme({ theme: theme.theme, accent: theme.accent ?? '' })),
     setEq: (eq) => call((p) => p.setEq({ enabled: eq.enabled, preamp: eq.preamp, gains: eq.gains })),

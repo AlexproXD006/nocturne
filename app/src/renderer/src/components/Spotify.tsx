@@ -60,6 +60,40 @@ const imagesOf = (url: string | undefined) => (url ? [{ url }] : [])
 
 const formatDate = (d: Date): string => fmtDate(d)
 
+/** End of the pause Spotify asked for while it lies ahead; re-renders when it passes. */
+function useSpotifyPause(status: SpotifyStatus | null): Date | null {
+  const until = status?.blockedUntil ? Date.parse(status.blockedUntil) : NaN
+  const [, setPassed] = useState(0)
+  const paused = until > Date.now()
+
+  useEffect(() => {
+    if (!paused) return
+    const timer = setTimeout(() => setPassed((n) => n + 1), until - Date.now())
+    return () => clearTimeout(timer)
+  }, [paused, until])
+
+  return paused ? new Date(until) : null
+}
+
+function PauseNotice({ until }: { until: Date }): ReactNode {
+  const tr = useT()
+  const now = new Date()
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const time = fmtDate(until, { hour: 'numeric', minute: '2-digit' })
+  const when =
+    until.toDateString() === now.toDateString()
+      ? tr('sp.pauseToday', { time })
+      : until.toDateString() === tomorrow.toDateString()
+        ? tr('sp.pauseTomorrow', { time })
+        : tr('sp.pauseDate', { date: fmtDate(until, { day: 'numeric', month: 'long' }), time })
+  return (
+    <p role="status" className="flex items-start gap-2 rounded-xl bg-[#f5a524]/10 p-3 text-xs text-[#ffc15e]">
+      <AlertTriangle className="mt-px h-4 w-4 shrink-0" aria-hidden />
+      <span className="min-w-0">{tr('sp.paused', { when })}</span>
+    </p>
+  )
+}
+
 // ---- Connect flow ---------------------------------------------------------------------
 
 /**
@@ -219,9 +253,10 @@ function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: Spot
   const linkInvalid = link.trim() !== '' && linkId === null
   const source = linkId ?? selected?.id ?? null
   const expiry = connectionExpiry(status)
+  const pausedUntil = useSpotifyPause(status)
 
   const start = async (): Promise<void> => {
-    if (busy) return
+    if (busy || pausedUntil) return
     if (linkInvalid) {
       setLinkTouched(true)
       return
@@ -260,13 +295,14 @@ function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: Spot
           <Button disabled={busy} onClick={onClose} className="min-h-11">
             {tr('common.cancel')}
           </Button>
-          <Button variant="primary" busy={busy} disabled={!source || linkInvalid} onClick={() => void start()} className="min-h-11">
+          <Button variant="primary" busy={busy} disabled={!source || linkInvalid || pausedUntil !== null} onClick={() => void start()} className="min-h-11">
             {tr('sp.startImport')}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
+        {pausedUntil && <PauseNotice until={pausedUntil} />}
         {expiry && (expiry.expired || expiry.soon) && (
           <p className="flex items-start gap-2 rounded-xl bg-[#f5a524]/10 p-3 text-xs text-[#ffc15e]">
             <AlertTriangle className="mt-px h-4 w-4 shrink-0" aria-hidden />
@@ -429,10 +465,13 @@ function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) =
   const ids = useId()
   const id = link.trim() ? parseSpotifyPlaylist(link) : null
   const invalid = link.trim() !== '' && id === null
+  const status = useSpotify((s) => s.status)
+  const pausedUntil = useSpotifyPause(status)
+  const paused = pausedUntil !== null
 
   // Look the playlist up as soon as the link is complete, so a private one is noticed before importing.
   useEffect(() => {
-    if (!id) return setPreview(null)
+    if (!id || paused) return setPreview(null)
     const ctl = new AbortController()
     const timer = setTimeout(() => {
       api
@@ -444,12 +483,12 @@ function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) =
       clearTimeout(timer)
       ctl.abort()
     }
-  }, [id])
+  }, [id, paused])
   const shown = preview?.link === id ? preview : null
   const found = shown?.playlist
 
   const start = async (): Promise<void> => {
-    if (busy || !id || !found) return
+    if (busy || paused || !id || !found) return
     setBusy(true)
     setError(null)
     try {
@@ -474,13 +513,14 @@ function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) =
           <Button disabled={busy} onClick={onClose} className="min-h-11">
             {tr('common.cancel')}
           </Button>
-          <Button variant="primary" busy={busy} disabled={!found} onClick={() => void start()} className="min-h-11">
+          <Button variant="primary" busy={busy} disabled={!found || paused} onClick={() => void start()} className="min-h-11">
             {tr('sp.startImport')}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
+        {pausedUntil && <PauseNotice until={pausedUntil} />}
         <ol className="list-decimal space-y-1 pl-5 text-sm text-fg-muted">
           <li>{tr('spl.step1')}</li>
           <li>{tr('spl.step2')}</li>
@@ -508,7 +548,7 @@ function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) =
           />
         </Field>
         <div aria-live="polite">
-          {id && !shown && (
+          {id && !shown && !paused && (
             <div className="flex h-16 items-center justify-center">
               <Spinner />
             </div>

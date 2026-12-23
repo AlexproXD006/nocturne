@@ -27,6 +27,9 @@ export interface Track {
   explicit?: boolean
   trackNumber?: number
   discNumber?: number
+  year?: number
+  /** English genre names (capabilities.catalog). */
+  genres?: string[]
   liked?: boolean
   /** 'youtube' = streamed from YouTube (id `yt:<videoId>`), not a library track. */
   source?: 'youtube'
@@ -44,8 +47,21 @@ export interface Album {
   artists: ArtistRef[]
   year?: number
   artwork: Image[]
+  /** Songs of the album on the server. */
   trackCount?: number
+  /** Songs the record has, which may be more than the server holds (capabilities.catalog). */
+  totalTracks?: number
+  genres?: string[]
   type?: 'album' | 'single' | 'ep' | 'compilation'
+}
+
+export type AlbumSort = 'added' | 'title' | 'artist' | 'year'
+
+export interface LibraryGenre {
+  name: string
+  trackCount: number
+  /** A cover of one of its songs. */
+  artwork?: Image[]
 }
 
 export interface AlbumDetail extends Album {
@@ -67,6 +83,9 @@ export interface ArtistDetail extends Artist {
   bio?: string
   topTracks: Track[]
   albums: Album[]
+  /** capabilities.catalog: songs of the artist, and records of others they play on. */
+  trackCount?: number
+  appearsOn?: Album[]
 }
 
 export interface Playlist {
@@ -81,6 +100,9 @@ export interface Playlist {
   /** Only for playlists the user may edit: anyone with `shareUrl` can see it (capabilities.playlistSharing). */
   public?: boolean
   shareUrl?: string
+  /** Filled by rules (capabilities.smartPlaylists): only its name, description and rules can be changed. */
+  smart?: boolean
+  rules?: SmartRules
   /** True for a generated "Hecho para ti" mix (opens the read-only mix page; id is `daily-1`, `rediscover`, ...). */
   mix?: boolean
 }
@@ -107,6 +129,8 @@ export interface CreatePlaylistInput {
   description?: string
   /** Songs to put in the new playlist, in order. */
   trackIds?: string[]
+  /** Creates a smart playlist instead (never together with `trackIds`). */
+  rules?: SmartRules
 }
 
 export interface AddToPlaylistOptions {
@@ -117,6 +141,37 @@ export interface AddToPlaylistOptions {
 export interface UpdatePlaylistInput {
   name?: string
   description?: string
+  /** Smart playlists only. */
+  rules?: SmartRules
+}
+
+export type SmartRule =
+  | { field: 'genre' | 'artist'; op: 'is' | 'isNot'; value: string[] }
+  | { field: 'title' | 'album'; op: 'contains' | 'notContains'; value: string }
+  /** Both ends included, at least one set. Durations are in seconds. */
+  | { field: 'year' | 'duration' | 'plays'; op: 'between'; value: [number | null, number | null] }
+  /** Days, 1 to 3650. */
+  | { field: 'added' | 'lastPlayed'; op: 'inLast' | 'notInLast'; value: number }
+  | { field: 'liked' | 'explicit'; op: 'is'; value: boolean }
+  | { field: 'lyrics'; op: 'is'; value: 'synced' | 'any' | 'none' }
+
+export type SmartSort = 'random' | 'added' | 'title' | 'artist' | 'year' | 'plays' | 'lastPlayed'
+
+export interface SmartRules {
+  match: 'all' | 'any'
+  rules: SmartRule[]
+  sort: SmartSort
+  order: 'asc' | 'desc'
+  limit: number | null
+}
+
+/** Response of POST /v1/smart-playlists/preview. */
+export interface SmartPreview {
+  /** Songs that meet the rules. */
+  matching: number
+  /** Songs left after the limit. */
+  total: number
+  items: Track[]
 }
 
 /**
@@ -181,6 +236,8 @@ export interface ServerInfo {
   registration?: RegistrationMode
   capabilities?: {
     lyrics?: boolean
+    /** Server implements the OpenSubsonic API and /v1/me/app-passwords. */
+    openSubsonic?: boolean
     /** Server implements the user lyrics editor (POST /v1/lyrics/search, PUT/DELETE /v1/tracks/{id}/lyrics). */
     lyricsEditor?: boolean
     /** Users can report wrong lyrics (POST /v1/tracks/{id}/lyrics/report) and admins triage them. */
@@ -204,9 +261,15 @@ export interface ServerInfo {
     /** Admin lyrics version history (list + revert). */
     lyricsHistory?: boolean
     likes?: boolean
+    /** Library list routes accept `limit` up to 5000. */
+    libraryBulk?: boolean
+    /** Albums sorted and filtered, genres, and every song of an artist. */
+    catalog?: boolean
     scrobble?: boolean
     /** Server implements /v1/admin/*. */
     admin?: boolean
+    /** /v1/admin/cleanup/* (metadata, duplicates and covers) and PATCH /v1/admin/tracks/{id}. */
+    cleanup?: boolean
     /** Download sources the server can fetch music from. */
     sources?: AdminSource[]
     /** Server accepts audio uploads; value is the max size in bytes. */
@@ -215,6 +278,8 @@ export interface ServerInfo {
     connect?: boolean
     /** Server lets users create and edit their own playlists (POST/PATCH/DELETE /v1/playlists…). */
     playlists?: boolean
+    /** Playlists filled by rules, and POST /v1/smart-playlists/preview. */
+    smartPlaylists?: boolean
     /** Server implements /v1/spotify/* (connect a Spotify account and import its playlists). */
     spotifyImport?: boolean
     /** Server implements GET /v1/radio (Autoplay: similar songs from the library). */
@@ -289,6 +354,8 @@ export interface SpotifyStatus {
   account?: SpotifyAccount
   /** ISO 8601: when the stored Spotify authorization stops working (~180 days after connecting). */
   expiresAt?: string
+  /** ISO 8601: Spotify asked for a pause and nothing can be imported until then. */
+  blockedUntil?: string | null
 }
 
 /** One of the user's playlists on Spotify (GET /v1/spotify/playlists). */
@@ -451,6 +518,8 @@ export interface SearchResults {
   albums: Album[]
   artists: Artist[]
   playlists: Playlist[]
+  /** The best match of all; missing on older servers, null when nothing matches. */
+  top?: { kind: SearchType; id: string } | null
   /** Present when the server searches inside lyrics too (capability lyricsSearchByText). */
   lyrics?: LyricsTextHit[]
 }
@@ -637,7 +706,7 @@ export interface SourceResult {
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-export type JobKind = 'download' | 'import' | 'rescan' | 'backup' | 'restore'
+export type JobKind = 'download' | 'import' | 'rescan' | 'backup' | 'restore' | 'cleanup'
 
 export interface AdminJob {
   id: string
@@ -768,6 +837,21 @@ export interface Backup {
   sizeBytes: number
   /** What the backup contains, e.g. "database", "database+playlists". */
   label?: string
+  /** The fields below come from servers that back up both databases. */
+  kind?: BackupKind
+  /** Songs and accounts it held; null when unknown. */
+  tracks?: number | null
+  accounts?: number | null
+  parts?: BackupPart[]
+}
+
+export type BackupKind = 'manual' | 'auto' | 'before-restore' | 'legacy'
+
+/** `library`: songs and playlists. `nocturne`: accounts, likes and listening history. */
+export type BackupPart = 'library' | 'nocturne'
+
+export interface HiddenTrack extends AdminTrack {
+  hiddenAt: string
 }
 
 export interface AdminTrack extends Track {
@@ -782,6 +866,110 @@ export interface AdminTrack extends Track {
   lyricsStatus?: 'synced' | 'plain' | 'instrumental' | 'none'
   /** Where those lyrics come from: stored (admin / user) | lrcFile | auto (LRCLIB, Genius...) | novaLrc. */
   lyricsSource?: 'stored' | 'lrcFile' | 'auto' | 'novaLrc' | null
+}
+
+/** PATCH /v1/admin/tracks/{id}: `changeId` is the clean-up change that undoes the edit; null when nothing changed. */
+export interface EditedTrack extends AdminTrack {
+  changeId: string | null
+}
+
+// ---- Library clean-up (capabilities.cleanup) --------------------------------
+
+export type CleanupSource = 'spotify' | 'deezer' | 'itunes' | 'local' | 'isrc' | 'title'
+
+export interface TrackFields {
+  title: string
+  /** Several artists are separated by ", ". */
+  artist: string
+  album: string
+}
+
+export interface CleanupFields extends TrackFields {
+  coverUrl?: string
+}
+
+export interface DuplicateTrack extends AdminTrack {
+  likes: number
+  playlists: number
+}
+
+interface ProposalBase {
+  id: string
+  /** 0..1 */
+  confidence: number
+  source: CleanupSource
+}
+
+export interface DataProposal extends ProposalBase {
+  kind: 'data'
+  track: AdminTrack
+  before: CleanupFields
+  after: CleanupFields
+}
+
+export interface CoverProposal extends ProposalBase {
+  kind: 'cover'
+  track: AdminTrack
+  after: { coverUrl: string }
+}
+
+export interface DuplicateProposal extends ProposalBase {
+  kind: 'duplicate'
+  tracks: DuplicateTrack[]
+  /** Id of the song proposed to stay. */
+  keep: string
+}
+
+export type CleanupProposal = DataProposal | CoverProposal | DuplicateProposal
+
+export interface CleanupScan {
+  running: boolean
+  done: number
+  total: number
+  finishedAt: string | null
+}
+
+export interface Cleanup {
+  scan: CleanupScan
+  /** Surest first. */
+  items: CleanupProposal[]
+}
+
+export interface CleanupApplyItem {
+  id: string
+  /** Corrects the proposed data. */
+  after?: TrackFields
+  /** Corrects which duplicate stays. */
+  keep?: string
+}
+
+export interface CleanupFailure {
+  id: string
+  message: string
+}
+
+export interface CleanupApplyResult {
+  batchId: string
+  applied: string[]
+  stale: string[]
+  failed: CleanupFailure[]
+}
+
+export interface CleanupChange {
+  id: string
+  batchId: string
+  kind: string
+  before?: Partial<CleanupFields> | null
+  after?: Partial<CleanupFields> | null
+  tracks?: AdminTrack[]
+  at: string
+  by?: string | null
+  state: 'applying' | 'applied' | 'undone'
+}
+
+export interface CleanupUndoResult {
+  undone: string[]
+  failed: CleanupFailure[]
 }
 
 /** GET /v1/admin/lyrics/coverage */
@@ -932,4 +1120,29 @@ export interface TrackDownloadInfo {
   mimeType: string
   /** True when the server converts the file to MP3 first (a few seconds). */
   converted: boolean
+}
+
+// ---- App passwords for Subsonic apps (capabilities.openSubsonic) ---------
+
+export interface AppPassword {
+  id: string
+  name: string
+  createdAt: string
+  lastUsedAt: string | null
+  lastUsedBy: string | null
+}
+
+export interface AppPasswordList {
+  items: AppPassword[]
+  /** Address and account name to type into the other app. */
+  serverUrl: string
+  username: string
+}
+
+/** The only answer that ever carries the password. */
+export interface CreatedAppPassword {
+  id: string
+  name: string
+  createdAt: string
+  password: string
 }

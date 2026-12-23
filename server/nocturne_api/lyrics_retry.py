@@ -22,7 +22,7 @@ from typing import Optional
 
 import database as nova_db
 
-from . import lyrics_auto, lyrics_status
+from . import lifecycle, lyrics_auto, lyrics_status
 from .db import connect
 
 logger = logging.getLogger(__name__)
@@ -103,6 +103,8 @@ def run_once(max_n: int = MAX_PER_RUN, trigger: str = "schedule") -> dict:
     checked = found = errors = later = consecutive = 0
     try:
         for t in candidates(max_n, started):
+            if lifecycle.stop_event.is_set():
+                break
             try:
                 from . import lyrics_cleanmeta
                 lyrics_cleanmeta.ensure_meta(t)

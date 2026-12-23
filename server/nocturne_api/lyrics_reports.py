@@ -117,11 +117,13 @@ def list_reports(status: Optional[str] = "open", limit: int = 200) -> list[dict]
             rows = conn.execute(sql.replace(", a.display_name AS dname", ", NULL AS dname"), args).fetchall()
     finally:
         conn.close()
+    from . import catalog
     from .mapping import track_to_wire
+    cat = catalog.current()
     out = []
     for r in rows:
         t = nova_db.get_track(r["track_id"])
-        wire = track_to_wire(t) if t else None
+        wire = track_to_wire(t, cat=cat) if t else None
         track = {"id": r["track_id"],
                  "title": (wire or {}).get("title") or "(deleted track)",
                  "artist": ", ".join(a["name"] for a in (wire or {}).get("artists") or []) if wire else ""}

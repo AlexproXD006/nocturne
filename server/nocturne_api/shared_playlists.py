@@ -24,7 +24,7 @@ from . import config, playlists as pl
 from .auth import require_user
 from .registration import require_trusted
 from .db import connect
-from .mapping import track_to_wire
+from .mapping import tracks_to_wire
 
 import database as nova_db  # NOVA's database module (sys.path set by playlists.py)
 
@@ -74,11 +74,9 @@ def public_view(token: str) -> Optional[dict]:
     if not playlist_id:
         return None
     row, meta = nova_db.get_playlist(playlist_id), pl.get_meta(playlist_id)
-    tracks = []
-    for t in nova_db.get_playlist_tracks(playlist_id):
-        w = track_to_wire(t)
-        tracks.append({"title": w["title"], "artists": [a["name"] for a in w["artists"]],
-                       "duration": w["duration"], "artwork": w["artwork"]})
+    tracks = [{"title": w["title"], "artists": [a["name"] for a in w["artists"]],
+               "duration": w["duration"], "artwork": w["artwork"]}
+              for w in tracks_to_wire(nova_db.get_playlist_tracks(playlist_id))]
     out = {"id": playlist_id, "name": row.get("name") or "", "ownerName": _owner_name(pl.owner_of(meta)),
            "artwork": pl._artwork(pl._summaries([playlist_id])[playlist_id]["covers"]),
            "trackCount": len(tracks), "tracks": tracks}

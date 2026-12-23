@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { FileUp, Loader2, Search, Timer, Trash2 } from 'lucide-react'
 import type { AdminTrack, LyricsSearchResult, Track } from '../../api/types'
-import { describeError } from '../../api/errors'
+import { ApiError, describeError, isAbort } from '../../api/errors'
 import { Modal } from '../../components/Modal'
 import { api } from '../../services'
 import { useUi } from '../../store/ui'
@@ -58,6 +58,9 @@ export function LyricsEditDialog({
   const [format, setFormat] = useState<EditFormat>('plain')
   const [auto, setAuto] = useState(true)
   const [loading, setLoading] = useState(userMode || stored === 'lrc' || stored === 'plain')
+  /** The current lyrics could not be fetched: saving would replace them with whatever is in the editor. */
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [busy, setBusy] = useState<'save' | 'remove' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -91,11 +94,26 @@ export function LyricsEditDialog({
         if (userMode && (l.source === 'admin' || l.source === 'user')) setUserStored({ editedBy: l.editedBy ?? null })
         setLoading(false)
       },
-      () => setLoading(false)
+      (err: unknown) => {
+        if (ctrl.signal.aborted || isAbort(err)) return
+        // No lyrics stored yet: the editor starts empty.
+        if (err instanceof ApiError && err.code === 'not_found') {
+          setLoading(false)
+          return
+        }
+        setLoadFailed(true)
+        setLoading(false)
+      }
     )
     return () => ctrl.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [track.id, userMode])
+  }, [track.id, userMode, loadAttempt])
+
+  const retryLoad = (): void => {
+    setLoadFailed(false)
+    setLoading(true)
+    setLoadAttempt((n) => n + 1)
+  }
 
   const keepTimed = aside !== null && text === aside.plain
   const effective: EditFormat = keepTimed ? 'lrc' : auto ? detectEditFormat(text) : format
@@ -187,14 +205,14 @@ export function LyricsEditDialog({
       footer={
         <>
           {canRemove && (
-            <Button variant="danger" icon={<Trash2 />} busy={busy === 'remove'} disabled={busy === 'save'} onClick={() => void remove()} className="mr-auto">
+            <Button variant="danger" icon={<Trash2 />} busy={busy === 'remove'} disabled={busy === 'save' || loadFailed} onClick={() => void remove()} className="mr-auto">
               {tr('led.remove')}
             </Button>
           )}
           <Button onClick={onClose} disabled={busy !== null}>
             {tr('common.cancel')}
           </Button>
-          <Button variant="primary" busy={busy === 'save'} disabled={!check.ok || busy === 'remove' || loading} onClick={() => void save()}>
+          <Button variant="primary" busy={busy === 'save'} disabled={!check.ok || busy === 'remove' || loading || loadFailed} onClick={() => void save()}>
             {tr('led.save')}
           </Button>
         </>
@@ -265,6 +283,14 @@ export function LyricsEditDialog({
                 ))}
               </div>
             )}
+            {loadFailed && (
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-ink-900 p-3 text-[13px]">
+                <p className="min-w-0 flex-1 text-fg">{tr('led.loadFailed')}</p>
+                <Button size="sm" onClick={retryLoad}>
+                  {tr('common.retry')}
+                </Button>
+              </div>
+            )}
             <label htmlFor={areaId} className="sr-only">
               {tr('led.text')}
             </label>
@@ -272,7 +298,7 @@ export function LyricsEditDialog({
               id={areaId}
               data-autofocus
               value={text}
-              disabled={loading}
+              disabled={loading || loadFailed}
               onChange={(e) => setTextManually(e.target.value)}
               rows={9}
               spellCheck={false}

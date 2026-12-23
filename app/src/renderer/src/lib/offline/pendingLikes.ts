@@ -4,7 +4,7 @@
  */
 import { ApiError } from '../../api/errors'
 import { readJson, writeJson } from '../storage'
-import { isNetworkFailure } from './connectivity'
+import { classify } from './connectivity'
 
 export interface PendingLike {
   trackId: string
@@ -27,7 +27,7 @@ export interface LikeQueueOptions {
 }
 
 export interface LikeQueue {
-  /** Sends now; when the network is down the tap is queued and the call still resolves. */
+  /** Sends now; when the server is out of reach the tap is queued and the call still resolves. */
   set(trackId: string, liked: boolean): Promise<void>
   list(): PendingLike[]
   flush(): Promise<void>
@@ -53,7 +53,7 @@ export function createLikeQueue(opts: LikeQueueOptions): LikeQueue {
       try {
         await opts.send(e.trackId, e.liked)
       } catch (err) {
-        const s = err instanceof ApiError ? err.status : 0
+        const s = err instanceof ApiError && err.genuine ? err.status : 0
         if (!(s >= 400 && s < 500 && s !== 401 && s !== 408 && s !== 429)) return // retry later
       }
       // Only drop it if the user did not tap again meanwhile.
@@ -70,7 +70,7 @@ export function createLikeQueue(opts: LikeQueueOptions): LikeQueue {
         const rest = load().filter((e) => !(e.trackId === trackId && e.owner === owner))
         if (rest.length !== load().length) store(rest)
       } catch (err) {
-        if (!isNetworkFailure(err)) throw err
+        if (classify(err) !== 'unreached') throw err
         enqueue(trackId, liked)
       }
     },

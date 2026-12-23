@@ -117,15 +117,17 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
-  label
+  label,
+  className
 }: {
   value: T
   options: { id: T; label: string; icon?: ReactNode }[]
   onChange: (v: T) => void
   label: string
+  className?: string
 }): ReactNode {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-full bg-white/[0.07] p-1">
+    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-full bg-white/[0.07] p-1', className)}>
       {options.map((o) => (
         <button
           key={o.id}

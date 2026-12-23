@@ -16,6 +16,7 @@ import { LanguageSelect } from '../components/LanguageSelect'
 import { Page } from './Page'
 import { SpotifySettings, useSpotifyImportEnabled } from '../components/Spotify'
 import { ListenBrainzSettings, useListenBrainzEnabled } from '../components/ListenBrainz'
+import { OtherAppsSettings, useOtherAppsEnabled } from '../components/OtherApps'
 import { isPrerelease } from '../lib/version'
 import { Row, Segmented, Toggle } from './SettingsControls'
 import { AdaptiveSettingsPanel } from './AdaptiveSettings'
@@ -221,6 +222,7 @@ export function SettingsPage(): ReactNode {
   const admin = useSession(isAdmin)
   const spotify = useSpotifyImportEnabled()
   const listenbrainz = useListenBrainzEnabled()
+  const otherApps = useOtherAppsEnabled()
   const go = useNav((s) => s.go)
   const [signingOut, setSigningOut] = useState(false)
   const fadeId = useId()
@@ -371,6 +373,12 @@ export function SettingsPage(): ReactNode {
                 <ListenBrainzSettings />
               </div>
             )}
+          </Section>
+        )}
+
+        {otherApps && (
+          <Section title={tr('set.otherApps')}>
+            <OtherAppsSettings />
           </Section>
         )}
 

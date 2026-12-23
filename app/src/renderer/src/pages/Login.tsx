@@ -77,14 +77,16 @@ function ForgotPasswordDialog({ serverUrl, onClose }: { serverUrl: string; onClo
   )
 }
 
-export function Login(): ReactNode {
+/** `onClose`: opened over the app because the session ended, with the account already filled in. */
+export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
   const tr = useT()
   const lastServer = useSession((s) => s.lastServerUrl)
   const login = useSession((s) => s.login)
   const restoreError = useSession((s) => s.restoreError)
   const hosted = platform.hostedOrigin
-  const [server, setServer] = useState(lastServer)
-  const [username, setUsername] = useState('')
+  const previous = useSession((s) => (onClose ? s.session : null))
+  const [server, setServer] = useState(previous?.serverUrl ?? lastServer)
+  const [username, setUsername] = useState(previous?.user.username ?? '')
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -190,6 +192,7 @@ export function Login(): ReactNode {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
+              autoFocus={Boolean(onClose)}
               required
             />
             <button
@@ -222,6 +225,11 @@ export function Login(): ReactNode {
               className="mt-3 h-12 w-full rounded-full bg-white/[0.08] text-[15px] font-semibold text-fg transition hover:bg-white/[0.14] active:scale-[0.99]"
             >
               {tr('reg.create')}
+            </button>
+          )}
+          {onClose && (
+            <button type="button" onClick={onClose} className="mt-3 h-12 w-full rounded-full text-[15px] font-semibold text-fg-muted transition hover:bg-white/[0.08] hover:text-fg">
+              {tr('session.notNow')}
             </button>
           )}
           <p className="mt-6 text-center text-xs text-fg-subtle">{tr('login.privacy')}</p>

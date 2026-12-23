@@ -34,6 +34,7 @@ import unicodedata
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
+from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -96,19 +97,24 @@ _NOISE_WORDS = (
     r"directed|clip|music\s+video|premiere|estreno|sub\s|subtitulad|explicit|"
     r"официальн|премьер|color\s+coded|full\s+song|mv\b|unreleased|adelanto|preview|snippet|\bia\b|\bai\b"
 )
-_NOISE_RE = re.compile(_NOISE_WORDS, re.I)
+NOISE_RE = re.compile(_NOISE_WORDS, re.I)
 
 # Words that mark a *version* (kept as a tag; mismatches are penalised).
-_VERSION_RE = re.compile(
+VERSION_RE = re.compile(
     r"\b(remix|rmx|slowed|sped\s*up|speed\s*up|reverb|nightcore|live|en\s+vivo|"
     r"acoustic|ac[uú]stic[oa]|instrumental|karaoke|hard-?style|phonk|"
-    r"spanish\s+version|english\s+version|versi[oó]n|edit|extended|mashup|cover)\b",
+    r"spanish\s+version|english\s+version|versi[oó]n|edit|extended|mashup|"
+    r"cover(?!\s+(?:audio|video)\b))\b",  # "(Cover Audio)" is the song over its cover art
     re.I,
 )
+# A whole part of a title that says nothing: "Artist - Song - Official Video".
+_NOISE_PART_RE = re.compile(
+    r"(?:(?:official|oficial|officiel|music|v[ií]deo(?:clip)?|audio|visuali[sz]er|lyrics?|letra|clip|hd|4k)\W*)+", re.I)
 
 _FEAT_SPLIT_RE = re.compile(r"\s+(?:feat\.?|ft\.?|featuring|con)\s+", re.I)
 _ARTIST_SPLIT_RE = re.compile(
-    r"\s*,\s*|\s+&\s+|\s+(?:x|X|y|and|vs\.?)\s+|\s*[✖❌×]\s*|\s+(?:feat\.?|ft\.?|featuring)\s+",
+    r"\s*,\s*|\s+&\s+|\s+(?:x|X|y|and|vs\.?)\s+|\s*[✖❌×]\s*|(?<=\w)\*(?=\w)|"
+    r"\s+(?:feat\.?|ft\.?|featuring)\s+",
 )
 
 _CHANNEL_RE = re.compile(
@@ -159,9 +165,9 @@ class Guess:
         return (norm(self.title), tuple(_compact(a) for a in self.artists[:2]))
 
 
-def _canonical_versions(text: str) -> list[str]:
+def canonical_versions(text: str) -> list[str]:
     out = []
-    for m in _VERSION_RE.finditer(text or ""):
+    for m in VERSION_RE.finditer(text or ""):
         v = m.group(1).lower()
         v = re.sub(r"\s+", " ", v)
         if v in ("rmx",):
@@ -197,11 +203,11 @@ def _strip_brackets(text: str) -> tuple[str, list[str], list[str]]:
         if fm:
             feats.extend(split_artists(fm.group(1)))
             return " "
-        v = _canonical_versions(inner)
+        v = canonical_versions(inner)
         if v:
             versions.extend(x for x in v if x not in versions)
             return " "
-        if _NOISE_RE.search(inner):
+        if NOISE_RE.search(inner):
             return " "
         # Unknown group, e.g. "(Shot by Ballve)" caught above, "(ROAD TO ROUTE 66)" kept
         if re.search(r"\b(19|20)\d\d\b", inner) and len(inner) < 8:
@@ -243,9 +249,9 @@ def clean_query(title: Optional[str], artist: Optional[str], album: Optional[str
     raw = re.sub(r"^\s*\d{1,3}\s*[.\-_)]\s+(?=\S)", "", raw)   # "11 - YSY A - GANAS"
     raw = re.sub(r"\.(mp3|m4a|flac|opus|ogg|wav|webm)$", "", raw, flags=re.I)
     raw = _EMOJI_RE.sub(" ", raw)
-    raw = re.sub(r"(?<!\w)#(?!\d+\b)\w+", " ", raw)                     # #hashtags (keep "#29")
+    # #hashtags after the title, not one that is the title ("Artist - #Song") nor a number ("#29")
+    raw = re.sub(r"(?<=[^\s\-–—|])\s+#(?!\d+\b)\w+", " ", raw)
     raw = re.sub(r"(?<!\w)@(\w)", r"\1", raw)                        # @Handle -> Handle
-    raw = re.sub(r"[.,]?\s+(?:prod\.?\s*(?:by)?|shot\s+by)\s*[^()\[\]|]*$", "", raw, flags=re.I)
     raw = re.sub(r"\s+", " ", raw).strip()
 
     local_artists = [] if is_channel_artist(artist) else split_artists(artist)
@@ -271,7 +277,8 @@ def clean_query(title: Optional[str], artist: Optional[str], album: Optional[str
             guesses.append(g)
 
     text, feats, versions = _strip_brackets(raw)
-    versions = versions + [v for v in _canonical_versions(text) if v not in versions]
+    text = re.sub(r"[.,]?\s+(?:prod(?:by)?\b\.?\s*(?:by\b)?|shot\s+by\b)\s*[^()\[\]|]*$", "", text, flags=re.I)
+    versions = versions + [v for v in canonical_versions(text) if v not in versions]
     text = re.sub(r"\s+", " ", text).strip()
 
     # BZRP Music Sessions: "X || BZRP Music Sessions #29/66" -> "X: Bzrp Music Sessions, Vol. 29"
@@ -287,9 +294,9 @@ def clean_query(title: Optional[str], artist: Optional[str], album: Optional[str
 
     # "| Album" / "Artist | Title" handling
     pipe_parts = [p.strip() for p in re.split(r"\s*\|+\s*", text) if p.strip()]
-    # " I EENFL" pseudo-pipe (capital I used as separator)
+    # " I EENFL" pseudo-pipe (capital I or lowercase L used as separator)
     if len(pipe_parts) == 1:
-        m = re.match(r"(.+\s-\s.+?)\s+I\s+([A-Z0-9 ]{3,})$", text)
+        m = re.match(r"(.+\s-\s.+?)\s+[Il]\s+([A-Z0-9 ]{3,})$", text)
         if m:
             pipe_parts = [m.group(1), m.group(2)]
 
@@ -304,6 +311,16 @@ def clean_query(title: Optional[str], artist: Optional[str], album: Optional[str
             bases.append((left, right, "pipe-album"))
     else:
         bases.append((text, None, "plain"))
+
+    def names_local(part: str) -> bool:
+        return any(_compact(a) in _compact(part) for a in local_artists)
+
+    def ends_in_credit(parts: list[str]) -> bool:
+        """Whether the last part is not the title: "Official Video", or whose remix it is."""
+        last = parts[-1]
+        if _NOISE_PART_RE.fullmatch(last):
+            return len(parts) > 2 or " " in last  # a song may be called "Video"
+        return bool(canonical_versions(last)) and (len(parts) > 2 or names_local(last) and not names_local(parts[0]))
 
     for base, alb, label in bases:
         # Quoted title: Kidd Keo - "Y Que Si No Hay Amor?" 2016  /  Duki "Vida Eterna"
@@ -327,16 +344,16 @@ def clean_query(title: Optional[str], artist: Optional[str], album: Optional[str
             base = _QUOTE_RE.sub(lambda m: m.group(1), base)
 
         parts = [p.strip() for p in re.split(dash_re, base) if p.strip()]
+        while len(parts) > 1 and ends_in_credit(parts):
+            base = base[:base.rindex(parts.pop())].rstrip(" -–—")
         if len(parts) >= 2:
             first, last = parts[0], parts[-1]
             mid = parts[1:-1]
             f_main, f_feats = _split_feat(first)
             l_main, l_feats = _split_feat(last)
             # Decide orientation: which side contains a known local artist?
-            first_has_local = any(_compact(a) in _compact(first) for a in local_artists) if local_artists else False
-            last_has_local = any(_compact(a) in _compact(last) for a in local_artists) if local_artists else False
             orient = ["artist-title", "title-artist"]
-            if last_has_local and not first_has_local:
+            if names_local(last) and not names_local(first):
                 orient.reverse()
             for o in orient:
                 if o == "artist-title":
@@ -411,8 +428,13 @@ def _session():
         return _SESSION
 
 
+# A host that could not be reached at all is left alone for a while: a search over
+# many songs must not spend its retries on every one of them.
+_UNREACHABLE_S = 60.0
+_unreachable: dict[str, float] = {}   # host -> until when (monotonic)
+
+
 def _host_allowed(url: str) -> bool:
-    from urllib.parse import urlparse
     u = urlparse(url)
     host = (u.hostname or "").lower()
     return u.scheme == "https" and any(host == s.lstrip(".") or host.endswith(s) for s in _ALLOWED_HOST_SUFFIXES)
@@ -421,17 +443,23 @@ def _host_allowed(url: str) -> bool:
 def _http_get(url: str, params: dict, limiter: str, *, stream: bool = False, retries: int = 4):
     if not _host_allowed(url):
         raise ValueError(f"host not allowed: {url}")
+    host = urlparse(url).hostname or ""
+    if time.monotonic() < _unreachable.get(host, 0.0):
+        raise ConnectionError(f"{host} can't be reached")
     delay = 2.0
     last_exc: Optional[Exception] = None
+    reached = False
     for attempt in range(retries):
         _LIMITERS[limiter].wait()
         try:
             r = _session().get(url, params=params, timeout=HTTP_TIMEOUT, stream=stream)
         except Exception as exc:  # network error
             last_exc = exc
-            time.sleep(delay)
-            delay *= 2
+            if attempt + 1 < retries:
+                time.sleep(delay)
+                delay *= 2
             continue
+        reached = True
         if r.status_code in (403, 429) or r.status_code >= 500:
             # iTunes answers 403 when throttled
             ra = r.headers.get("Retry-After")
@@ -443,6 +471,9 @@ def _http_get(url: str, params: dict, limiter: str, *, stream: bool = False, ret
             last_exc = RuntimeError(f"HTTP {r.status_code}")
             continue
         return r
+    if not reached:
+        logger.warning("cover_art: %s can't be reached: %s", host, last_exc)
+        _unreachable[host] = time.monotonic() + _UNREACHABLE_S
     raise last_exc or RuntimeError("request failed")
 
 
@@ -569,10 +600,10 @@ def _core_title(t: str) -> tuple[str, list[str]]:
     """Strip feat./versions/noise from a (candidate or guess) title; return (norm core, versions)."""
     t = re.sub(r"(\d+)\s*[/⧸]\s*\d+", r"\1", unicodedata.normalize("NFKC", t or ""))  # "#40/66" -> "40"
     s, _feats, versions = _strip_brackets(t)
-    versions = versions + [v for v in _canonical_versions(s) if v not in versions]
+    versions = versions + [v for v in canonical_versions(s) if v not in versions]
     s = re.split(r"\s+-\s+", s)
     # "Song - Remix" / "Song - Live" style suffixes on store titles
-    if len(s) > 1 and _canonical_versions(" ".join(s[1:])):
+    if len(s) > 1 and canonical_versions(" ".join(s[1:])):
         s = s[:1]
     s = " ".join(s)
     s, _ = _split_feat(s)
@@ -605,6 +636,11 @@ def title_similarity(a: str, b: str) -> float:
     if na != nb:
         best *= 0.55
     return min(best, 1.0)
+
+
+def same_title(a: str, b: str) -> bool:
+    """Whether two titles are the same song, whatever their version, credits and spelling."""
+    return title_similarity(_core_title(a)[0], _core_title(b)[0]) >= 0.8
 
 
 def artist_overlap(cand_artists: list[str], guess_artists: list[str], raw_text: str = "") -> float:

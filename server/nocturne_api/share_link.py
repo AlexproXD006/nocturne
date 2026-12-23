@@ -46,7 +46,6 @@ PLATFORMS = ("spotify", "appleMusic", "youtubeMusic", "youtube", "deezer", "tida
 _SPOTIFY_ID = re.compile(r"^[A-Za-z0-9]{22}$")
 
 _odesli_calls: deque[float] = deque()
-_cc_token: dict[str, Any] = {"value": None, "exp": 0.0}
 
 
 def _now_ts() -> float:
@@ -113,15 +112,6 @@ def mapped_spotify_id(track_id: str) -> Optional[str]:
     return sid if isinstance(sid, str) and _SPOTIFY_ID.match(sid) else None
 
 
-async def _cc_access_token() -> str:
-    if _cc_token["value"] and _cc_token["exp"] > _now_ts() + 30:
-        return _cc_token["value"]
-    tok = await spotify._token_request({"grant_type": "client_credentials"})
-    _cc_token["value"] = tok["access_token"]
-    _cc_token["exp"] = _now_ts() + float(tok.get("expires_in") or 3600)
-    return _cc_token["value"]
-
-
 def pick_match(items: list[dict], title: str, artist: str, duration: Optional[float]) -> Optional[str]:
     """Best Spotify search hit: same normalised title, a shared artist, duration within tolerance."""
     want_t = _norm(title)
@@ -153,8 +143,7 @@ async def search_spotify(title: str, artist: str, duration: Optional[float]) -> 
     first_artist = re.split(r",|;|&", artist or "")[0].strip()
     q = f'track:"{title}" artist:"{first_artist}"' if first_artist else f'track:"{title}"'
     try:
-        token = await _cc_access_token()
-        data = await spotify.api_get(token, "/search", {"q": q, "type": "track", "limit": 10}, retries=1)
+        data = await spotify.app_get("/search", {"q": q, "type": "track", "limit": 10}, retries=1)
     except spotify.SpotifyError as e:
         logger.info("share-link: Spotify search failed (%s)", e.status)
         return None

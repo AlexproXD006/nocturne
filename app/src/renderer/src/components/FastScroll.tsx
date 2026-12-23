@@ -1,22 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { useUi } from '../store/ui'
 import { useT } from '../i18n'
 import { formatNumber } from '../i18n/format'
 import { bubbleLabel, fractionToIndex, fractionToScrollTop, isLongList, scrollTopToFraction } from '../lib/fastScroll'
+import { scrollParent } from '../lib/scrollParent'
 import { cx } from './common'
 
 const IDLE_MS = 1500
 const THUMB_H = 56
 const INSET_TOP = 72
 const INSET_BOTTOM = 20
-
-function scrollParent(el: HTMLElement | null): HTMLElement | null {
-  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
-    const oy = getComputedStyle(p).overflowY
-    if (oy === 'auto' || oy === 'scroll') return p
-  }
-  return null
-}
 
 interface Geo {
   top: number
@@ -43,6 +37,7 @@ export function FastScroll({
   letterAt?: (index: number) => string
 }): ReactNode {
   const tr = useT()
+  const panel = useUi((u) => u.panel)
   const scroller = useRef<HTMLElement | null>(null)
   const [long, setLong] = useState(false)
   const [geo, setGeo] = useState<Geo>({ top: 0, right: 0, height: 0 })
@@ -156,7 +151,8 @@ export function FastScroll({
 
   return createPortal(
     <div
-      className="pointer-events-none fixed z-40"
+      // Beside the page there is room for the panel; in a small window it lies over it, and over this.
+      className={`pointer-events-none fixed z-40 ${panel ? 'md:max-[1199px]:hidden' : ''}`}
       style={{ top: thumbTop, left: geo.right - 44, width: 44, height: THUMB_H }}
       data-fast-scroll=""
     >

@@ -30,6 +30,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from . import mapping  # by module: they import each other
+from .names import base_title
+
 log = logging.getLogger("nocturne.spotify_catalog")
 
 DEFAULT_MUSIC_DIR = "./music"
@@ -226,18 +229,30 @@ def primary_spotify_ids(map_rows: list[dict], metas: dict[str, dict]) -> dict[st
 # Library metadata rewrite (DB only)
 # ---------------------------------------------------------------------------
 
-def metadata_change(row: dict, meta: dict) -> Optional[dict]:
-    """The tracks-row change that gives `row` Spotify's clean title/artist/album, or None."""
+def metadata_change(row: dict, meta: dict, *, known: bool = False) -> Optional[dict]:
+    """The tracks-row change that gives `row` Spotify's clean title/artist/album, or None.
+    `known`: the song was already in the library, so `meta` may describe another release of the same
+    recording (its single, say): it takes the song neither out of its album nor away from its artists."""
     title = (meta.get("name") or "").strip()
     if not title:
         return None
     artist = artists_joined(meta) or row.get("artist")
     album = (meta.get("album") or "").strip() or row.get("album")
+    if known:
+        if in_other_album(row, title, album):
+            album = row["album"]
+        if set(mapping._parse_artists(artist)) <= set(mapping._parse_artists(row.get("artist"))):
+            artist = row["artist"]
     if (title, artist, album) == (row.get("title"), row.get("artist"), row.get("album")):
         return None
     return {"track_id": row["id"], "spotify_track_id": meta.get("id"),
             "old_title": row.get("title"), "old_artist": row.get("artist"), "old_album": row.get("album"),
             "new_title": title, "new_artist": artist, "new_album": album}
+
+
+def in_other_album(row: dict, title: str, album: Optional[str]) -> bool:
+    """Whether the song is in an album other than `album`: not in none, nor in its own single."""
+    return base_title(row.get("album")) not in ("", base_title(row.get("title")), base_title(title), base_title(album))
 
 
 def record_undo(noc: sqlite3.Connection, ch: dict) -> None:
@@ -318,7 +333,6 @@ class SpotifyReader:
         self.nocturne_db = nocturne_db
         self.persist = persist_tokens
         self._user_tokens: dict[str, str] = {}
-        self._cc: Optional[str] = None
         self.track_mode: Optional[str] = None
         self.rotated_refresh_token = False
 
@@ -351,12 +365,6 @@ class SpotifyReader:
         self._user_tokens[user_id] = tok["access_token"]
         return tok["access_token"]
 
-    async def cc_token(self) -> str:
-        if self._cc is None:
-            tok = await self.sp._token_request({"grant_type": "client_credentials"})
-            self._cc = tok["access_token"]
-        return self._cc
-
     async def user_get(self, user_id: str, path: str, params: Optional[dict] = None) -> dict:
         token = await self.user_token(user_id)
         try:
@@ -368,7 +376,7 @@ class SpotifyReader:
 
     async def _get(self, mode: str, user_id: Optional[str], path: str, params: Optional[dict] = None) -> dict:
         if mode == "cc":
-            return await self.sp.api_get(await self.cc_token(), path, params)
+            return await self.sp.app_get(path, params)
         return await self.user_get(user_id, path, params)
 
     # reads --------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, History } from 'lucide-react'
-import type { Backup } from '../../api/types'
+import { Archive, History, Trash2 } from 'lucide-react'
+import type { Backup, BackupKind, BackupPart } from '../../api/types'
 import { api } from '../../services'
 import { useUi } from '../../store/ui'
 import { useResource } from '../../hooks/useResource'
@@ -10,9 +10,23 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { formatBytes, formatDateTime } from './format'
 import { startBackup, useJobs } from './useJobs'
 import { Button, Card, Chip } from './ui'
-import { useT } from '../../i18n'
+import { useT, type MessageKey } from '../../i18n'
 
 const KEY = 'admin:backups'
+
+const KIND_LABEL: Record<BackupKind, MessageKey> = {
+  manual: 'bk.kindManual',
+  auto: 'bk.kindAuto',
+  'before-restore': 'bk.kindBeforeRestore',
+  legacy: 'bk.kindLegacy'
+}
+
+type Choice = 'all' | BackupPart
+const CHOICES: { value: Choice; label: MessageKey }[] = [
+  { value: 'all', label: 'bk.partAll' },
+  { value: 'library', label: 'bk.partLibrary' },
+  { value: 'nocturne', label: 'bk.partNocturne' }
+]
 
 export function BackupsTab(): ReactNode {
   const tr = useT()
@@ -20,6 +34,8 @@ export function BackupsTab(): ReactNode {
   const { jobs, upsert } = useJobs()
   const [creating, setCreating] = useState(false)
   const [restoring, setRestoring] = useState<Backup | null>(null)
+  const [choice, setChoice] = useState<Choice>('all')
+  const [deleting, setDeleting] = useState<Backup | null>(null)
 
   // A finished backup job adds a row.
   const doneBackups = jobs.filter((j) => j.kind === 'backup' && j.status === 'done').length
@@ -68,10 +84,25 @@ export function BackupsTab(): ReactNode {
                 <p className="text-sm font-semibold tabular-nums">{formatDateTime(b.createdAt) || b.id}</p>
                 <p className="flex flex-wrap items-center gap-2 text-[13px] text-fg-muted tabular-nums">
                   {formatBytes(b.sizeBytes)}
-                  {b.label && <Chip>{b.label}</Chip>}
+                  {b.tracks != null && <span>{tr('albl.trackCount', { count: b.tracks })}</span>}
+                  {b.accounts != null && <span>{tr('bk.accounts', { count: b.accounts })}</span>}
+                  {b.kind ? <Chip>{tr(KIND_LABEL[b.kind])}</Chip> : b.label && <Chip>{b.label}</Chip>}
                 </p>
               </div>
-              <Button size="sm" icon={<History />} aria-label={tr('bk.restoreLabel', { date: formatDateTime(b.createdAt) })} onClick={() => setRestoring(b)}>
+              {b.kind === 'manual' && (
+                <Button variant="danger" className="h-11" icon={<Trash2 />} aria-label={tr('bk.deleteLabel', { date: formatDateTime(b.createdAt) })} onClick={() => setDeleting(b)}>
+                  {tr('bk.delete')}
+                </Button>
+              )}
+              <Button
+                className="h-11"
+                icon={<History />}
+                aria-label={tr('bk.restoreLabel', { date: formatDateTime(b.createdAt) })}
+                onClick={() => {
+                  setChoice('all')
+                  setRestoring(b)
+                }}
+              >
                 {tr('bk.restore')}
               </Button>
             </li>
@@ -88,14 +119,39 @@ export function BackupsTab(): ReactNode {
           message={
             <>
               {tr('bk.restoreMsg1', { strong: '\u0000', date: formatDateTime(restoring.createdAt) }).split('\u0000').flatMap((part, i) => (i === 0 ? [part] : [<strong key="s" className="text-fg">{tr('bk.restoreStrong')}</strong>, part]))}
+              {(restoring.parts?.length ?? 0) > 1 && (
+                <fieldset className="mt-3">
+                  <legend className="sr-only">{tr('bk.partLegend')}</legend>
+                  {CHOICES.map((c) => (
+                    <label key={c.value} className="flex min-h-11 cursor-pointer items-center gap-3 text-fg">
+                      <input type="radio" name="backup-part" checked={choice === c.value} onChange={() => setChoice(c.value)} className="h-4 w-4 accent-[var(--color-accent)]" />
+                      {tr(c.label)}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
             </>
           }
           onConfirm={async () => {
-            const job = await api.adminRestoreBackup(restoring.id)
+            const job = await api.adminRestoreBackup(restoring.id, choice === 'all' ? undefined : [choice])
             upsert(job)
             useUi.getState().toast(tr('bk.restoreStarted'))
           }}
           onClose={() => setRestoring(null)}
+        />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          title={tr('bk.deleteQ')}
+          tone="danger"
+          confirmLabel={tr('bk.deleteConfirm')}
+          message={tr('bk.deleteMsg', { date: formatDateTime(deleting.createdAt) })}
+          onConfirm={async () => {
+            await api.adminDeleteBackup(deleting.id)
+            resources.invalidate(KEY)
+          }}
+          onClose={() => setDeleting(null)}
         />
       )}
     </Card>

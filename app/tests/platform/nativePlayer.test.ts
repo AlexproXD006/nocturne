@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createNativePlayer, parseEvent, parseSession, parseSnapshot, type NocturneNativePlugin } from '@/platform/nativePlayer'
+import { createNativePlayer, parseEvent, parseSnapshot, type NocturneNativePlugin } from '@/platform/nativePlayer'
 
 function fakePlugin() {
   let handler: (e: unknown) => void = () => undefined
@@ -73,9 +73,12 @@ describe('parseEvent', () => {
     expect(parseEvent({ type: 'nope' })).toBeNull()
   })
 
-  it('parses a session and a snapshot defensively', () => {
-    expect(parseSession({ serverUrl: 'u', accessToken: 'a' })).toBeNull()
-    expect(parseSession({ serverUrl: 'u', accessToken: 'a', refreshToken: 'r', expiresAt: 9 })?.expiresAt).toBe(9)
+  it('keeps the waiting mark of an error only when it is set', () => {
+    expect(parseEvent({ type: 'error', message: 'lost' })).toStrictEqual({ type: 'error', message: 'lost' })
+    expect(parseEvent({ type: 'error', message: 'lost', waiting: true })).toStrictEqual({ type: 'error', message: 'lost', waiting: true })
+  })
+
+  it('parses a snapshot defensively', () => {
     expect(parseSnapshot({ items: [] })).toBeNull()
     const snap = parseSnapshot({ items: [{ uid: 'a', trackId: 't', title: 'T', duration: 10 }, { bogus: true }], index: 9, repeat: 'one' })
     expect(snap?.items).toHaveLength(1)
@@ -98,14 +101,14 @@ describe('createNativePlayer', () => {
     await vi.waitFor(() => expect(plugin.addListener).toHaveBeenCalled())
     fire({ type: 'state', status: 'paused' })
     expect(got).toEqual([{ type: 'state', status: 'paused' }])
-    await expect(n.getAuth()).resolves.toMatchObject({ accessToken: 'a' })
+    await expect(n.auth.get()).resolves.toMatchObject({ accessToken: 'a' })
     await expect(n.getSnapshot()).resolves.toBeNull()
   })
 
-  it('never rejects when the plugin is missing', async () => {
+  it('never rejects when the plugin is missing, except for the session', async () => {
     const n = createNativePlayer(Promise.reject(new Error('no plugin')))
     n.play()
-    await expect(n.getAuth()).resolves.toBeNull()
+    await expect(n.auth.get()).rejects.toThrow('no plugin')
     await expect(n.getSnapshot()).resolves.toBeNull()
   })
 })
@@ -123,5 +126,60 @@ describe('remote control bridge (plugin)', () => {
     expect(parseEvent({ type: 'remoteTransport', action: 'seek', position: 12 })).toEqual({ type: 'remoteTransport', action: 'seek', position: 12 })
     expect(parseEvent({ type: 'remoteTransport', action: 'explode' })).toBeNull()
     void fire
+  })
+})
+
+describe('native session bridge', () => {
+  const tokens = { serverUrl: 'https://s', accessToken: 'a', refreshToken: 'r', expiresAt: 5, userId: 'u', profile: '{"name":"Ana"}' }
+  const setup = (refreshAuth?: () => Promise<unknown>) => {
+    const fake = fakePlugin()
+    Object.assign(fake.plugin, refreshAuth ? { refreshAuth: vi.fn(refreshAuth) } : {})
+    return { ...fake, auth: createNativePlayer(Promise.resolve({ plugin: fake.plugin })).auth }
+  }
+
+  it('reads and writes the tokens, profile included', async () => {
+    const { plugin, auth } = setup()
+    plugin.getAuth.mockResolvedValueOnce({ session: tokens })
+    await expect(auth.get()).resolves.toEqual(tokens)
+    await auth.set(tokens)
+    expect(plugin.setAuth).toHaveBeenLastCalledWith({ session: tokens })
+    await auth.set(null)
+    expect(plugin.setAuth).toHaveBeenLastCalledWith({ session: null })
+  })
+
+  it('gives null for a malformed session and rejects when it cannot be read', async () => {
+    const { plugin, auth } = setup()
+    plugin.getAuth.mockResolvedValueOnce({ session: { serverUrl: 'https://s' } as never })
+    await expect(auth.get()).resolves.toBeNull()
+    plugin.getAuth.mockRejectedValueOnce(new Error('boom'))
+    await expect(auth.get()).rejects.toThrow('boom')
+  })
+
+  it('returns the refreshed tokens or why the session ended', async () => {
+    await expect(setup(async () => ({ session: tokens })).auth.refresh()).resolves.toEqual({ tokens })
+    await expect(setup(async () => ({ ended: 'session_revoked' })).auth.refresh()).resolves.toEqual({ ended: 'session_revoked' })
+  })
+
+  it.each([
+    ['the server is unreachable', () => Promise.reject(new Error('NETWORK'))],
+    ['the answer is malformed', async () => ({ session: { accessToken: 'a' } })],
+    ['the native module is old', undefined]
+  ])('rejects refresh as a network error when %s', async (_case, refreshAuth) => {
+    await expect(setup(refreshAuth).auth.refresh()).rejects.toMatchObject({ name: 'ApiError', code: 'network' })
+  })
+
+  it('announces new tokens and the end of the session until unsubscribed', async () => {
+    const { plugin, auth, fire } = setup()
+    const listener = vi.fn()
+    const off = auth.on(listener)
+    await vi.waitFor(() => expect(plugin.addListener).toHaveBeenCalled())
+    fire({ type: 'auth', session: tokens })
+    fire({ type: 'auth', session: {} })
+    fire({ type: 'authEnded', reason: 'account_disabled' })
+    fire({ type: 'state', status: 'playing' })
+    expect(listener.mock.calls).toEqual([[{ type: 'tokens', tokens }], [{ type: 'ended', reason: 'account_disabled' }]])
+    off()
+    fire({ type: 'authEnded', reason: 'x' })
+    expect(listener).toHaveBeenCalledTimes(2)
   })
 })

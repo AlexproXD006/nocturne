@@ -4,6 +4,7 @@ import { Download, Loader2, Share2, X } from 'lucide-react'
 import { useUi } from '../store/ui'
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { cx } from './common'
+import { useOverlay } from '../hooks/useOverlay'
 import { ensureCardFonts, loadCardImage } from '../lib/lyricCard'
 import { exportCard } from '../lib/cardExport'
 import type { ImageIntent } from '../platform'
@@ -38,6 +39,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
       return true
     })
   }, [reduced, onClose])
+  useOverlay(requestClose)
 
   useEffect(() => {
     let alive = true

@@ -8,6 +8,7 @@ import { useUi } from '../store/ui'
 import { useResource } from '../hooks/useResource'
 import type { WindowState } from '../platform'
 import { Artwork, IconButton, cx } from './common'
+import { SmartMark } from './SmartMark'
 import { UserAvatar } from './UserAvatar'
 import { Menu, useMenu } from './Menu'
 
@@ -54,7 +55,7 @@ const NAV: { route: Route; label: MessageKey; short?: MessageKey; icon: typeof H
 const ADMIN_NAV: (typeof NAV)[number] = { route: { name: 'admin' }, label: 'nav.admin', icon: ShieldCheck }
 
 function isActive(current: Route, target: Route): boolean {
-  if (target.name === 'library') return ['library', 'liked'].includes(current.name)
+  if (target.name === 'library') return ['library', 'liked', 'genre'].includes(current.name)
   return current.name === target.name
 }
 
@@ -116,7 +117,10 @@ export function Sidebar(): ReactNode {
             >
               <Artwork images={p.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-md" />
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{p.name}</span>
+                <span className="flex items-center gap-1.5 text-sm font-medium">
+                  <span className="truncate">{p.name}</span>
+                  {p.smart && <SmartMark />}
+                </span>
                 <span className="block truncate text-xs text-fg-muted">{p.owner?.name ?? t('nav.playlist')}</span>
               </span>
             </button>

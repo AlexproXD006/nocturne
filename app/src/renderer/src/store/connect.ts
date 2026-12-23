@@ -490,7 +490,8 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
       const target = get().sessions.find((s) => s.id === sessionId)
       if (!target || sessionId === get().selfId) return
       const p = deps.player.getState()
-      if (ACTIVE.has(p.status)) p.pause()
+      // An interrupted song counts as playing: moving to another device must not bring it back here.
+      if (ACTIVE.has(p.status) || p.interrupted) p.pause()
       misses = 0
       holdUntil = 0
       set({

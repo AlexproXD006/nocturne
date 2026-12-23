@@ -10,6 +10,7 @@ import {
   loadCardImage,
   schemeFor
 } from '../lib/lyricCard'
+import { useOverlay } from '../hooks/useOverlay'
 import { exportCard } from '../lib/cardExport'
 import { storyColorsOf } from '../lib/cardColors'
 import { InstagramStoryButton } from './InstagramStoryButton'
@@ -52,6 +53,7 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
       return true
     })
   }, [reduced, onClose])
+  useOverlay(requestClose)
 
   // Load the album art once (best-effort; null on CORS failure).
   useEffect(() => {

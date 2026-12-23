@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from .auth import require_user
-from .mapping import track_to_wire
+from .mapping import tracks_to_wire
 from . import playlists as pl
+from . import smart_playlists as smart
 
 import database as nova_db  # NOVA's database module (sys.path set by playlists.py)
 
@@ -31,7 +32,24 @@ def _not_found() -> HTTPException:
     return _err(404, "not_found", "Playlist not found.")
 
 
+def _smart(playlist_id: str, account: dict) -> dict:
+    row = smart.get(playlist_id, account["id"])
+    if not row:
+        raise _not_found()  # only its owner knows it exists, admins included
+    return row
+
+
+def _clean_rules(rules: Any) -> dict:
+    try:
+        return smart.check_rules(rules)
+    except smart.RulesError as exc:
+        raise _err(400, "bad_rules", str(exc))
+
+
 def _load(playlist_id: str, account: dict, *, edit: bool = False) -> tuple[dict, Optional[dict]]:
+    if smart.is_smart(playlist_id):  # whatever gets here would change its songs or share it
+        _smart(playlist_id, account)
+        raise _err(409, "smart_playlist", "A smart playlist fills itself: its songs can't be changed or shared.")
     row = nova_db.get_playlist(playlist_id)
     if not row:
         raise _not_found()
@@ -51,8 +69,9 @@ def _detail(playlist_id: str, account: dict) -> dict:
     liked = _liked_set(account["id"])
     tracks = nova_db.get_playlist_tracks(playlist_id)
     added = {e: at for e, _, at in pl.playlist_entries_full(playlist_id)}
-    obj["tracks"] = [dict(track_to_wire(t, liked=t["id"] in liked), entryId=t["entry_id"],
-                          **({"addedAt": added[t["entry_id"]]} if added.get(t["entry_id"]) else {})) for t in tracks]
+    obj["tracks"] = [dict(wire, entryId=t["entry_id"],
+                          **({"addedAt": added[t["entry_id"]]} if added.get(t["entry_id"]) else {}))
+                     for t, wire in zip(tracks, tracks_to_wire(tracks, liked))]
     obj["trackCount"] = len(tracks)
     return obj
 
@@ -106,6 +125,8 @@ async def list_playlists(
 @router.get("/playlists/{playlist_id}")
 @router.get("/library/playlists/{playlist_id}")
 async def get_playlist(playlist_id: str, account: dict = Depends(require_user)):
+    if smart.is_smart(playlist_id):
+        return await asyncio.to_thread(smart.detail, account, _smart(playlist_id, account))
     _load(playlist_id, account)
     return await asyncio.to_thread(_detail, playlist_id, account)
 
@@ -118,11 +139,18 @@ class CreateBody(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     trackIds: Optional[list] = None
+    rules: Optional[Any] = None
 
 
 class PatchBody(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    rules: Optional[Any] = None
+
+
+class PreviewBody(BaseModel):
+    rules: Optional[Any] = None
+    id: Optional[str] = None
 
 
 class TrackIdsBody(BaseModel):
@@ -143,15 +171,37 @@ class ReorderBody(BaseModel):
 async def create_playlist(body: CreateBody, account: dict = Depends(require_user)):
     name = _clean_name(body.name)
     desc = _clean_description(body.description)
+    if body.rules is not None:
+        if body.trackIds is not None:
+            raise _err(400, "bad_request", "Send rules or trackIds, not both.")
+        rules = _clean_rules(body.rules)
+        smart_row = await asyncio.to_thread(smart.create, account["id"], name, desc, rules)
+        if not smart_row:
+            raise _err(409, "limit_reached", f"At most {smart.MAX_PER_ACCOUNT} smart playlists per account.")
+        return await asyncio.to_thread(smart.detail, account, smart_row)
     ids = _clean_ids(body.trackIds, required=False)
     row = await asyncio.to_thread(pl.create, name, account["id"], desc, ids)
     return await asyncio.to_thread(_detail, row["id"], account)
 
 
+@router.post("/smart-playlists/preview")
+async def preview_smart_playlist(body: PreviewBody, account: dict = Depends(require_user)):
+    rules = _clean_rules(body.rules)
+    return await asyncio.to_thread(smart.preview, account, rules, body.id)
+
+
 @router.patch("/playlists/{playlist_id}")
 async def update_playlist(playlist_id: str, body: PatchBody, account: dict = Depends(require_user)):
-    _load(playlist_id, account, edit=True)
     fields = body.model_fields_set if hasattr(body, "model_fields_set") else body.__fields_set__
+    if smart.is_smart(playlist_id):
+        _smart(playlist_id, account)
+        await asyncio.to_thread(
+            smart.update, playlist_id, account["id"],
+            name=_clean_name(body.name) if "name" in fields else None,
+            description=_clean_description(body.description), set_description="description" in fields,
+            rules=_clean_rules(body.rules) if "rules" in fields else None)
+        return (await asyncio.to_thread(smart.summaries, account, [_smart(playlist_id, account)]))[0]
+    _load(playlist_id, account, edit=True)
     if "name" in fields:
         await asyncio.to_thread(pl.rename, playlist_id, _clean_name(body.name))
     if "description" in fields:
@@ -164,6 +214,10 @@ async def update_playlist(playlist_id: str, body: PatchBody, account: dict = Dep
 
 @router.delete("/playlists/{playlist_id}", status_code=204)
 async def delete_playlist(playlist_id: str, account: dict = Depends(require_user)):
+    if smart.is_smart(playlist_id):
+        _smart(playlist_id, account)
+        await asyncio.to_thread(smart.delete, playlist_id, account["id"])
+        return Response(status_code=204)
     _load(playlist_id, account, edit=True)
     await asyncio.to_thread(pl.delete, playlist_id)
     return Response(status_code=204)

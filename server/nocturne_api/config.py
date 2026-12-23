@@ -62,6 +62,9 @@ _public_url_is_https: bool = PUBLIC_URL.startswith("https://")
 _music_dir = _optional("MUSIC_DIR", "./music")
 DB_PATH: str = _optional("NOCTURNE_DB_PATH", str(Path(_music_dir) / "nocturne.db"))
 
+# Ask Deezer's public API for album order, years and genres (catalog_sync.py).
+CATALOG_ONLINE: bool = _bool("NOCTURNE_CATALOG_ONLINE", True)
+
 # ── Directories ────────────────────────────────────────────────────────────────
 DATA_DIR: str = _optional("NOCTURNE_DATA_DIR", str(Path(_music_dir) / ".nocturne_data"))
 WEB_DIR: str = _optional("NOCTURNE_WEB_DIR", "/opt/nocturne/web")
@@ -101,6 +104,8 @@ TRUSTED_PROXIES: list[str] = [
 # ── Token lifetimes ────────────────────────────────────────────────────────────
 ACCESS_TOKEN_TTL: int = 900          # 15 min
 REFRESH_TOKEN_TTL: int = 30 * 86400  # 30 days
+# A used refresh token is still honoured this long (concurrent refreshes of one app).
+REFRESH_GRACE_S: int = int(_optional("NOCTURNE_REFRESH_GRACE", "30"))
 
 # ── Cookie security ────────────────────────────────────────────────────────────
 # Set Secure flag on cookies when public URL is HTTPS
@@ -111,10 +116,6 @@ HSTS_ENABLED: bool = _bool("NOCTURNE_HSTS", default=True)
 
 # ── Jobs ───────────────────────────────────────────────────────────────────────
 MAX_JOBS: int = int(_optional("NOCTURNE_MAX_JOBS", "2"))
-
-# ── Legacy API ─────────────────────────────────────────────────────────────────
-LEGACY_API_MODE: str = _optional("NOVA_LEGACY_API", "off")  # "off" | "internal"
-LEGACY_INTERNAL_PORT: int = int(_optional("NOVA_INTERNAL_PORT", "8001"))
 
 # ── Music root (for path containment checks) ──────────────────────────────────
 MUSIC_ROOT: str = str(Path(_music_dir).resolve())

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Archive, Bug, Database, FileText, LayoutDashboard, ListChecks, Plus, Users } from 'lucide-react'
+import { Archive, Bug, Database, FileText, LayoutDashboard, ListChecks, Plus, Sparkles, Users } from 'lucide-react'
 import { useSession } from '../../services'
 import { isAdmin } from '../../store/session'
 import { useNav, type AdminTab } from '../../store/nav'
@@ -8,6 +8,7 @@ import { Tabs, panelDomId, tabDomId, type TabDef } from '../../components/Tabs'
 import { Page } from '../Page'
 import { AddMusicTab } from './AddMusicTab'
 import { BackupsTab } from './BackupsTab'
+import { CleanupTab } from './CleanupTab'
 import { DiagnosticsTab } from './DiagnosticsTab'
 import { JobsTab } from './JobsTab'
 import { LibraryTab } from './LibraryTab'
@@ -22,16 +23,13 @@ const TABS: (Omit<TabDef<AdminTab>, 'label'> & { label: MessageKey })[] = [
   { id: 'add', label: 'adm.tab.add', icon: <Plus /> },
   { id: 'jobs', label: 'adm.tab.jobs', icon: <ListChecks /> },
   { id: 'library', label: 'adm.tab.library', icon: <Database /> },
+  { id: 'cleanup', label: 'adm.tab.cleanup', icon: <Sparkles /> },
   { id: 'lyrics', label: 'adm.tab.lyrics', icon: <FileText /> },
   { id: 'users', label: 'adm.tab.users', icon: <Users /> },
   { id: 'backups', label: 'adm.tab.backups', icon: <Archive /> },
   { id: 'diagnostics', label: 'adm.tab.diagnostics', icon: <Bug /> }
 ]
 const PREFIX = 'admin'
-
-function isTab(v: unknown): v is AdminTab {
-  return TABS.some((t) => t.id === v)
-}
 
 function JobsBadge(): ReactNode {
   const tr = useT()
@@ -48,6 +46,7 @@ export function AdminPage(): ReactNode {
   const tr = useT()
   const allowed = useSession(isAdmin)
   const server = useSession((s) => s.server)
+  const cleanup = useSession((s) => s.server?.capabilities?.cleanup === true)
   const route = useNav((s) => s.route)
   const replace = useNav((s) => s.replace)
 
@@ -60,7 +59,8 @@ export function AdminPage(): ReactNode {
   }
 
   const requested = route.name === 'admin' ? route.tab : undefined
-  const tab: AdminTab = isTab(requested) ? requested : 'overview'
+  const tabs = TABS.filter((t) => t.id !== 'cleanup' || cleanup)
+  const tab: AdminTab = tabs.find((t) => t.id === requested)?.id ?? 'overview'
   const select = (t: AdminTab): void => replace({ name: 'admin', tab: t })
 
   return (
@@ -75,7 +75,7 @@ export function AdminPage(): ReactNode {
       </header>
       <div className="mb-5 flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <Tabs tabs={TABS.map((x) => ({ ...x, label: tr(x.label) }))} value={tab} onChange={select} label={tr('adm.sections')} idPrefix={PREFIX} />
+          <Tabs tabs={tabs.map((x) => ({ ...x, label: tr(x.label) }))} value={tab} onChange={select} label={tr('adm.sections')} idPrefix={PREFIX} />
         </div>
         <JobsBadge />
       </div>
@@ -84,6 +84,7 @@ export function AdminPage(): ReactNode {
         {tab === 'add' && <AddMusicTab />}
         {tab === 'jobs' && <JobsTab />}
         {tab === 'library' && <LibraryTab />}
+        {tab === 'cleanup' && <CleanupTab />}
         {tab === 'lyrics' && <LyricsTab />}
         {tab === 'users' && <UsersTab />}
         {tab === 'backups' && <BackupsTab />}

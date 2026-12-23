@@ -391,3 +391,78 @@ def test_clean_unbracketed_credits_hashtags_and_track_numbers():
     s, _ = ca.score(_cand("Eladio Carrion: Bzrp Music Sessions, Vol. 40/66", ["Bizarrap"], 164), g, 171,
                     "Eladio Carrión || BZRP Music Sessions #40/66")
     assert ca.decide(s) == ca.DECISION_APPLY
+
+
+def test_clean_titles_that_look_like_noise():
+    assert _has(ca.clean_query("DUKI*C.R.O - #FVCKLUV 💔 (PROD BY. YS.BLES)", "Duki")[:1], "#FVCKLUV", "Duki")
+    assert _first("#Ysya2020 Vol. 1", "YSY A").title == "#Ysya2020 Vol. 1"
+    g = _first("Arcangel - Pa Que La Pases Bien - OFFICIAL VIDEO", "Arcangel Tube")
+    assert (g.title, g.artists[0]) == ("Pa Que La Pases Bien", "Arcangel")
+    assert _first("Judas - Official Video", "Lady Gaga").title == "Judas"
+    assert _has(ca.clean_query("India.Arie - Video", "India.Arie")[:1], "Video", "India.Arie")
+    assert _first("WORK - SCXLVRY X DUKI PROD. 808GOD (SHOT BY PATON)", "SCXLVRY").artists == ["SCXLVRY", "DUKI"]
+    for title, artist in (("Kaysha - Going On - ProdByAbnormal Jersey Remix", "Kaysha"),
+                          ("Going On - ProdByAbnormal Jersey Remix", "Kaysha, ProdByAbnormal")):
+        g = _first(title, artist)
+        assert (g.title, g.artists[0], g.versions) == ("Going On", "Kaysha", ["remix"])
+    assert _first("Cyril Kamer, RVFV - Bandido Remix", "Cyril Kamer").title == "Bandido Remix"
+    g = _first("OMAR COURTZ x DE LA ROSE  - QUE VAS HACER HOY  ? (Visualizer) l PRIMERA MUSA", "Omar Courtz ")
+    assert (g.title, g.artists, g.album_hint) == ("QUE VAS HACER HOY ?", ["OMAR COURTZ", "DE LA ROSE"], "PRIMERA MUSA")
+    assert _first("Luar La L - Giuseppe (Cover Video)", "SinfonicoTV").versions == []
+    assert _first("Band - Song (Cover)", "Band").versions == ["cover"]
+
+
+def test_same_title():
+    assert ca.same_title("No me Llores", "No Me Llores (Remix)")
+    assert ca.same_title("Diablita", "Diablita (feat. Anuel AA & Baby Rasta)")
+    assert not ca.same_title("Ozuna & Juanka", "Si Te Dejas Llevar")
+
+
+class _Network:
+    """A session that answers what it is told, and a clock that only moves when somebody sleeps."""
+
+    def __init__(self, monkeypatch, *answers):
+        self.answers, self.asked, self.now = list(answers), 0, 1000.0
+        monkeypatch.setattr(ca, "_session", lambda: self)
+        monkeypatch.setattr(ca, "_unreachable", {})
+        monkeypatch.setattr(ca.time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(ca.time, "sleep", self.sleep)
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def get(self, url, **_):
+        self.asked += 1
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return _Resp(b"{}", answer)
+
+
+def test_a_host_out_of_reach_is_left_alone_for_a_while(monkeypatch):
+    net = _Network(monkeypatch, OSError("no route"))
+    start = net.now
+    with pytest.raises(OSError):
+        ca._http_get("https://api.deezer.com/search", {}, "deezer")
+    assert net.asked == 4 and net.now - start < 20
+    for _ in range(50):
+        with pytest.raises(ConnectionError):
+            ca._http_get("https://api.deezer.com/search", {}, "deezer")
+    assert net.asked == 4
+    net.now += ca._UNREACHABLE_S + 1
+    net.answers = [200]
+    assert ca._http_get("https://api.deezer.com/search", {}, "deezer").status_code == 200
+
+
+def test_a_host_that_answers_badly_is_not_given_up_on(monkeypatch):
+    net = _Network(monkeypatch, 403)
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            ca._http_get("https://itunes.apple.com/search", {}, "itunes")
+    assert net.asked == 8
+
+
+def test_one_failed_attempt_is_only_retried(monkeypatch):
+    net = _Network(monkeypatch, OSError("reset"), 200)
+    assert ca._http_get("https://api.deezer.com/search", {}, "deezer").status_code == 200
+    assert net.asked == 2 and ca._unreachable == {}

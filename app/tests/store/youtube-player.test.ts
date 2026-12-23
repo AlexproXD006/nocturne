@@ -51,7 +51,7 @@ describe('streamed (YouTube) items in the player', () => {
   it('android: the native queue carries the yt: id (the service resolves /v1/tracks/yt:<id>/stream to a signed m4a URL), never a JS-resolved URL', async () => {
     const n = {
       setQueue: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(), setVolume: vi.fn(), setRepeat: vi.fn(), setShuffle: vi.fn(),
-      setPauseAtEnd: vi.fn(), stop: vi.fn(), setLiked: vi.fn(), setAuth: vi.fn(), getAuth: vi.fn(async () => null), setLyricsInCar: vi.fn(),
+      setPauseAtEnd: vi.fn(), stop: vi.fn(), setLiked: vi.fn(), auth: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), refresh: vi.fn(), on: vi.fn(() => () => undefined) }, setLyricsInCar: vi.fn(),
       getSnapshot: vi.fn(async () => null), on: vi.fn(() => () => undefined)
     } as unknown as NativePlayer & { setQueue: ReturnType<typeof vi.fn> }
     const resolveStream = vi.fn()

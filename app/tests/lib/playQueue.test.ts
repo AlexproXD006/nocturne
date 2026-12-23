@@ -15,6 +15,9 @@ function make(send = vi.fn(async () => undefined), owner = 'u1', now = () => Dat
   return { q, send, ownerRef }
 }
 
+/** An error Nocturne itself answered with. */
+const fromNocturne = (code: 'not_found', status: number): ApiError => Object.assign(new ApiError(code, 'x', status), { genuine: true })
+
 describe('qualifies / newPlayId', () => {
   it('counts 30 s or half the track', () => {
     expect(qualifies(30, 200)).toBe(true)
@@ -79,9 +82,20 @@ describe('play queue', () => {
       await q.flush()
       expect(q.list()).toHaveLength(2)
     }
-    send.mockReset().mockRejectedValueOnce(new ApiError('not_found', 'gone', 404)).mockResolvedValue(undefined)
+    send.mockReset().mockRejectedValueOnce(fromNocturne('not_found', 404)).mockResolvedValue(undefined)
     await q.flush()
     expect(send).toHaveBeenCalledTimes(2)
+    expect(q.list()).toEqual([])
+  })
+
+  it.each([400, 403, 404])('keeps the entry when the %i is not from Nocturne', async (status) => {
+    const send = vi.fn().mockRejectedValue(ApiError.fromStatus(status))
+    const { q } = make(send)
+    q.complete(play('a'))
+    await q.flush()
+    expect(q.list()).toHaveLength(1)
+    send.mockResolvedValue(undefined)
+    await q.flush()
     expect(q.list()).toEqual([])
   })
 

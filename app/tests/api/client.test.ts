@@ -21,6 +21,7 @@ interface Harness {
   fetch: FakeFetch
   session: { current: StoredSession | null }
   setSession: ReturnType<typeof vi.fn>
+  onSessionEnd: ReturnType<typeof vi.fn>
   clock: { t: number }
 }
 
@@ -30,9 +31,13 @@ function harness(fetch: FakeFetch, over: Partial<StoredSession> | null = {}, tim
   const setSession = vi.fn((s: StoredSession | null) => {
     session.current = s
   })
-  const client = new ApiClient({ getSession: () => session.current, setSession, fetch, now: () => clock.t, timeoutMs })
-  return { client, fetch, session, setSession, clock }
+  const onSessionEnd = vi.fn()
+  const client = new ApiClient({ getSession: () => session.current, setSession, onSessionEnd, fetch, now: () => clock.t, timeoutMs })
+  return { client, fetch, session, setSession, onSessionEnd, clock }
 }
+
+/** Nocturne's own 401: a JSON body with a `code`. */
+const expired = (): Response => jsonResponse({ code: 'token_expired', message: 'Session expired or revoked.' }, { status: 401 })
 
 async function rejection(p: Promise<unknown>): Promise<ApiError> {
   try {
@@ -161,7 +166,7 @@ describe('error mapping', () => {
     [400, 'bad_request'],
     [422, 'bad_request']
   ])('maps %i to %s without retrying', async (status, code) => {
-    const f = fakeFetch(() => jsonResponse({ message: 'server says no' }, { status }))
+    const f = fakeFetch(() => jsonResponse({ code: 'error', message: 'server says no' }, { status }))
     const { client } = harness(f)
     const err = await rejection(client.me())
     expect(err.code).toBe(code)
@@ -171,7 +176,7 @@ describe('error mapping', () => {
   })
 
   it('reads the message from `error` when `message` is absent', async () => {
-    const { client } = harness(fakeFetch(() => jsonResponse({ error: 'bad thing' }, { status: 400 })))
+    const { client } = harness(fakeFetch(() => jsonResponse({ code: 'error', error: 'bad thing' }, { status: 400 })))
     expect((await rejection(client.me())).message).toBe('bad thing')
   })
 
@@ -406,7 +411,7 @@ describe('token refresh', () => {
   })
 
   it('on 401 refreshes once and retries with the new token', async () => {
-    const f = scriptedFetch([jsonResponse({}, { status: 401 }), refreshed(), jsonResponse({ id: 'u1' })])
+    const f = scriptedFetch([expired(), refreshed(), jsonResponse({ id: 'u1' })])
     const h = harness(f)
     await expect(h.client.me()).resolves.toEqual({ id: 'u1' })
     expect(f.calls.map((c) => c.url.replace(BASE, ''))).toEqual(['/v1/me', '/v1/auth/refresh', '/v1/me'])
@@ -415,14 +420,14 @@ describe('token refresh', () => {
   })
 
   it('retries a POST after 401 refresh with the same body', async () => {
-    const f = scriptedFetch([jsonResponse({}, { status: 401 }), refreshed(), emptyResponse()])
+    const f = scriptedFetch([expired(), refreshed(), emptyResponse()])
     await harness(f).client.request('POST', '/v1/thing', { body: { n: 1 } })
     expect(f.calls[2]!.body).toEqual({ n: 1 })
     expect(f.calls[2]!.method).toBe('POST')
   })
 
   it('does not loop when the retry is also unauthorized', async () => {
-    const f = scriptedFetch([jsonResponse({}, { status: 401 }), refreshed(), jsonResponse({}, { status: 401 })])
+    const f = scriptedFetch([expired(), refreshed(), expired()])
     const h = harness(f)
     expect((await rejection(h.client.me())).code).toBe('unauthorized')
     expect(f.calls).toHaveLength(3)
@@ -453,7 +458,7 @@ describe('token refresh', () => {
         await new Promise((r) => setTimeout(r, 10))
         return refreshed()
       }
-      return c.headers.Authorization === 'Bearer access-2' ? jsonResponse({ ok: true }) : jsonResponse({}, { status: 401 })
+      return c.headers.Authorization === 'Bearer access-2' ? jsonResponse({ ok: true }) : expired()
     })
     vi.useFakeTimers()
     const h = harness(f)
@@ -472,21 +477,48 @@ describe('token refresh', () => {
     expect(f.calls[1]!.body).toEqual({ refreshToken: 'refresh-2' })
   })
 
-  it.each([401, 400, 403])('signs out when the refresh endpoint answers %i', async (status) => {
-    const f = scriptedFetch([jsonResponse({}, { status: 401 }), jsonResponse({}, { status })])
+  it('ends the session when Nocturne refuses the refresh', async () => {
+    const f = scriptedFetch([expired(), expired()])
     const h = harness(f)
     const err = await rejection(h.client.me())
     expect(err.code).toBe('unauthorized')
     expect(err.message).toMatch(/sign in again/i)
-    expect(h.setSession).toHaveBeenCalledExactlyOnceWith(null)
-    expect(h.session.current).toBeNull()
+    expect(h.onSessionEnd).toHaveBeenCalledExactlyOnceWith('expired')
+    expect(h.setSession).not.toHaveBeenCalled()
   })
 
-  it('signs out when the preemptive refresh is rejected', async () => {
+  it.each([401, 400, 403])('keeps the session when something else answers the refresh with %i', async (status) => {
+    const f = scriptedFetch([expired(), jsonResponse({}, { status })])
+    const h = harness(f)
+    const err = await rejection(h.client.me())
+    expect(err).toMatchObject({ code: 'bad_response', status })
+    expect(h.onSessionEnd).not.toHaveBeenCalled()
+    expect(h.session.current).not.toBeNull()
+  })
+
+  it.each([
+    [400, 'bad_request'],
+    [401, 'unauthorized'],
+    [403, 'forbidden'],
+    [407, 'bad_request'],
+    [511, 'server']
+  ])('a %i that is not from Nocturne says so, keeping status and code', async (status, code) => {
+    const foreign = (): Response => textResponse('<html>portal</html>', { status })
+    const err = await rejection(ServerApi.register(BASE, { username: 'a', password: 'b', displayName: 'A' } as never, fakeFetch(foreign)))
+    expect(err).toMatchObject({ status, code, genuine: false, message: 'That answer did not come from your server. The network may be blocking it.' })
+  })
+
+  it('does not refresh on a 401 that is not from Nocturne', async () => {
     const f = scriptedFetch([jsonResponse({}, { status: 401 })])
+    expect((await rejection(harness(f).client.me())).code).toBe('unauthorized')
+    expect(f.calls).toHaveLength(1)
+  })
+
+  it('ends the session when the preemptive refresh is rejected', async () => {
+    const f = scriptedFetch([expired()])
     const h = harness(f, { expiresAt: NOW - 1 })
     expect((await rejection(h.client.me())).code).toBe('unauthorized')
-    expect(h.session.current).toBeNull()
+    expect(h.onSessionEnd).toHaveBeenCalledOnce()
     expect(f.calls).toHaveLength(1)
   })
 
@@ -797,8 +829,9 @@ function cookieHarness(fetch: FakeFetch, over: Partial<StoredSession> | null = {
   const setSession = vi.fn((s: StoredSession | null) => {
     session.current = s
   })
-  const client = new ApiClient({ getSession: () => session.current, setSession, fetch, now: () => clock.t, cookieSession: true })
-  return { client, fetch, session, setSession, clock }
+  const onSessionEnd = vi.fn()
+  const client = new ApiClient({ getSession: () => session.current, setSession, onSessionEnd, fetch, now: () => clock.t, cookieSession: true })
+  return { client, fetch, session, setSession, onSessionEnd, clock }
 }
 
 describe('cookie session mode', () => {
@@ -826,7 +859,7 @@ describe('cookie session mode', () => {
 
   it('refreshes by posting {} (no token) and accepts the empty refresh token', async () => {
     const f = scriptedFetch([
-      jsonResponse({}, { status: 401 }),
+      expired(),
       jsonResponse(wireSession({ accessToken: 'access-2', refreshToken: '' })),
       jsonResponse({ id: 'u1' })
     ])
@@ -841,11 +874,11 @@ describe('cookie session mode', () => {
     expect(f.calls[2]!.headers.Authorization).toBe('Bearer access-2')
   })
 
-  it('a rejected cookie refresh signs out', async () => {
-    const f = scriptedFetch([jsonResponse({}, { status: 401 }), jsonResponse({}, { status: 401 })])
+  it('a rejected cookie refresh ends the session', async () => {
+    const f = scriptedFetch([expired(), expired()])
     const h = cookieHarness(f)
     expect((await rejection(h.client.me())).code).toBe('unauthorized')
-    expect(h.setSession).toHaveBeenCalledWith(null)
+    expect(h.onSessionEnd).toHaveBeenCalledWith('expired')
   })
 
   it('logout posts {} with the session header', async () => {
@@ -859,7 +892,7 @@ describe('cookie session mode', () => {
   })
 
   it('non-cookie refresh rejects an empty refresh token from the server', async () => {
-    const f = scriptedFetch([jsonResponse({}, { status: 401 }), jsonResponse(wireSession({ refreshToken: '' }))])
+    const f = scriptedFetch([expired(), jsonResponse(wireSession({ refreshToken: '' }))])
     const h = harness(f)
     expect((await rejection(h.client.me())).code).toBe('bad_response')
     expect(h.session.current!.refreshToken).toBe('refresh-1')
@@ -1019,10 +1052,21 @@ describe('admin endpoints', () => {
     expect(await call((c) => c.adminRestoreBackup('b/1'), jsonResponse({}, { status: 202 }))).toMatchObject({
       method: 'POST', path: '/v1/admin/backups/b%2F1/restore', body: { confirm: true }
     })
+    expect(await call((c) => c.adminRestoreBackup('b1', ['library']), jsonResponse({}, { status: 202 }))).toMatchObject({
+      body: { confirm: true, parts: ['library'] }
+    })
+    expect(await call((c) => c.adminDeleteBackup('b/1'), emptyResponse())).toMatchObject({
+      method: 'DELETE', path: '/v1/admin/backups/b%2F1', body: { confirm: true }
+    })
+  })
+
+  it('adminHiddenTracks / adminRestoreTrack', async () => {
+    expect(await call((c) => c.adminHiddenTracks({ offset: 50 }))).toMatchObject({ method: 'GET', path: '/v1/admin/library/hidden' })
+    expect(await call((c) => c.adminRestoreTrack('t/1'))).toMatchObject({ method: 'POST', path: '/v1/admin/library/hidden/t%2F1/restore' })
   })
 
   it('admin 403 maps to forbidden with the server message and is not retried', async () => {
-    const f = fakeFetch(() => jsonResponse({ message: 'Admins only.' }, { status: 403 }))
+    const f = fakeFetch(() => jsonResponse({ code: 'error', message: 'Admins only.' }, { status: 403 }))
     const err = await rejection(harness(f).client.adminStats())
     expect(err.code).toBe('forbidden')
     expect(err.message).toBe('Admins only.')
@@ -1195,7 +1239,7 @@ describe('adminUpload', () => {
 
   it('on 401 refreshes once and retries with the new token', async () => {
     const f = scriptedFetch([jsonResponse(wireSession({ accessToken: 'access-2', refreshToken: 'refresh-2' }))])
-    FakeXHR.script.push((x) => x.respond(401, { message: 'expired' }), (x) => x.respond(201, TRACK))
+    FakeXHR.script.push((x) => x.respond(401, { code: 'token_expired', message: 'expired' }), (x) => x.respond(201, TRACK))
     const h = harness(f)
     await expect(h.client.adminUpload(blob(), 'x.mp3')).resolves.toEqual(TRACK)
     expect(FakeXHR.instances.map((x) => x.headers.Authorization)).toEqual(['Bearer access-1', 'Bearer access-2'])
@@ -1204,18 +1248,18 @@ describe('adminUpload', () => {
 
   it('does not loop when the retry is unauthorized too', async () => {
     const f = scriptedFetch([jsonResponse(wireSession({ accessToken: 'access-2', refreshToken: 'refresh-2' }))])
-    FakeXHR.script.push((x) => x.respond(401, {}), (x) => x.respond(401, {}))
+    FakeXHR.script.push((x) => x.respond(401, { code: 'token_expired' }), (x) => x.respond(401, { code: 'token_expired' }))
     const err = await rejection(harness(f).client.adminUpload(blob(), 'x.mp3'))
     expect(err.code).toBe('unauthorized')
     expect(FakeXHR.instances).toHaveLength(2)
   })
 
-  it('signs out when the refresh after a 401 is rejected', async () => {
-    const f = scriptedFetch([jsonResponse({}, { status: 401 })])
-    FakeXHR.script.push((x) => x.respond(401, {}))
+  it('ends the session when the refresh after a 401 is rejected', async () => {
+    const f = scriptedFetch([expired()])
+    FakeXHR.script.push((x) => x.respond(401, { code: 'token_expired' }))
     const h = harness(f)
     expect((await rejection(h.client.adminUpload(blob(), 'x.mp3'))).code).toBe('unauthorized')
-    expect(h.setSession).toHaveBeenCalledWith(null)
+    expect(h.onSessionEnd).toHaveBeenCalledOnce()
   })
 
   it('does not retry non-auth errors', async () => {

@@ -3,9 +3,8 @@ Autoplay / radio: library tracks similar to a seed track, for the user's
 "Autoplay similar songs" setting. Pure scoring helpers + a DB-backed entry
 point. GET /v1/radio lives in routes_radio.py.
 
-Signals (library.db has no genre/year/album-artist columns on all installs, so
-those are used only when the columns exist): same artist / featured artists,
-same album, genre/year/album-artist when present, mood, playlist
+Signals: same artist / featured artists, same album, genre/year/album-artist
+when the catalogue knows them (catalog.enrich), mood, playlist
 co-occurrence, listening-session co-occurrence (v1_plays), likes, and a penalty
 for tracks played recently.
 """
@@ -17,6 +16,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
+from . import catalog
 from .mapping import _parse_artists
 
 SESSION_WINDOW = timedelta(minutes=30)
@@ -28,13 +28,28 @@ def _lc(s: Optional[str]) -> str:
     return (s or "").strip().casefold()
 
 
+def artist_names(row: dict) -> list[str]:
+    """Those of the catalogue (catalog.enrich) when the row has them."""
+    return row["artists"] if "artists" in row else _parse_artists(row.get("artist"))
+
+
 def artist_set(row: dict) -> set[str]:
-    return {a.casefold() for a in _parse_artists(row.get("artist"))}
+    return {a.casefold() for a in artist_names(row)}
 
 
 def primary_artist(row: dict) -> str:
-    names = _parse_artists(row.get("artist"))
+    names = artist_names(row)
     return names[0].casefold() if names else ""
+
+
+def _same_album(a: dict, b: dict) -> bool:
+    if a.get("album_id") and b.get("album_id"):
+        return a["album_id"] == b["album_id"]
+    return bool(_lc(a.get("album"))) and _lc(a.get("album")) == _lc(b.get("album"))
+
+
+def _genres(row: dict) -> set[str]:
+    return {_lc(g) for g in row.get("genres") or [row.get("genre")] if g}
 
 
 def _year(row: dict) -> Optional[int]:
@@ -55,11 +70,11 @@ def score_track(seed: dict, cand: dict, *, playlist_co: int = 0, play_co: int = 
         s += 5.0
     elif sa & ca:
         s += 3.0  # featured / shared artist
-    if _lc(seed.get("album")) and _lc(seed.get("album")) == _lc(cand.get("album")):
+    if _same_album(seed, cand):
         s += 2.0
     if _lc(seed.get("album_artist")) and _lc(seed.get("album_artist")) == _lc(cand.get("album_artist")):
         s += 1.5
-    if _lc(seed.get("genre")) and _lc(seed.get("genre")) == _lc(cand.get("genre")):
+    if _genres(seed) & _genres(cand):
         s += 2.0
     ys, yc = _year(seed), _year(cand)
     if ys and yc and abs(ys - yc) <= 3:
@@ -169,6 +184,7 @@ def similar_tracks(account: dict, seed_id: str, limit: int, exclude: set[str],
                 pls.setdefault(r["playlist_id"], []).append(r["track_id"])
     finally:
         conn.close()
+    catalog.enrich([seed, *cands])
     with connect() as c2:
         liked = {r["track_id"] for r in c2.execute(
             "SELECT track_id FROM v1_likes WHERE user_id=?", (account["id"],))}

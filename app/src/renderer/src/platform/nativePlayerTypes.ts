@@ -36,13 +36,27 @@ export interface NativeEq {
 }
 
 /** Session handed to native secure storage so the service can call the API with no WebView. */
-export interface NativeSession {
+export interface NativeTokens {
   serverUrl: string
   accessToken: string
   refreshToken: string
   /** Epoch ms. */
   expiresAt: number
   userId: string
+  /** The user as JSON, kept next to the keys so a lost profile can be rebuilt. */
+  profile?: string
+}
+
+export type NativeRefresh = { tokens: NativeTokens } | { ended: string }   // `ended`: the server's reason
+
+/** The keys as the native side holds them: it is the only one that refreshes them. */
+export interface NativeAuth {
+  /** Null when there is no session; rejects when the native side cannot be asked. */
+  get(): Promise<NativeTokens | null>
+  set(tokens: NativeTokens | null): Promise<void>
+  /** One refresh for the whole app. Rejects with ApiError('network') when the server cannot be reached. */
+  refresh(): Promise<NativeRefresh>
+  on(listener: (e: { type: 'tokens'; tokens: NativeTokens } | { type: 'ended'; reason: string }) => void): () => void
 }
 
 /**
@@ -71,14 +85,13 @@ export type NativePlayerEvent =
   | { type: 'state'; status: 'idle' | 'buffering' | 'playing' | 'paused' | 'ended' }
   | { type: 'position'; position: number; duration: number }
   | { type: 'index'; uid: string }
-  | { type: 'error'; message: string }
+  /** `waiting`: the server is out of reach and the service will try again by itself. */
+  | { type: 'error'; message: string; waiting?: boolean }
   /** The queue was replaced from outside the WebView (Android Auto, voice search, Bluetooth). */
   | { type: 'queue'; snapshot: NativeSnapshot }
   | { type: 'liked'; trackId: string; liked: boolean }
   /** Buttons that need the WebView's queue model (Android Auto shuffle / repeat). */
   | { type: 'command'; kind: 'shuffle' | 'repeat' }
-  /** Native refreshed the access token (rotating refresh token): the WebView must adopt it. */
-  | { type: 'auth'; session: NativeSession }
   /** Hardware / system volume change while remote-controlling (0..1). */
   | { type: 'remoteVolume'; volume: number }
   | { type: 'remoteMuted'; muted: boolean }
@@ -95,6 +108,7 @@ export interface SetQueueOptions {
 }
 
 export interface NativePlayer {
+  readonly auth: NativeAuth
   /** Replaces/aligns the native queue. Keeps the current item playing when it is still in `items`. */
   setQueue(items: NativeQueueItem[], index: number, opts?: SetQueueOptions): void
   play(): void
@@ -111,8 +125,6 @@ export interface NativePlayer {
   stop(): void
   /** Mirrors the heart state of a track so the car/notification button matches. */
   setLiked(trackId: string, liked: boolean): void
-  setAuth(session: NativeSession | null): void
-  getAuth(): Promise<NativeSession | null>
   setLyricsInCar(enabled: boolean): void
   /** Equalizer state for the ExoPlayer audio processor; the service also persists it and applies it with the app closed. */
   setEq(state: NativeEq): void

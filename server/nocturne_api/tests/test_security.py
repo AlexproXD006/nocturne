@@ -69,7 +69,7 @@ async def test_no_internal_details_in_errors(client):
 
 
 async def test_invalid_limit_returns_400(client, user_token):
-    r = await client.get("/library/tracks?limit=999",
+    r = await client.get("/library/tracks?limit=5001",
                          headers={"Authorization": f"Bearer {user_token}"})
     assert r.status_code == 400
 

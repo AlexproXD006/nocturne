@@ -68,7 +68,7 @@ describe('warm (intent to play)', () => {
     const prefetchNative = vi.fn()
     const native = {
       setQueue: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(), setVolume: vi.fn(), setRepeat: vi.fn(), setShuffle: vi.fn(),
-      setPauseAtEnd: vi.fn(), stop: vi.fn(), setLiked: vi.fn(), setAuth: vi.fn(), getAuth: vi.fn(async () => null), setLyricsInCar: vi.fn(),
+      setPauseAtEnd: vi.fn(), stop: vi.fn(), setLiked: vi.fn(), auth: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), refresh: vi.fn(), on: vi.fn(() => () => undefined) }, setLyricsInCar: vi.fn(),
       on: vi.fn(() => () => undefined), onEvent: vi.fn(() => () => undefined), getSnapshot: vi.fn(async () => null)
     }
     const { s, resolveStream } = setup({ native: native as unknown as PlayerDeps['native'], prefetchNative })

@@ -97,7 +97,6 @@ The app is configured by environment variables, normally in a `0600` env file re
 | `NOCTURNE_DB_PATH`, `NOCTURNE_DATA_DIR` | SQLite file for accounts, sessions and jobs; art cache directory |
 | `NOCTURNE_MAX_JOBS` | Concurrent download jobs (default 2) |
 | `NOCTURNE_HSTS` | `1` (default) or `0` when the proxy already sends HSTS |
-| `NOVA_LEGACY_API` | `off` (default). `internal` mounts the old `/api` on a loopback-only port for operators |
 
 ## 4. Create the first admin
 
@@ -227,5 +226,5 @@ All three use the same `/v1` API and the same accounts. Admins see the Admin sec
 | Browser console: CSP violation | Something loads from a host the CSP does not allow; only `self` and `https://lrclib.net` (for fetch) are permitted. Do not weaken the policy, report the blocked URL |
 | Two `Strict-Transport-Security` headers | Both NPM and the app send it; set `NOCTURNE_HSTS=0` |
 | Admin section missing | The user is not `admin` (check `GET /v1/me`), or `/v1/info` has no `capabilities.admin` |
-| An old script or bookmark using `/api/...` fails with 404 | By design: the legacy API is no longer public. Use `/v1/admin` with an admin account, or `NOVA_LEGACY_API=internal` on loopback |
+| An old script or bookmark using `/api/...` fails with 404 | By design: the legacy API no longer exists. Use `/v1/admin` with an admin account |
 | Admin Add music shows "unavailable" for a source | That source is not configured (Spotify credentials, or `yt-dlp`/`ffmpeg` missing); `capabilities.sources` lists what works |

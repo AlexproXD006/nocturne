@@ -1,15 +1,16 @@
 """GET /v1/radio?seed=<trackId>&limit=20&exclude=<id,id,...> — autoplay suggestions."""
 from __future__ import annotations
 
+import os
 import sys
 
-sys.path.insert(0, "/opt/music-server/backend")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .auth import require_user
 from .autoplay import similar_tracks
-from .mapping import track_to_wire
+from .mapping import tracks_to_wire
 
 router = APIRouter(tags=["radio"])
 
@@ -26,4 +27,4 @@ async def radio(
     if res is None:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
     _, rows, liked = res
-    return {"seed": seed, "items": [track_to_wire(r, liked=r["id"] in liked) for r in rows]}
+    return {"seed": seed, "items": tracks_to_wire(rows, liked)}

@@ -1,4 +1,5 @@
 import { t } from '../i18n'
+import type { SessionEnd } from '../store/session'
 
 export type ApiErrorCode =
   | 'network'
@@ -22,6 +23,10 @@ export class ApiError extends Error {
   /** Raw `code` of the error body and, for translation `same_language`, the lyrics' detected language. */
   serverCode?: string
   detected?: string
+  /** True when the error body is Nocturne's own (JSON with a `code`): a proxy, filter or router answers otherwise. */
+  genuine = false
+  /** Why the server ended the session (on a refused refresh). */
+  reason?: string
 
   constructor(
     readonly code: ApiErrorCode,
@@ -58,6 +63,26 @@ function defaultMessage(code: ApiErrorCode): string {
     case 'rate_limited': return t('err.rateLimited')
     case 'server': return t('err.server')
     default: return t('err.generic')
+  }
+}
+
+const SESSION_END_CODES = ['token_expired', 'session_revoked', 'account_disabled', 'unauthorized']
+
+/** Nocturne itself says the session is over. Only meaningful for the answer to a session refresh. */
+export function isSessionEnd(err: unknown): boolean {
+  return err instanceof ApiError && err.genuine && err.status === 401 && SESSION_END_CODES.includes(err.serverCode ?? '')
+}
+
+/** The server's reason for ending a session, as the app words it. */
+export function sessionEndFor(reason: string | undefined): SessionEnd {
+  switch (reason) {
+    case 'reuse':
+    case 'superseded': return 'security'
+    case 'password_change':
+    case 'password_reset': return 'password'
+    case 'logout': return 'signedOutElsewhere'
+    case 'disabled': return 'disabled'
+    default: return 'expired'
   }
 }
 

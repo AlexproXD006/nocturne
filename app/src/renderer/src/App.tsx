@@ -1,7 +1,7 @@
-import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { RotateCw, X } from 'lucide-react'
 import { t, useT } from './i18n'
-import { api, useSession } from './services'
+import { api, useConnectivity, useSession } from './services'
 import { describeError } from './api/errors'
 import { takeSharedToken } from './lib/sharedLink'
 import { usePulseLoader } from './hooks/usePulse'
@@ -41,6 +41,7 @@ import { Logo, MobileNav, Sidebar, TitleBar, Toasts } from './components/Shell'
 import { AdminPage } from './pages/admin/AdminPage'
 import { AlbumPage } from './pages/Album'
 import { ArtistPage } from './pages/Artist'
+import { ArtistSongsPage, GenrePage } from './pages/Songs'
 import { HomePage } from './pages/Home'
 import { LibraryPage, LikedPage } from './pages/Library'
 import { DownloadsPage } from './pages/Downloads'
@@ -98,6 +99,10 @@ function RouteView({ route, index }: { route: Route; index: number }): ReactNode
       return <AlbumPage key={route.id} id={route.id} />
     case 'artist':
       return <ArtistPage key={route.id} id={route.id} />
+    case 'artistSongs':
+      return <ArtistSongsPage key={route.id} id={route.id} />
+    case 'genre':
+      return <GenrePage key={route.id} name={route.id} />
     case 'playlist':
       return <PlaylistPage key={route.id} id={route.id} />
     case 'mix':
@@ -126,8 +131,11 @@ function SidePanel(): ReactNode {
   return (
     <aside
       aria-label={panel === 'queue' ? t('app.queue') : t('app.lyrics')}
-      className="app-main g-side fade-up m-2 ml-0 hidden w-[340px] shrink-0 flex-col overflow-hidden rounded-2xl bg-ink-900 md:flex"
+      // In a small window it lies over the page: beside it there would be no room for the names of the songs.
+      className="app-main g-side fade-up isolate m-2 ml-0 hidden w-[340px] shrink-0 flex-col overflow-hidden rounded-2xl bg-ink-900 max-[1199px]:absolute max-[1199px]:inset-y-0 max-[1199px]:right-0 max-[1199px]:z-30 md:flex"
     >
+      {/* See-through themes: the page must not show under the panel. */}
+      <div aria-hidden className="absolute inset-0 -z-10 bg-ink-900/95 min-[1200px]:hidden" />
       <div className="flex h-14 shrink-0 items-center justify-between pr-2 pl-5">
         <h2 className="text-base font-bold tracking-tight">{panel === 'queue' ? t('app.queue') : t('app.lyrics')}</h2>
         <IconButton label={t('app.closePanel')} onClick={closePanel} size="sm">
@@ -218,7 +226,7 @@ function SignedInShell(): ReactNode {
       <TitleBar />
       <div className="relative z-[1] flex min-h-0 flex-1">
         <Sidebar />
-        <main className="app-main m-2 min-w-0 flex-1 overflow-hidden rounded-2xl bg-ink-900 max-md:m-0 max-md:rounded-none">
+        <main className="app-main isolate m-2 min-w-0 flex-1 overflow-hidden rounded-2xl bg-ink-900 max-md:m-0 max-md:rounded-none">
           <RouteBoundary key={index}>
             <RouteView route={route} index={index} />
           </RouteBoundary>
@@ -253,9 +261,15 @@ function Splash(): ReactNode {
 }
 
 export function App(): ReactNode {
-  useT() // re-render the whole tree on language change
+  const t = useT() // re-render the whole tree on language change
   const status = useSession((s) => s.status)
-  const mustChange = useSession((s) => s.session?.user.mustChangePassword === true)
+  const userId = useSession((s) => s.session?.user.id ?? null)
+  const ended = useSession((s) => s.ended)
+  const loginOpen = useSession((s) => s.loginOpen)
+  const online = useConnectivity((s) => s.online)
+  // Offline, or with the session ended, nothing can be changed: never lock the downloads behind it.
+  const mustChange = useSession((s) => s.session?.user.mustChangePassword === true) && online
+  const signInOpen = status === 'signedIn' && ended !== null && loginOpen
 
   useTheme()
   useClearGlass()
@@ -269,24 +283,28 @@ export function App(): ReactNode {
   // Opened from a public playlist's page (/app/?lista=<token>): show it once signed in.
   const [shared, setShared] = useState(() => takeSharedToken())
   useEffect(() => {
-    if (status !== 'signedIn' || !shared) return
+    if (status !== 'signedIn' || ended || !shared) return
     setShared(null)
     api
       .sharedPlaylist(shared)
       .then((p) => useNav.getState().go({ name: 'playlist', id: p.id }))
       .catch((err: unknown) => useUi.getState().toast(describeError(err), 'error'))
-  }, [status, shared])
+  }, [status, ended, shared])
 
-  // Forget everything that belongs to the previous account.
+  // Forget everything that belongs to the previous account: on sign-out, or when another one signs in.
+  // Renewing the session, or signing in again with the same account, keeps it all.
+  const account = useRef<string | null>(null)
   useEffect(() => {
-    if (status !== 'signedOut') return
+    const previous = account.current
+    account.current = userId
+    if (status !== 'signedOut' && (previous === null || previous === userId)) return
     useNav.getState().reset()
     useLikes.getState().reset()
     resources.clear()
     useUi.getState().closePanel()
     useUi.getState().setFullscreen(false)
     usePlaylistUi.getState().closePicker()
-  }, [status])
+  }, [status, userId])
 
   return (
     <>
@@ -294,13 +312,18 @@ export function App(): ReactNode {
       {status === 'signedOut' && <Login />}
       {status === 'signedIn' && mustChange && <ForcePasswordChange />}
       {status === 'signedIn' && !mustChange && (
-        <div className="flex h-full flex-col">
+        <div className="flex h-full flex-col" inert={signInOpen}>
           <OfflineBanner />
           <UpdateBanner />
           <CrashReportPrompt />
           <div className="min-h-0 flex-1">
             <SignedInShell />
           </div>
+        </div>
+      )}
+      {signInOpen && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t('login.submit')}>
+          <Login onClose={() => useSession.getState().closeLogin()} />
         </div>
       )}
       <Toasts />

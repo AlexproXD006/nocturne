@@ -109,8 +109,8 @@ export function createPlayQueue(opts: PlayQueueOptions): PlayQueue {
         remove(e.playId)
       } catch (err) {
         // A definitive rejection (track deleted, bad request) will never succeed: drop it.
-        // Network errors, 5xx, 401 and 429 are retried on the next flush.
-        const s = err instanceof ApiError ? err.status : 0
+        // Network errors, 5xx, 401, 429 and whatever Nocturne did not say are retried on the next flush.
+        const s = err instanceof ApiError && err.genuine ? err.status : 0
         if (s >= 400 && s < 500 && s !== 401 && s !== 408 && s !== 429) remove(e.playId)
         else return
       }

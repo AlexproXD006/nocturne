@@ -19,7 +19,8 @@ export class ResourceCache {
   private readonly cache: LruCache<string, Entry<unknown>>
   private readonly ttl: number
   private readonly now: () => number
-  private readonly listeners = new Map<string, Set<() => void>>()
+  private readonly listeners = new Map<string, Set<(refetch?: boolean) => void>>()
+  private readonly invalidators = new Set<(prefix: string) => void>()
 
   constructor(opts: ResourceCacheOptions = {}) {
     this.cache = new LruCache(opts.max ?? 150)
@@ -75,6 +76,7 @@ export class ResourceCache {
 
   /** Marks every cached entry whose key starts with `prefix` as stale (subscribed or not). */
   invalidate(prefix = ''): void {
+    this.invalidators.forEach((fn) => fn(prefix))
     const keys = new Set([...this.cache.keys(), ...this.listeners.keys()])
     for (const key of keys) {
       if (!key.startsWith(prefix)) continue
@@ -84,12 +86,22 @@ export class ResourceCache {
     }
   }
 
-  clear(): void {
+  /** `refetch`: also ask whatever is on screen to load again (not on sign-out). */
+  clear(refetch = false): void {
     this.cache.clear()
-    for (const key of this.listeners.keys()) this.emit(key)
+    this.invalidators.forEach((fn) => fn(''))
+    for (const key of this.listeners.keys()) this.emit(key, refetch)
   }
 
-  subscribe(key: string, fn: () => void): () => void {
+  /** For memories kept outside this cache under the same keys: told the prefix on `invalidate` / `clear`. */
+  onInvalidate(fn: (prefix: string) => void): () => void {
+    this.invalidators.add(fn)
+    return () => {
+      this.invalidators.delete(fn)
+    }
+  }
+
+  subscribe(key: string, fn: (refetch?: boolean) => void): () => void {
     let set = this.listeners.get(key)
     if (!set) this.listeners.set(key, (set = new Set()))
     set.add(fn)
@@ -99,8 +111,8 @@ export class ResourceCache {
     }
   }
 
-  private emit(key: string): void {
-    this.listeners.get(key)?.forEach((fn) => fn())
+  private emit(key: string, refetch?: boolean): void {
+    this.listeners.get(key)?.forEach((fn) => fn(refetch))
   }
 }
 

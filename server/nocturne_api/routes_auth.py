@@ -5,10 +5,12 @@ POST /v1/auth/logout
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .auth import (
@@ -32,12 +34,15 @@ from .tokens import (
     create_refresh_token,
     create_token_family,
     rotate_refresh_token,
+    RefreshDenied,
     revoke_family,
     get_family_by_token_hash,
 )
 from . import config
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+_refresh_log = logging.getLogger("nocturne.auth")
 
 _401 = {"message": "Invalid username or password.", "code": "unauthorized"}
 
@@ -57,8 +62,8 @@ class LogoutBody(BaseModel):
 
 def _build_session(account: dict) -> dict:
     family_id = create_token_family(account["id"])
-    access_token, exp = create_access_token(account["id"], family_id)
-    refresh_token, _ = create_refresh_token(account["id"], family_id)
+    refresh_token, refresh_id = create_refresh_token(account["id"], family_id)
+    access_token, exp = create_access_token(account["id"], family_id, refresh_id)
     return {
         "accessToken": access_token,
         "refreshToken": refresh_token,
@@ -114,6 +119,17 @@ async def login(body: LoginBody, request: Request, response: Response):
     return {k: v for k, v in session.items() if k != "_family_id"}
 
 
+def _refresh_denied(code: str, reason: str) -> JSONResponse:
+    # Returned, not raised: the error handler builds its own response and the cleared cookies would be lost.
+    response = JSONResponse(
+        status_code=401,
+        content={"message": "Session expired or revoked.", "code": code, "reason": reason},
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    clear_session_cookies(response)
+    return response
+
+
 @router.post("/refresh")
 async def refresh(body: RefreshBody, request: Request, response: Response):
     # Accept token from body or cookie (cookie takes precedence for web app)
@@ -124,31 +140,24 @@ async def refresh(body: RefreshBody, request: Request, response: Response):
             detail={"message": "refreshToken is required.", "code": "bad_request"},
         )
 
-    result = rotate_refresh_token(raw)
-    if result is None:
-        clear_session_cookies(response)
+    try:
+        rotated = rotate_refresh_token(raw)
+        account = get_account_by_id(rotated.user_id)
+    except RefreshDenied as denied:
+        code = "token_expired" if denied.reason in ("unknown", "expired") else "session_revoked"
+        return _refresh_denied(code, denied.reason)
+    except Exception as exc:  # a busy database must not sign anybody out
+        _refresh_log.warning("refresh failed: %s", type(exc).__name__)
         raise HTTPException(
-            status_code=401,
-            detail={"message": "Session expired or revoked.", "code": "token_expired"},
+            status_code=503,
+            detail={"message": "The server is busy. Try again.", "code": "busy"},
+            headers={"Retry-After": "2"},
         )
-
-    new_raw, new_id, user_id = result
-    account = get_account_by_id(user_id)
     if not account or account.get("disabled"):
-        clear_session_cookies(response)
-        raise HTTPException(
-            status_code=401,
-            detail={"message": "Session expired or revoked.", "code": "token_expired"},
-        )
+        return _refresh_denied("account_disabled", "disabled")
 
-    # Get the family from the new token (it's in the same family)
-    from .db import connect
-    row = connect().execute(
-        "SELECT family_id FROM v1_refresh_tokens WHERE id=?", (new_id,)
-    ).fetchone()
-    family_id = row["family_id"] if row else "unknown"
-
-    access_token, _ = create_access_token(user_id, family_id)
+    new_raw = rotated.raw
+    access_token, _ = create_access_token(rotated.user_id, rotated.family_id, rotated.token_id)
 
     set_session_cookies(response, access_token, new_raw)
     return {

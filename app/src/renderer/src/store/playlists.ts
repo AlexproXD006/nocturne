@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { ApiClient } from '../api/client'
-import type { Page, Playlist, PlaylistDetail, Track } from '../api/types'
+import type { Page, Playlist, PlaylistDetail, SmartRules, Track } from '../api/types'
 import { resources, type ResourceCache } from '../lib/resource'
 import { t } from '../i18n'
 import { chunk } from '../lib/bulk'
@@ -101,17 +101,17 @@ export async function addTracks(
   return { added, skipped, skippedIds, name, message: describeAdd(name, ids.length, added, skipped) }
 }
 
-/** Creates a playlist (optionally with songs), seeds its page cache and refreshes the lists. */
+/** Creates a playlist (optionally with songs, or filled by rules), seeds its page cache and refreshes the lists. */
 export async function createPlaylist(
   api: Pick<PlaylistApi, 'createPlaylist'> & Partial<Pick<PlaylistApi, 'addToPlaylist'>>,
-  input: { name: string; description?: string; tracks?: Track[] },
+  input: { name: string; description?: string; tracks?: Track[]; rules?: SmartRules },
   cache: ResourceCache = resources
 ): Promise<PlaylistDetail> {
   const name = input.name.trim()
   const description = input.description?.trim()
   const trackIds = input.tracks?.length ? [...new Set(input.tracks.map((t) => t.id))] : undefined
   const parts = trackIds ? chunk(trackIds) : []
-  const created = await api.createPlaylist({ name, ...(description ? { description } : {}), ...(parts[0] ? { trackIds: parts[0] } : {}) })
+  const created = await api.createPlaylist({ name, ...(description ? { description } : {}), ...(parts[0] ? { trackIds: parts[0] } : {}), ...(input.rules ? { rules: input.rules } : {}) })
   if (created && typeof created.id === 'string') {
     if (parts.length > 1 && api.addToPlaylist) {
       for (const part of parts.slice(1)) await api.addToPlaylist(created.id, part)

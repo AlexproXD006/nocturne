@@ -54,7 +54,14 @@ LINK_404 = ("Spotify no encuentra esta lista: puede que se haya borrado, que sea
 BAD_LINK = "El enlace no es de una lista de Spotify. Tiene que empezar por open.spotify.com/playlist/"
 
 
+def rate_limited_error(e: spotify.RateLimited) -> HTTPException:
+    return HTTPException(status_code=503, headers={"Retry-After": str(e.retry_after)},
+                         detail={"message": str(e), "code": e.code, "retryAt": e.until.isoformat()})
+
+
 def _raise_spotify(e: spotify.SpotifyError, link: bool = False):
+    if isinstance(e, spotify.RateLimited):
+        raise rate_limited_error(e)
     if isinstance(e, spotify.PrivatePlaylist):
         raise _err(403, "spotify_private", PRIVATE)
     if link and e.status in (403, 404):
@@ -222,6 +229,9 @@ async def start_import(body: ImportBody, account: dict = Depends(require_user)):
     existing = imports.active_for(account["id"], sp_id)
     if existing:
         return JSONResponse(status_code=202, content=imports.to_wire(existing))
+    until = spotify.blocked_until()      # cached metadata would let an import be born only to fail
+    if until:
+        raise rate_limited_error(spotify.RateLimited(until))
     if account.get("role") != "admin" and imports.started_since(account["id"], 86400) >= config.SPOTIFY_IMPORTS_PER_DAY:
         raise _err(429, "rate_limited", "Has llegado al máximo de importaciones por hoy. Prueba mañana.")
     try:

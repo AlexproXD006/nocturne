@@ -3,10 +3,12 @@ package es.alexcloudweb.nocturne.media;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import es.alexcloudweb.nocturne.diag.AppLog;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -20,6 +22,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioSink;
@@ -111,6 +114,11 @@ public final class NocturneMediaService extends MediaLibraryService {
     /** Consecutive failed tracks skipped automatically; playback stops after MAX_AUTO_SKIPS. */
     private int errorStreak;
     private static final int MAX_AUTO_SKIPS = 2;
+    /** A song stopped by a lost connection, started again when the network is back. */
+    private final ResumeRule resume = new ResumeRule();
+    private final Runnable resumeTask = this::tryResume;
+    private final Runnable resumeGiveUp = this::giveUpResume;
+    @Nullable private ConnectivityManager.NetworkCallback networkWatch;
     private boolean externalQueuePending;
     private boolean shuffleOn;
     private String contextName = "";
@@ -242,6 +250,12 @@ public final class NocturneMediaService extends MediaLibraryService {
             widgets = WidgetUpdater.get(this);
             EventHub.attach(this);
             scheduleWidgets();
+            networkWatch = NetMonitor.watch(this, online -> {
+                if (online) main.post(() -> {
+                    resume.networkBack();
+                    scheduleResume();
+                });
+            });
         } catch (Throwable t) {
             AppLog.e(TAG, "media service setup failed", t);
         }
@@ -283,6 +297,7 @@ public final class NocturneMediaService extends MediaLibraryService {
         pushWidgets(true); // the widgets keep showing the last song, paused (play restores the session)
         EventHub.detach(this);
         EventHub.dropPending();
+        NetMonitor.unwatch(this, networkWatch);
         main.removeCallbacksAndMessages(null);
         finishListen();
         if (api != null) api.setListener(null);
@@ -376,6 +391,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             rp.clearRemote();
             return;
         }
+        resume.cancel();
         JSONObject t = o.optJSONObject("track");
         String name = o.optString("deviceName", "");
         rp.setRemote(new RemoteControlPlayer.Remote(
@@ -584,7 +600,10 @@ public final class NocturneMediaService extends MediaLibraryService {
     private final class PlayerEvents implements Player.Listener {
         @Override
         public void onPlaybackStateChanged(int state) {
-            if (state == Player.STATE_READY) retriedUid = null;
+            if (state == Player.STATE_READY) {
+                retriedUid = null;
+                resume.cancel();
+            }
             emitState();
             startTicker();
             scheduleWidgets();
@@ -599,6 +618,7 @@ public final class NocturneMediaService extends MediaLibraryService {
 
         @Override
         public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            if (!playWhenReady) resume.cancel();
             persistSession();
             emitState();
             startTicker();
@@ -607,6 +627,7 @@ public final class NocturneMediaService extends MediaLibraryService {
 
         @Override
         public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
+            resume.songChanged(item == null ? "" : item.mediaId);
             persistSession();
             if (item == null) {
                 finishListen();
@@ -662,6 +683,14 @@ public final class NocturneMediaService extends MediaLibraryService {
             ExoPlayer p = player;
             if (p == null) return;
             MediaItem cur = p.getCurrentMediaItem();
+            boolean connection = ResumeRule.isConnectionError(error.errorCode, httpStatus(error));
+            if (resume.attemptFailed()) {
+                if (connection) {
+                    scheduleResume(); // same song again later, without skipping
+                    return;
+                }
+                resume.cancel();
+            }
             if (cur != null && !cur.mediaId.equals(retriedUid) && api != null && NetMonitor.isOnline(NocturneMediaService.this)) {
                 // Signed URLs expire: fetch a fresh one once and resume where we were.
                 retriedUid = cur.mediaId;
@@ -675,18 +704,28 @@ public final class NocturneMediaService extends MediaLibraryService {
             Throwable cause = error.getCause();
             AppLog.w("NocturneMedia", "playback error " + error.getErrorCodeName() + " (" + error.errorCode + "): " + error.getMessage()
                 + (cause != null ? " / cause: " + cause.getClass().getSimpleName() + ": " + cause.getMessage() : ""));
-            errorStreak++;
-            try {
-                EventHub.emit(new JSONObject().put("type", "error").put("message", getString(R.string.nocturne_media_error) + " (" + error.getErrorCodeName() + ")"));
-            } catch (JSONException ignored) {
-                /* never */
+            if (connection && cur != null) {
+                // Not the song's fault: never skip to another one that needs the server too.
+                int stored = p.getPlayWhenReady() ? nextPlayableIndex(p, false) : C.INDEX_UNSET;
+                boolean waiting = stored == C.INDEX_UNSET && p.getPlayWhenReady();
+                emitError(error, waiting);
+                if (stored != C.INDEX_UNSET) {
+                    p.seekTo(stored, 0);
+                    p.prepare();
+                } else if (waiting) {
+                    // The play intent stays, so a real pause can be told apart.
+                    waitForServer(cur.mediaId);
+                }
+                return;
             }
+            errorStreak++;
+            emitError(error, false);
             if (errorStreak > MAX_AUTO_SKIPS) {
                 // Something systematic is wrong: stop instead of racing through the whole queue.
                 p.pause();
                 return;
             }
-            int target = nextPlayableIndex(p);
+            int target = nextPlayableIndex(p, NetMonitor.isOnline(NocturneMediaService.this));
             if (target != C.INDEX_UNSET) {
                 p.seekTo(target, 0);
                 p.prepare();
@@ -694,16 +733,75 @@ public final class NocturneMediaService extends MediaLibraryService {
         }
     }
 
+    private void emitError(PlaybackException error, boolean waiting) {
+        try {
+            JSONObject e = new JSONObject().put("type", "error").put("message", getString(R.string.nocturne_media_error) + " (" + error.getErrorCodeName() + ")");
+            if (waiting) e.put("waiting", true);
+            EventHub.emit(e);
+        } catch (JSONException ignored) {
+            /* never */
+        }
+    }
+
+    /** HTTP status behind a playback error, 0 when no server answered. */
+    private static int httpStatus(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof HttpDataSource.InvalidResponseCodeException) return ((HttpDataSource.InvalidResponseCodeException) t).responseCode;
+            if (t instanceof NocturneApi.HttpException) return ((NocturneApi.HttpException) t).status;
+            if (t instanceof NocturneApi.AuthException) return 401;
+        }
+        return 0;
+    }
+
+    private long resumeDelayMs() {
+        ExoPlayer p = player;
+        if (p == null || p.getPlaybackState() != Player.STATE_IDLE) return -1;
+        MediaItem cur = p.getCurrentMediaItem();
+        boolean remote = remotePlayer != null && remotePlayer.isRemote();
+        return resume.nextDelayMs(cur == null ? "" : cur.mediaId, p.getPlayWhenReady(), remote, SystemClock.elapsedRealtime());
+    }
+
+    private void waitForServer(String uid) {
+        resume.failed(uid, SystemClock.elapsedRealtime());
+        main.removeCallbacks(resumeGiveUp);
+        main.postDelayed(resumeGiveUp, ResumeRule.WINDOW_MS);
+        // The network may be fine and only the server away: do not wait for onAvailable.
+        scheduleResume();
+    }
+
+    /** Nothing worked in the whole window: the notification must stop saying it is playing. */
+    private void giveUpResume() {
+        ExoPlayer p = player;
+        if (p != null && resume.expired(SystemClock.elapsedRealtime())) p.pause();
+    }
+
+    private void scheduleResume() {
+        main.removeCallbacks(resumeTask);
+        long delay = resumeDelayMs();
+        if (delay >= 0) main.postDelayed(resumeTask, delay);
+    }
+
+    private void tryResume() {
+        ExoPlayer p = player;
+        // Still offline: wait for the next onAvailable without spending an attempt.
+        if (p == null || api == null || resumeDelayMs() < 0 || !NetMonitor.isOnline(this)) return;
+        MediaItem cur = p.getCurrentMediaItem();
+        if (cur == null) return;
+        resume.attemptStarted();
+        api.invalidateStream(trackIdOf(cur));
+        p.seekTo(p.getCurrentMediaItemIndex(), Math.max(0, p.getCurrentPosition()));
+        p.prepare();
+    }
+
     /**
-     * The item to skip to after an error: the next one; while offline, the next one that is fully cached
-     * (an uncached song can only fail again), so a playlist plays through what is available.
+     * The item to skip to after an error: the next one; when the server cannot be reached, the next one
+     * that is fully cached (any other can only fail again), so a playlist plays through what is available.
      */
-    private int nextPlayableIndex(ExoPlayer p) {
+    private int nextPlayableIndex(ExoPlayer p, boolean reachable) {
         int cur = p.getCurrentMediaItemIndex();
-        boolean online = NetMonitor.isOnline(this);
         OfflineCache oc = offline;
         for (int i = cur + 1; i < p.getMediaItemCount(); i++) {
-            if (online || oc == null || oc.isFullyCached(trackIdOf(p.getMediaItemAt(i)))) return i;
+            if (reachable || (oc != null && oc.isFullyCached(trackIdOf(p.getMediaItemAt(i))))) return i;
         }
         return C.INDEX_UNSET;
     }

@@ -7,7 +7,8 @@ export interface TrackSource {
   playlist(id: string): Promise<PlaylistDetail>
   artist(id: string): Promise<ArtistDetail>
   libraryTracks(offset: number, limit: number): Promise<Page<Track>>
-  librarySongs(offset: number, limit: number): Promise<Page<Track>>
+  librarySongs(offset: number, limit: number, signal?: AbortSignal, genre?: string): Promise<Page<Track>>
+  artistTracks(id: string, offset: number, limit: number): Promise<Page<Track>>
 }
 
 export interface ResolveOptions {
@@ -18,8 +19,10 @@ export interface ResolveOptions {
   concurrency?: number
   /** Most single-track lookups (anything beyond is dropped). */
   maxLookups?: number
-  /** Most library pages (200 tracks each) scanned for a library context. */
+  /** Most pages (200 tracks each) scanned for a paged context. */
   maxPages?: number
+  /** capabilities.catalog: the server has every song of an artist and of a genre. */
+  catalog?: boolean
 }
 
 const PAGE = 200
@@ -27,7 +30,7 @@ const PAGE = 200
 /**
  * Resolves `ids` to tracks, aligned with the input (null where a track could not be found).
  * Cheapest sources first: known tracks, then the context's collection (one request for an
- * album / playlist / artist, paged for the library), then individual lookups.
+ * album / playlist, paged for the library, an artist or a genre), then individual lookups.
  */
 export async function resolveTracks(ids: readonly string[], api: TrackSource, opts: ResolveOptions = {}): Promise<(Track | null)[]> {
   const found = new Map<string, Track>()
@@ -37,19 +40,30 @@ export async function resolveTracks(ids: readonly string[], api: TrackSource, op
     for (const t of list) if (!found.has(t.id)) found.set(t.id, t)
   }
 
+  const scan = async (fetchPage: (offset: number) => Promise<Page<Track>>): Promise<void> => {
+    const maxPages = opts.maxPages ?? 50
+    for (let i = 0, offset = 0; i < maxPages && missing().length > 0; i++, offset += PAGE) {
+      const page = await fetchPage(offset)
+      add(page.items)
+      if (page.items.length === 0 || offset + page.items.length >= page.total) break
+    }
+  }
+
   const ctx = opts.context
   if (missing().length > 0 && ctx?.id) {
     try {
       if (ctx.type === 'album') add((await api.album(ctx.id)).tracks)
       else if (ctx.type === 'playlist') add((await api.playlist(ctx.id)).tracks)
-      else if (ctx.type === 'artist') add((await api.artist(ctx.id)).topTracks)
-      else if (ctx.type === 'library' && (ctx.id === 'liked' || ctx.id === 'all')) {
-        const fetchPage = ctx.id === 'liked' ? api.libraryTracks.bind(api) : api.librarySongs.bind(api)
-        const maxPages = opts.maxPages ?? 50
-        for (let i = 0, offset = 0; i < maxPages && missing().length > 0; i++, offset += PAGE) {
-          const page = await fetchPage(offset, PAGE)
-          add(page.items)
-          if (page.items.length === 0 || offset + page.items.length >= page.total) break
+      else if (ctx.type === 'artist') {
+        const id = ctx.id
+        if (opts.catalog) await scan((offset) => api.artistTracks(id, offset, PAGE))
+        else add((await api.artist(id)).topTracks)
+      } else if (ctx.type === 'library') {
+        if (ctx.id === 'liked') await scan((offset) => api.libraryTracks(offset, PAGE))
+        else if (ctx.id === 'all') await scan((offset) => api.librarySongs(offset, PAGE))
+        else if (opts.catalog && ctx.id.startsWith('genre:')) {
+          const genre = ctx.id.slice('genre:'.length)
+          await scan((offset) => api.librarySongs(offset, PAGE, undefined, genre))
         }
       }
     } catch {

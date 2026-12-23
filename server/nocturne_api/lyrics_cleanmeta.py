@@ -16,7 +16,7 @@ candidate is scored with the token coverage of lyrics_search:
 A track with no acceptable match gets a row with spotify_id NULL (not asked again for
 RECHECK_DAYS days; get_meta() ignores it).
 
-Batch CLI (dry-run by default; Spotify is read-only, ~5 requests / second):
+Batch CLI (dry-run by default; Spotify is read-only, paced by spotify.py):
     runuser -u musicserver -- venv/bin/python -m nocturne_api.lyrics_cleanmeta [--apply] [--limit N]
 With --apply the matches are stored and the lyrics of the tracks that still have none are
 looked up again (disable with --no-lookup).
@@ -30,8 +30,6 @@ import logging
 import re
 import sqlite3
 import sys
-import threading
-import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -43,7 +41,6 @@ MAX_DURATION_DELTA_S = 3
 MIN_TITLE_COVER = 0.9            # share of the Spotify title's tokens present in the messy text
 MIN_CONFIDENCE = 0.75
 RECHECK_DAYS = 30
-SPOTIFY_MIN_INTERVAL_S = 0.2     # ~5 requests / second
 SEARCH_LIMIT = 10
 
 _VERSION_TAIL_RE = re.compile(r"\s+-\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|single version|radio edit|"
@@ -119,12 +116,6 @@ def _recent(row: Optional[sqlite3.Row]) -> bool:
 # Spotify (client credentials, read only)
 # ─────────────────────────────────────────────────────────────────────────────
 
-_tok_lock = threading.Lock()
-_token: dict[str, Any] = {"value": None, "exp": 0.0}
-_slot_lock = threading.Lock()
-_next_slot = [0.0]
-
-
 def spotify_available() -> bool:
     from . import config
     return bool(config.SPOTIFY_CLIENT_ID and config.SPOTIFY_CLIENT_SECRET)
@@ -132,21 +123,7 @@ def spotify_available() -> bool:
 
 async def _spotify_get(path: str, params: dict) -> dict:
     from . import spotify
-    with _tok_lock:
-        tok = _token["value"] if _token["exp"] > time.time() + 60 else None
-    if tok is None:
-        data = await spotify._token_request({"grant_type": "client_credentials"})
-        tok = data["access_token"]
-        with _tok_lock:
-            _token.update(value=tok, exp=time.time() + float(data.get("expires_in") or 3600))
-    if SPOTIFY_MIN_INTERVAL_S > 0:
-        with _slot_lock:
-            now = time.monotonic()
-            slot = max(now, _next_slot[0])
-            _next_slot[0] = slot + SPOTIFY_MIN_INTERVAL_S
-        if slot > now:
-            await asyncio.sleep(slot - now)
-    return await spotify.api_get(tok, path, params)
+    return await spotify.app_get(path, params)
 
 
 def clean_spotify_title(name: str) -> str:

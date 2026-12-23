@@ -5,6 +5,7 @@ import { api, platform, useSession } from '../services'
 import { useUi } from '../store/ui'
 import { useSongShare } from '../store/songShare'
 import { prefersReducedMotion, useSettings } from '../store/settings'
+import { useOverlay } from '../hooks/useOverlay'
 import { pickImage } from '../lib/url'
 import { cx } from './common'
 import { ensureCardFonts, loadCardImage, schemeFor } from '../lib/lyricCard'
@@ -81,6 +82,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
       return true
     })
   }, [reduced, onClose])
+  useOverlay(requestClose)
 
   useEffect(() => {
     let alive = true

@@ -238,6 +238,41 @@ describe('import dialog', () => {
     expect(await screen.findByText('That playlist is already being imported.')).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it('announces a Spotify pause, blocks the import and recovers once it is over', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 2, 10, 13, 0) })
+    try {
+      h.api.spotifyStatus.mockResolvedValue({ ...connected, expiresAt: undefined, blockedUntil: new Date(2026, 2, 10, 18, 57).toISOString() })
+      h.api.spotifyPlaylists.mockResolvedValue(PLAYLISTS)
+      render(<SpotifyImportDialog onClose={() => undefined} />)
+      expect(await screen.findByRole('status')).toHaveTextContent(/Spotify asked for a pause\. You can import again today at 6:57\sPM\./)
+      fireEvent.click(await screen.findByRole('radio', { name: /Favs 2.0/ }))
+      expect(screen.getByRole('button', { name: 'Start import' })).toBeDisabled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6 * 3_600_000)
+      })
+      expect(screen.queryByText(/Spotify asked for a pause/)).toBeNull()
+      expect(screen.getByRole('button', { name: 'Start import' })).toBeEnabled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    [new Date(2026, 2, 11, 9, 5), /tomorrow at 9:05\sAM/],
+    [new Date(2026, 2, 16, 9, 5), /on March 16 at 9:05\sAM/]
+  ])('says when a later pause ends (%s)', async (until, text) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 2, 10, 13, 0) })
+    try {
+      h.api.spotifyStatus.mockResolvedValue({ ...connected, expiresAt: undefined, blockedUntil: until.toISOString() })
+      h.api.spotifyPlaylists.mockResolvedValue(PLAYLISTS)
+      render(<SpotifyImportDialog onClose={() => undefined} />)
+      expect(await screen.findByRole('status')).toHaveTextContent(text)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('progress', () => {
@@ -376,6 +411,33 @@ describe('import by link (capabilities.spotifyLinks)', () => {
     await user.clear(box)
     await user.paste('https://example.com/x')
     expect(await screen.findByText(/doesn.t look like a Spotify playlist link/)).toBeInTheDocument()
+  })
+
+  it('does not look a pasted link up during a Spotify pause, and does once it is over', async () => {
+    open()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      h.api.spotifyStatus.mockResolvedValue({ configured: true, connected: false, blockedUntil: new Date(Date.now() + 60_000).toISOString() })
+      publicPlaylist.mockResolvedValue(sp(ID, 'Favs 2.0'))
+      render(<SpotifyImportDialog onClose={() => undefined} />)
+      const box = await screen.findByLabelText('Paste a Spotify playlist link')
+      expect(screen.getByText(/Spotify asked for a pause/)).toBeInTheDocument()
+      fireEvent.change(box, { target: { value: LINK } })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      expect(publicPlaylist).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Start import' })).toBeDisabled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+      })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start import' })).toBeEnabled())
+      expect(screen.queryByText(/Spotify asked for a pause/)).toBeNull()
+      expect(publicPlaylist).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Settings offers connecting an account only to admins', async () => {

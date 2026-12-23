@@ -11,6 +11,7 @@ import { useSettings } from '../store/settings'
 import { platformLabel, sessionDisplayName } from '../lib/deviceName'
 import { IconButton, cx } from './common'
 import { VolumeControl } from './controls'
+import { useOverlay } from '../hooks/useOverlay'
 import { t, useT } from '../i18n'
 
 /** Where the devices panel is showing: anchored popover (desktop) or bottom sheet (phone). */
@@ -225,6 +226,7 @@ function Popover({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void
   const tr = useT()
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: 0, bottom: 0 })
+  useOverlay(onClose)
 
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect()
@@ -268,6 +270,7 @@ export function DevicesSheet(): ReactNode {
   const hide = useDevicesUi((s) => s.hide)
   const openPanel = useConnect((s) => s.openPanel)
   const closePanel = useConnect((s) => s.closePanel)
+  useOverlay(hide, open)
 
   useEffect(() => {
     if (!open) return

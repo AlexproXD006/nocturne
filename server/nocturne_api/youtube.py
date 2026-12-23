@@ -98,6 +98,12 @@ _artists_cache: tuple[float, frozenset] = (0.0, frozenset())
 _ARTIST_SPLIT_RE = re.compile(r"\s*(?:,|&|\bfeat\.?|\bft\.?|\bx\b|\by\b)\s*", re.I)
 
 
+def reset_cache() -> None:
+    """Forget the library's artists (after the database is restored from a backup)."""
+    global _artists_cache
+    _artists_cache = (0.0, frozenset())
+
+
 def known_artists() -> frozenset:
     """Normalised artist names in the library (cached 10 min); empty when the library is unavailable."""
     global _artists_cache

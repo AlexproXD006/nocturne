@@ -11,7 +11,7 @@ from fastapi import Depends, HTTPException, Request, Cookie
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from .db import connect
-from .tokens import decode_access_token, is_family_revoked
+from .tokens import confirm_refresh, decode_access_token, is_family_revoked
 from .passwords import hash_password, verify_password
 from .mapping import user_to_wire
 
@@ -137,6 +137,8 @@ async def require_user(
             detail={"message": "Account is disabled.", "code": "forbidden"},
         )
     request.state.token_fid = family_id
+    if payload.get("rid"):
+        confirm_refresh(payload["rid"])
 
     # Mandatory password change: only a small allow-list works until changed.
     if account.get("must_change_password") and not _password_gate_allows(request):

@@ -29,7 +29,10 @@ interface ApiClient {
   home(): Promise<{ sections: Array<{ id: string; kind: string; items: any[] }> }>
   search(q: string, opts?: { types?: string[]; limit?: number }): Promise<any>
   libraryTracks(offset?: number, limit?: number): Promise<{ items: any[]; offset: number; limit: number; total: number }>
-  libraryAlbums(offset?: number, limit?: number): Promise<{ items: any[]; total: number }>
+  libraryAlbums(offset?: number, limit?: number, signal?: AbortSignal, filter?: { sort?: string; type?: string }): Promise<{ items: any[]; total: number }>
+  libraryGenres(): Promise<{ items: Array<{ name: string; trackCount: number }> }>
+  librarySongs(offset?: number, limit?: number, signal?: AbortSignal, genre?: string): Promise<{ items: any[]; total: number }>
+  artistTracks(id: string, offset?: number, limit?: number): Promise<{ items: any[]; total: number }>
   libraryArtists(offset?: number, limit?: number): Promise<{ items: any[]; total: number }>
   libraryPlaylists(offset?: number, limit?: number): Promise<{ items: any[]; total: number }>
   album(id: string): Promise<any>
@@ -41,10 +44,14 @@ interface ApiClient {
   reportPlayed(id: string, seconds: number): Promise<void>
   logout(): Promise<void>
   refresh(): Promise<StoredSession>
+  appPasswords(): Promise<{ items: Array<{ id: string; name: string }>; serverUrl: string; username: string }>
+  createAppPassword(name: string): Promise<{ id: string; name: string; password: string }>
+  revokeAppPassword(id: string): Promise<void>
 }
 interface ClientOptions {
   getSession: () => StoredSession | null
   setSession: (s: StoredSession | null) => void
+  onSessionEnd: () => void
   fetch: typeof fetch
   now?: () => number
   timeoutMs?: number
@@ -108,6 +115,9 @@ async function start(options: Record<string, unknown> = {}): Promise<Rig> {
         setSession: (s) => {
           holder.current = s
         },
+        onSessionEnd: () => {
+          holder.current = null
+        },
         fetch: (...a: Parameters<typeof fetch>) => fetch(...a),
         now,
         timeoutMs: 10_000
@@ -132,6 +142,17 @@ describe.skipIf(!available)('mock server integration (real ApiClient over HTTP)'
 
   afterAll(async () => {
     await rig.mock.close()
+  })
+
+  it('creates, lists and revokes app passwords, up to the limit', async () => {
+    const created = await api.createAppPassword('Car')
+    expect(created.password).toMatch(/^([0-9a-z]{4}-){4}[0-9a-z]{4}$/)
+    expect(await api.appPasswords()).toEqual({ items: [expect.objectContaining({ id: created.id, name: 'Car', lastUsedAt: null })], serverUrl: rig.url, username: 'demo' })
+    for (let i = 1; i < 20; i++) await api.createAppPassword(`Device ${i}`)
+    await expect(api.createAppPassword('One too many')).rejects.toMatchObject({ status: 409, serverCode: 'limit_reached' })
+    for (const p of (await api.appPasswords()).items) await api.revokeAppPassword(p.id)
+    expect((await api.appPasswords()).items).toEqual([])
+    await expect(api.revokeAppPassword(created.id)).rejects.toMatchObject({ code: 'not_found' })
   })
 
   describe('server info and login', () => {
@@ -290,6 +311,40 @@ describe.skipIf(!available)('mock server integration (real ApiClient over HTTP)'
       const res = await fetch(album.artwork[0]!.url)
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toMatch(/image\/svg\+xml/)
+    })
+  })
+
+  describe('catalog', () => {
+    it('sorts and filters albums', async () => {
+      const all = await api.libraryAlbums(0, 50, undefined, { sort: 'year' })
+      const years = all.items.map((a) => a.year!)
+      expect(years).toEqual([...years].sort((a, b) => b - a))
+      const eps = await api.libraryAlbums(0, 50, undefined, { type: 'ep,single' })
+      expect(eps.items.length).toBeGreaterThan(0)
+      expect(eps.items.every((a) => a.type === 'ep' || a.type === 'single')).toBe(true)
+    })
+
+    it('has genres and their songs', async () => {
+      const { items } = await api.libraryGenres()
+      const first = items[0]!
+      const songs = await api.librarySongs(0, 200, undefined, first.name)
+      expect(songs.total).toBe(first.trackCount)
+      expect(songs.items.every((t) => t.genres!.includes(first.name))).toBe(true)
+    })
+
+    it('serves every song of an artist and where else they play', async () => {
+      const artist = await api.artist('ar-saffron-tides')
+      const songs = await api.artistTracks(artist.id, 0, 200)
+      expect(songs.total).toBe(artist.trackCount)
+      expect(songs.items.slice(0, 10).map((t) => t.id)).toEqual(artist.topTracks.map((t: any) => t.id))
+      expect(artist.appearsOn.length).toBeGreaterThan(0)
+      expect(artist.appearsOn.every((a: any) => a.artists[0]!.id !== artist.id)).toBe(true)
+    })
+
+    it('has a record on two discs with songs missing', async () => {
+      const album = await api.album('al-glass-meridian')
+      expect(album.totalTracks).toBeGreaterThan(album.tracks.length)
+      expect(album.tracks.map((t: any) => `${t.discNumber}.${t.trackNumber}`)).toEqual(['1.1', '1.2', '1.3', '1.4', '1.5', '2.1', '2.2', '2.3', '2.4', '2.5'])
     })
   })
 

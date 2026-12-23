@@ -24,7 +24,8 @@ import { loadSavedSession, storeSavedSession } from './lib/playerSession'
 import { createConnectivityStore } from './store/connectivity'
 import { createOfflineStore } from './store/offline'
 import { createLikeQueue } from './lib/offline/pendingLikes'
-import { isNetworkFailure } from './lib/offline/connectivity'
+import { classify } from './lib/offline/connectivity'
+import { ApiError } from './api/errors'
 import { t as tr } from './i18n'
 import { isStreamed } from './lib/streamed'
 import { createLastValueSaver } from './lib/lastValue'
@@ -45,17 +46,31 @@ function deviceName(): string {
 /** Online / offline: navigator.onLine, native connectivity (Android) and whether the server answers. */
 export const useConnectivity = createConnectivityStore({
   browserOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
-  // Any answer proves the server is reachable (only transport failures reject as 'network' / 'timeout').
-  ping: () => api.serverInfo().then(() => undefined)
+  ping: () => api.ping()
 })
 
 export const { useSession, api } = createSessionStore({
+  // Android: the native side refreshes the session.
+  nativeAuth: platform.nativePlayer?.auth,
   onResult: (err) => useConnectivity.getState().report(err),
   secure: platform.secure,
   cookieSession: Boolean(platform.hostedOrigin),
   hostedOrigin: platform.hostedOrigin,
   defaultServer: import.meta.env.VITE_DEFAULT_SERVER ?? ''
 })
+
+// First subscriber on purpose: the ones below read `online`.
+useSession.subscribe((s, prev) => {
+  if (s.ended === prev.ended) return
+  useConnectivity.getState().setSessionUsable(s.ended === null)
+  // Signing in again was an answer from the server.
+  if (s.ended === null && s.status === 'signedIn') useConnectivity.getState().report(null)
+})
+
+/** Another account signed in over the previous one, without signing out. */
+function switchedAccount(s: { session: StoredSession | null }, prev: { session: StoredSession | null }): boolean {
+  return Boolean(s.session && prev.session && s.session.user.id !== prev.session.user.id)
+}
 
 export const lrclib = new LrclibClient()
 
@@ -108,9 +123,18 @@ export const useOffline = createOfflineStore({
 /** Like / unlike that survives being offline: queued and sent later. */
 export const likeQueue = createLikeQueue({
   owner: () => useSession.getState().session?.user.id ?? '',
-  send: (id, liked) => api.setLiked(id, liked)
+  // With the session ended a like waits in the queue, as it does without network.
+  send: async (id, liked) => {
+    if (useSession.getState().ended) throw new ApiError('network', tr('session.ended'))
+    await api.setLiked(id, liked)
+  }
 })
 export const sendLike = (trackId: string, liked: boolean): Promise<void> => likeQueue.set(trackId, liked)
+
+/** The server cannot be used right now: fall back to what is stored. */
+function unavailable(err: unknown): boolean {
+  return classify(err) === 'unreached' || !useConnectivity.getState().online
+}
 
 /** Lyrics from the server, or the stored copy when there is no network. */
 export async function lyricsWithOffline(trackId: string, signal?: AbortSignal): Promise<ServerLyrics> {
@@ -119,7 +143,7 @@ export async function lyricsWithOffline(trackId: string, signal?: AbortSignal): 
     if (useOffline.getState().isAvailable(trackId)) void platform.offline?.meta?.putLyrics(trackId, l).catch(() => undefined)
     return l
   } catch (err) {
-    if (isNetworkFailure(err)) {
+    if (unavailable(err)) {
       const cached = await useOffline.getState().lyricsFor(trackId)
       if (cached) return cached
     }
@@ -136,7 +160,7 @@ export async function collectionWithOffline<T extends PlaylistDetail | AlbumDeta
     return await fetcher()
   } catch (err) {
     const col = useOffline.getState().collections[`${kind}:${id}`]
-    if (!col || !isNetworkFailure(err)) throw err
+    if (!col || !unavailable(err)) throw err
     const tracks = useOffline.getState().tracks
     const list = col.trackIds.map((tid) => tracks[tid]).filter((x): x is Track => Boolean(x))
     const art = list[0]?.artwork ?? []
@@ -161,8 +185,8 @@ export const useEq = createEqStore({
   }
 })
 useSession.subscribe((s, prev) => {
-  if (s.status === 'signedIn' && prev.status !== 'signedIn') void useEq.getState().load()
-  if (s.status === 'signedOut' && prev.status === 'signedIn') useEq.getState().reset()
+  if (switchedAccount(s, prev) || (s.status === 'signedOut' && prev.status === 'signedIn')) useEq.getState().reset()
+  if (s.status === 'signedIn' && (prev.status !== 'signedIn' || switchedAccount(s, prev))) void useEq.getState().load()
 })
 if (platform.nativePlayer) {
   const st = useEq.getState().snapshot()
@@ -191,6 +215,9 @@ export const usePlayer = createPlayerStore({
   isPlayable: (trackId) => useConnectivity.getState().online || useOffline.getState().isAvailable(trackId),
   onTrackStarted: (track) => useOffline.getState().onPlay(track),
   onNothingPlayable: () => useUi.getState().toast(tr('offline.nothingToPlay'), 'error'),
+  isConnectionError: (err) => classify(err) === 'unreached',
+  online: () => useConnectivity.getState().online,
+  onInterrupted: () => useUi.getState().toast(tr('player.interrupted'), 'info'),
   reportPlayed: (trackId, seconds, meta) => {
     if (scrobbleOff() || isStreamed({ id: trackId })) return // streamed YouTube items: no history / stats
     if (!meta) {
@@ -244,8 +271,8 @@ usePlayer.subscribe((s) => {
 })
 useSession.subscribe((s, prev) => {
   const on = (x: typeof s): boolean => x.status === 'signedIn' && x.server?.capabilities?.listenbrainz === true
-  if (on(s) && !on(prev)) void useListenBrainz.getState().load()
-  if (s.status !== 'signedIn' && prev.status === 'signedIn') useListenBrainz.getState().reset()
+  if (switchedAccount(s, prev) || (s.status !== 'signedIn' && prev.status === 'signedIn')) useListenBrainz.getState().reset()
+  if (on(s) && (!on(prev) || switchedAccount(s, prev))) void useListenBrainz.getState().load()
 })
 
 export const useConnect = createConnectStore({
@@ -253,7 +280,7 @@ export const useConnect = createConnectStore({
   player: usePlayer,
   deviceName: deviceName(),
   platform: platform.kind,
-  resolveTracks: (ids, context, known) => resolveTracks(ids, api, { context, known }),
+  resolveTracks: (ids, context, known) => resolveTracks(ids, api, { context, known, catalog: useSession.getState().server?.capabilities?.catalog === true }),
   notify: (message, tone) => useUi.getState().toast(message, tone)
 })
 
@@ -265,20 +292,20 @@ useSettings.subscribe((s, prev) => {
   if (s.deviceName !== prev.deviceName) void useConnect.getState().rename(s.deviceName || autoDeviceName())
 })
 
-// Signing out stops playback and forgets the queue.
+// Signing out, or in with another account, stops playback and forgets the queue.
 useSession.subscribe((s, prev) => {
-  if (prev.status === 'signedIn' && s.status === 'signedOut') usePlayer.getState().stop()
+  if ((prev.status === 'signedIn' && s.status === 'signedOut') || switchedAccount(s, prev)) usePlayer.getState().stop()
 })
 
 // Start/stop Connect with the session, but only when the server supports it.
-function syncConnect(status: string, connectCapable: boolean): void {
-  if (status === 'signedIn' && connectCapable) void useConnect.getState().start()
+function syncConnect(usable: boolean, connectCapable: boolean): void {
+  if (usable && connectCapable) void useConnect.getState().start()
   else void useConnect.getState().stop()
 }
 useSession.subscribe((s, prev) => {
   const capable = s.server?.capabilities?.connect === true
   const prevCapable = prev.server?.capabilities?.connect === true
-  if (s.status !== prev.status || capable !== prevCapable) syncConnect(s.status, capable)
+  if (s.status !== prev.status || s.ended !== prev.ended || capable !== prevCapable) syncConnect(s.status === 'signedIn' && !s.ended, capable)
 })
 
 // Send plays left over from a previous run (app killed, offline) once signed in, and whenever we are back online.
@@ -330,6 +357,8 @@ useConnectivity.subscribe((s, prev) => {
   if (s.online && !prev.online) {
     syncOffline()
     flushPlays()
+    void useSession.getState().revalidate()
+    if (!useConnect.getState().controlling) usePlayer.getState().resumeInterrupted()
   }
 })
 // Downloads' Wi-Fi gate follows the network type.
@@ -340,41 +369,11 @@ useConnectivity.subscribe((s, prev) => {
 // ---- Android native player (Media3 service, also the Android Auto backend) --------------------------
 
 if (nativePlayer) {
-  // Hand the session to native secure storage so the service can browse and stream with no WebView
-  // (Android Auto cold start, phone locked). Tokens are never logged.
-  const pushAuth = (session: StoredSession | null): void => {
-    nativePlayer.setAuth(
-      session
-        ? { serverUrl: session.serverUrl, accessToken: session.accessToken, refreshToken: session.refreshToken, expiresAt: session.expiresAt, userId: session.user.id }
-        : null
-    )
-  }
-  useSession.subscribe((s, prev) => {
-    if (s.session !== prev.session) pushAuth(s.session)
-  })
-  pushAuth(useSession.getState().session)
-
-  // The service refreshed the (rotating) refresh token while the WebView slept: adopt it.
-  const adoptNativeAuth = (n: { serverUrl: string; accessToken: string; refreshToken: string; expiresAt: number }): void => {
-    const cur = useSession.getState().session
-    if (!cur || cur.serverUrl !== n.serverUrl || n.expiresAt <= cur.expiresAt) return
-    useSession.getState().setSession({ ...cur, accessToken: n.accessToken, refreshToken: n.refreshToken, expiresAt: n.expiresAt })
-  }
   nativePlayer.on((e) => {
-    if (e.type === 'auth') adoptNativeAuth(e.session)
-    else if (e.type === 'liked') {
+    if (e.type === 'liked') {
       useLikes.setState((st) => ({ overrides: { ...st.overrides, [e.trackId]: e.liked } }))
     }
   })
-  const syncAuthFromNative = (): void => {
-    void nativePlayer.getAuth().then((n) => n && adoptNativeAuth(n))
-  }
-  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') syncAuthFromNative()
-    })
-  }
-  syncAuthFromNative()
 
   // Theme + accent for the home-screen widgets' "Like the app" colours (stored natively, works with the app closed).
   let sentTheme: AppThemePayload | null = null

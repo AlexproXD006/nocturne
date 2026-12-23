@@ -6,21 +6,28 @@ from __future__ import annotations
 
 import sys
 import os
-sys.path.insert(0, "/opt/music-server/backend")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from typing import Optional
+from datetime import datetime, timezone
 
 from .auth import require_user
-from .mapping import track_to_wire, album_to_wire, artist_to_wire, playlist_to_wire, _parse_artists
+from .mapping import track_to_wire, tracks_to_wire, album_to_wire, albums_to_wire, artist_to_wire, _art_images
+from .ids import artist_entity, ensure_many
 from .db import connect
+from .names import fold
+from . import catalog
 
 from .artist_images import get_artist_image
 
 import database as nova_db  # NOVA's database module
 
 router = APIRouter(tags=["library"])
+
+# The app asks for the whole list of songs at once (capability `libraryBulk`).
+BULK_LIMIT = 5000
 
 
 # ---------------------------------------------------------------------------
@@ -41,14 +48,69 @@ def _paginate(items: list, offset: int, limit: int) -> dict:
     return {"items": page, "offset": offset, "limit": limit, "total": total}
 
 
+def _not_found(what: str) -> HTTPException:
+    return HTTPException(status_code=404, detail={"message": f"{what} not found.", "code": "not_found"})
+
+
+def _rows_of(track_ids) -> list[dict]:
+    """The rows of these songs, in this order; those since removed are left out."""
+    found = nova_db.get_tracks_by_ids(track_ids)
+    return [found[t] for t in track_ids if t in found]
+
+
+def set_liked(user_id: str, track_id: str, liked: bool) -> None:
+    with connect() as conn:
+        if liked:
+            conn.execute(
+                "INSERT OR IGNORE INTO v1_likes(user_id, track_id, liked_at) VALUES (?,?,?)",
+                (user_id, track_id, datetime.now(timezone.utc).isoformat()),
+            )
+        else:
+            conn.execute("DELETE FROM v1_likes WHERE user_id=? AND track_id=?", (user_id, track_id))
+
+
+def record_play(user_id: str, track_id: str, played_at: str, seconds: float, play_id: Optional[str]) -> None:
+    """One listen of a library song: history, ListenBrainz and play count."""
+    # Store in our plays table (duplicate playId -> ignored, no double count)
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO v1_plays(user_id, track_id, played_at, seconds, play_id) VALUES (?,?,?,?,?)",
+            (user_id, track_id, played_at, seconds, play_id),
+        )
+        inserted = (cur.rowcount or 0) > 0
+
+    # Update NOVA's play count and last_played
+    if inserted:
+        try:
+            from .listenbrainz import enqueue_listen
+            enqueue_listen(user_id, nova_db.get_track(track_id) or {}, played_at, play_id)
+        except Exception:
+            pass
+        try:
+            nova_db.update_track_play_count(track_id)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Local copy
+# ---------------------------------------------------------------------------
+
+@router.get("/library/sync")
+def sync_library(have: str = Query(""), account: dict = Depends(require_user)):
+    """Everything the apps keep a copy of; only what changed since `have`."""
+    from . import library_sync  # it uses this module's orderings
+    return library_sync.answer(account["id"], have)
+
+
 # ---------------------------------------------------------------------------
 # Tracks
 # ---------------------------------------------------------------------------
 
 @router.get("/library/tracks")
-async def list_liked_tracks(
+def list_liked_tracks(
     offset: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=BULK_LIMIT),
     account: dict = Depends(require_user),
 ):
     """Liked songs — most recently liked first (spec: GET /library/tracks)."""
@@ -60,36 +122,71 @@ async def list_liked_tracks(
     track_ids = [r["track_id"] for r in rows]
     total = len(track_ids)
     page_ids = track_ids[offset : offset + limit]
-    tracks = []
-    for tid in page_ids:
-        t = nova_db.get_track(tid)
-        if t:
-            tracks.append(track_to_wire(t, liked=True))
+    found = nova_db.get_tracks_by_ids(page_ids)
+    tracks = tracks_to_wire([found[t] for t in page_ids if t in found], set(page_ids))
     return {"items": tracks, "offset": offset, "limit": limit, "total": total}
 
 
 @router.get("/library/songs")
-async def list_all_songs(
+def list_all_songs(
     offset: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=BULK_LIMIT),
+    genre: Optional[str] = Query(None, max_length=100),
     account: dict = Depends(require_user),
 ):
     """All songs in the library (not just liked) — alphabetical by title."""
     liked_set = _liked_set(account["id"])
     conn = nova_db.connect()
     try:
-        rows = conn.execute(
-            "SELECT * FROM tracks ORDER BY title COLLATE NOCASE"
-        ).fetchall()
+        if genre:
+            cat = catalog.current()
+            wanted = genre.casefold()
+            ids = [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY title COLLATE NOCASE, rowid")]
+            ids = [t for t in ids if t in cat.songs and any(g.casefold() == wanted for g in cat.songs[t].genres)]
+            total, rows = len(ids), _rows_of(ids[offset : offset + limit])
+        else:
+            total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+            rows = conn.execute(
+                "SELECT * FROM tracks ORDER BY title COLLATE NOCASE, rowid LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
     finally:
         conn.close()
-    tracks = [
-        track_to_wire(t, liked=t["id"] in liked_set)
-        for t in (dict(row) for row in rows)
-    ]
-    total = len(tracks)
-    page = tracks[offset : offset + limit]
+    page = tracks_to_wire([dict(row) for row in rows], liked_set)
     return {"items": page, "offset": offset, "limit": limit, "total": total}
+
+
+def _genre_artwork(cat: catalog.Catalog, genres: list[str]) -> dict[str, list[dict]]:
+    """The cover of each genre's most played song that no earlier genre of the list took."""
+    with nova_db.connect() as conn:
+        rows = conn.execute("SELECT id, cover_path FROM tracks WHERE cover_path IS NOT NULL"
+                            " ORDER BY COALESCE(play_count, 0) DESC, added_at, id").fetchall()
+    candidates: dict[str, list] = {}
+    for row in rows:
+        song = cat.songs.get(row["id"])
+        for genre in song.genres if song else ():
+            candidates.setdefault(genre, []).append(row)
+    used: set[str] = set()
+    out: dict[str, list[dict]] = {}
+    for genre in genres:
+        out[genre] = []
+        for row in candidates.get(genre, []):
+            if row["id"] in used:
+                continue
+            images = _art_images(row["id"], row["cover_path"])  # empty if the file is gone
+            if images:
+                used.add(row["id"])
+                out[genre] = images
+                break
+    return out
+
+
+@router.get("/library/genres")
+def list_genres(account: dict = Depends(require_user)):
+    cat = catalog.current()
+    ordered = sorted(cat.genres.items(), key=lambda x: (-x[1], fold(x[0]), x[0]))
+    artwork = _genre_artwork(cat, [name for name, _ in ordered])
+    return {"items": [{"name": name, "trackCount": n, "artwork": artwork[name]} for name, n in ordered]}
 
 
 @router.get("/library/tracks/{track_id}")
@@ -116,59 +213,49 @@ async def get_track(track_id: str, request: Request, account: dict = Depends(req
 # Albums
 # ---------------------------------------------------------------------------
 
+_ALBUM_TYPES = ("album", "ep", "single", "compilation")
+
+
+def _sorted_albums(albums: list[catalog.Album], sort: str) -> list[catalog.Album]:
+    albums = sorted(albums, key=lambda a: a.id)  # ties always in the same order
+    if sort == "added":
+        albums.sort(key=lambda a: a.added_at, reverse=True)
+    elif sort == "title":
+        albums.sort(key=lambda a: fold(a.title))
+    elif sort == "artist":
+        albums.sort(key=lambda a: (fold(a.artists[0] if a.artists else ""), fold(a.title)))
+    else:
+        albums.sort(key=lambda a: (a.year is None, -(a.year or 0), fold(a.title)))
+    return albums
+
+
 @router.get("/library/albums")
-async def list_albums(
+def list_albums(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
+    sort: str = Query("added"),
+    type: Optional[str] = Query(None),
     account: dict = Depends(require_user),
 ):
-    rows = nova_db.get_all_albums()
-    albums = []
-    for r in rows:
-        # get a track id for art signing
-        tracks = nova_db.get_album_tracks(r["album"], r["artist"])
-        tid = tracks[0]["id"] if tracks else r.get("album", "")
-        row_with_art = dict(r)
-        row_with_art["track_id_for_art"] = tid
-        albums.append(album_to_wire(row_with_art))
-    return _paginate(albums, offset, limit)
+    kinds = set(type.split(",")) if type else set(_ALBUM_TYPES)
+    if sort not in ("added", "title", "artist", "year") or not kinds <= set(_ALBUM_TYPES):
+        raise HTTPException(status_code=400, detail={"message": "Unknown sort or type.", "code": "bad_request"})
+    albums = [a for a in catalog.current().albums.values() if (a.type or "album") in kinds]
+    page = _paginate(_sorted_albums(albums, sort), offset, limit)
+    page["items"] = albums_to_wire(page["items"])
+    return page
 
 
 @router.get("/albums/{album_id}")
 @router.get("/library/albums/{album_id}")
-async def get_album(album_id: str, account: dict = Depends(require_user)):
-    from .ids import lookup_entity
-    entity = lookup_entity(album_id)
-    if not entity or entity["kind"] != "album":
-        raise HTTPException(status_code=404, detail={"message": "Album not found.", "code": "not_found"})
-
-    # find album rows using the stored name
-    album_name = entity["name"]
-    # artist_key is the normalised artist; find matching artist name via tracks
-    rows = nova_db.get_all_albums()
-    matched = None
-    for r in rows:
-        from .ids import album_id as compute_album_id
-        from .mapping import _parse_artists as pa
-        artists = pa(r.get("artist", ""))
-        first = artists[0] if artists else ""
-        if compute_album_id(r["album"], first) == album_id:
-            matched = r
-            break
-
-    if not matched:
-        raise HTTPException(status_code=404, detail={"message": "Album not found.", "code": "not_found"})
-
-    liked = _liked_set(account["id"])
-    tracks_rows = nova_db.get_album_tracks(matched["album"], matched["artist"])
-    tid = tracks_rows[0]["id"] if tracks_rows else album_id
-    row_with_art = dict(matched)
-    row_with_art["track_id_for_art"] = tid
-
-    album_wire = album_to_wire(row_with_art)
-    album_wire["tracks"] = [track_to_wire(t, liked=t["id"] in liked) for t in tracks_rows]
-    total_dur = sum(t.get("duration") or 0 for t in tracks_rows)
-    album_wire["totalDuration"] = total_dur
+def get_album(album_id: str, account: dict = Depends(require_user)):
+    album = catalog.current().album(album_id)
+    if not album:
+        raise _not_found("Album")
+    rows = _rows_of(album.songs)
+    album_wire = album_to_wire(album)
+    album_wire["tracks"] = tracks_to_wire(rows, _liked_set(account["id"]))
+    album_wire["totalDuration"] = sum(t.get("duration") or 0 for t in rows)
     return album_wire
 
 
@@ -176,67 +263,61 @@ async def get_album(album_id: str, account: dict = Depends(require_user)):
 # Artists
 # ---------------------------------------------------------------------------
 
+def _listed_artists(cat: catalog.Catalog) -> list[catalog.Artist]:
+    """Those who sing something; who only signs albums has a page and is not listed."""
+    return sorted((a for a in cat.artists.values() if a.songs), key=lambda a: (-len(a.songs), fold(a.name), a.id))
+
+
 @router.get("/library/artists")
-async def list_artists(
+def list_artists(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     account: dict = Depends(require_user),
 ):
-    rows = nova_db.get_all_artists()
-    # NOVA groups by the raw multi-artist string; aggregate by individual artist.
-    agg: dict = {}
-    for r in rows:
-        for name in _parse_artists(r["artist"]):
-            agg[name] = agg.get(name, 0) + (r["track_count"] or 0)
-    artists = [artist_to_wire(name, count) for name, count in sorted(agg.items(), key=lambda x: -x[1])]
-    return _paginate(artists, offset, limit)
+    page = _paginate(_listed_artists(catalog.current()), offset, limit)
+    ensure_many([artist_entity(a.name) for a in page["items"]])
+    page["items"] = [artist_to_wire(a.name, len(a.songs)) for a in page["items"]]
+    return page
+
+
+def _artist_tracks(artist: catalog.Artist) -> list[dict]:
+    """Their songs, most played first. Plays don't rebuild the catalogue, so they are sorted again."""
+    return sorted(_rows_of(artist.songs), key=lambda t: -(t.get("play_count") or 0))
 
 
 @router.get("/artists/{artist_id}")
 @router.get("/library/artists/{artist_id}")
 async def get_artist(artist_id: str, account: dict = Depends(require_user)):
-    from .ids import lookup_entity
-    entity = lookup_entity(artist_id)
-    if not entity or entity["kind"] != "artist":
-        raise HTTPException(status_code=404, detail={"message": "Artist not found.", "code": "not_found"})
-
-    name = entity["name"]
-    liked = _liked_set(account["id"])
-    # NOVA's get_artist_tracks uses exact WHERE artist = ?, missing collaborations.
-    # Fetch all tracks where `name` is one of the split artists.
-    conn = nova_db.connect()
-    try:
-        raw = conn.execute(
-            "SELECT * FROM tracks WHERE artist LIKE ?", (f"%{name}%",)
-        ).fetchall()
-    finally:
-        conn.close()
-    track_rows = [
-        d for d in (dict(row) for row in raw)
-        if name in _parse_artists(d.get("artist", ""))
-    ]
-
-    # Find artist's albums
-    all_albums = nova_db.get_all_albums()
-    artist_albums = []
-    for r in all_albums:
-        from .mapping import _parse_artists as pa
-        if name in pa(r.get("artist", "")):
-            tracks = nova_db.get_album_tracks(r["album"], r["artist"])
-            tid = tracks[0]["id"] if tracks else name
-            row_with_art = dict(r)
-            row_with_art["track_id_for_art"] = tid
-            artist_albums.append(album_to_wire(row_with_art))
-
-    top_tracks = sorted(track_rows, key=lambda t: t.get("play_count") or 0, reverse=True)[:10]
+    cat = catalog.current()
+    artist = cat.artist(artist_id)
+    if not artist:
+        raise _not_found("Artist")
+    ensure_many([artist_entity(artist.name)])
     return {
-        "id": artist_id,
-        "name": name,
+        "id": artist.id,
+        "name": artist.name,
         "artwork": [],
-        "image": await get_artist_image(name),
-        "topTracks": [track_to_wire(t, liked=t["id"] in liked) for t in top_tracks],
-        "albums": artist_albums,
+        "image": await get_artist_image(artist.name),
+        "topTracks": tracks_to_wire(_artist_tracks(artist)[:10], _liked_set(account["id"])),
+        "trackCount": len(artist.songs),
+        "albums": albums_to_wire([cat.albums[a] for a in artist.albums]),
+        "appearsOn": albums_to_wire([cat.albums[a] for a in artist.appears_on]),
     }
+
+
+@router.get("/artists/{artist_id}/tracks")
+def list_artist_tracks(
+    artist_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=BULK_LIMIT),
+    account: dict = Depends(require_user),
+):
+    artist = catalog.current().artist(artist_id)
+    if not artist:
+        raise _not_found("Artist")
+    page = _paginate(_artist_tracks(artist), offset, limit)
+    page["items"] = tracks_to_wire(page["items"], _liked_set(account["id"]))
+    return page
 
 
 # ---------------------------------------------------------------------------
@@ -252,7 +333,7 @@ async def get_artist(artist_id: str, account: dict = Depends(require_user)):
 # ---------------------------------------------------------------------------
 
 @router.get("/library/liked")
-async def list_liked(
+def list_liked(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     account: dict = Depends(require_user),
@@ -265,11 +346,7 @@ async def list_liked(
     track_ids = [r["track_id"] for r in rows]
     total = len(track_ids)
     page_ids = track_ids[offset : offset + limit]
-    tracks = []
-    for tid in page_ids:
-        t = nova_db.get_track(tid)
-        if t:
-            tracks.append(track_to_wire(t, liked=True))
+    tracks = tracks_to_wire(_rows_of(page_ids), set(page_ids))
     return {"items": tracks, "offset": offset, "limit": limit, "total": total}
 
 
@@ -278,12 +355,7 @@ async def list_liked(
 async def like_track(track_id: str, account: dict = Depends(require_user)):
     if not nova_db.get_track(track_id):
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
-    from datetime import datetime, timezone
-    with connect() as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO v1_likes(user_id, track_id, liked_at) VALUES (?,?,?)",
-            (account["id"], track_id, datetime.now(timezone.utc).isoformat()),
-        )
+    set_liked(account["id"], track_id, True)
     from fastapi import Response
     return Response(status_code=204)
 
@@ -291,11 +363,7 @@ async def like_track(track_id: str, account: dict = Depends(require_user)):
 @router.delete("/library/tracks/{track_id}", status_code=204)
 @router.delete("/tracks/{track_id}/liked", status_code=204)
 async def unlike_track(track_id: str, account: dict = Depends(require_user)):
-    with connect() as conn:
-        conn.execute(
-            "DELETE FROM v1_likes WHERE user_id=? AND track_id=?",
-            (account["id"], track_id),
-        )
+    set_liked(account["id"], track_id, False)
     from fastapi import Response
     return Response(status_code=204)
 
@@ -313,7 +381,6 @@ class PlayedBody(BaseModel):
 
 def _play_time(at: Optional[str]) -> str:
     """Client-reported time of the listen (queued reports arrive late); never in the future."""
-    from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
     if at:
         try:
@@ -340,26 +407,6 @@ async def mark_played(
     if not nova_db.get_track(track_id):
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
 
-    played_at = _play_time(body.at)
-
-    # Store in our plays table (duplicate playId -> ignored, no double count)
-    with connect() as conn:
-        cur = conn.execute(
-            "INSERT OR IGNORE INTO v1_plays(user_id, track_id, played_at, seconds, play_id) VALUES (?,?,?,?,?)",
-            (account["id"], track_id, played_at, body.playedSeconds or 0, body.playId),
-        )
-        inserted = (cur.rowcount or 0) > 0
-
-    # Update NOVA's play count and last_played
-    if inserted:
-        try:
-            from .listenbrainz import enqueue_listen
-            enqueue_listen(account["id"], nova_db.get_track(track_id) or {}, played_at, body.playId)
-        except Exception:
-            pass
-        try:
-            nova_db.update_track_play_count(track_id)
-        except Exception:
-            pass
+    record_play(account["id"], track_id, _play_time(body.at), body.playedSeconds or 0, body.playId)
     from fastapi import Response
     return Response(status_code=204)

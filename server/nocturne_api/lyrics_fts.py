@@ -20,7 +20,7 @@ from typing import Optional
 
 import database as nova_db
 
-from . import lyrics_auto, lyrics_search
+from . import lifecycle, lyrics_auto, lyrics_search
 from .db import connect
 
 logger = logging.getLogger(__name__)
@@ -90,6 +90,8 @@ def backfill(limit: int = 0) -> int:
     try:
         have = {r[0] for r in conn.execute("SELECT track_id FROM v1_lyrics_fts_meta")}
         for t in rows:
+            if lifecycle.stop_event.is_set():
+                break
             if t["id"] in have:
                 continue
             text, _ = lyrics_sources(conn, t["id"], t.get("file_path"))

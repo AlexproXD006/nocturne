@@ -29,5 +29,8 @@
     "capacitor.config.ts",
     "tests/main/**/*",
     "tests/integration/**/*"
+  ],
+  "exclude": [
+    "tests/integration/outages.test.ts"
   ]
 }

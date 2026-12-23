@@ -133,6 +133,46 @@ def test_postprocess_sets_clean_metadata_cover_and_records_undo(monkeypatch):
     assert ca._host_allowed("https://i.scdn.co/image/abc")
 
 
+def test_a_known_song_keeps_its_album_and_its_artists():
+    from nocturne_api import spotify_catalog as sc
+
+    def change(title, artist, album, *meta, known=True):
+        name, artists, new_album = meta
+        ch = sc.metadata_change({"id": "t", "title": title, "artist": artist, "album": album},
+                                {"id": "s", "name": name, "artists": artists, "album": new_album}, known=known)
+        return ch and (ch["new_title"], ch["new_artist"], ch["new_album"])
+
+    single = ("Barro", ["Duki"], "Barro")
+    assert change("Barro", "Duki", "AMERI", *single) is None
+    assert change("Barro", "Duki", "AMERI", *single, known=False) == ("Barro", "Duki", "Barro")
+    # From nowhere, or from its own single, to an album; and the name of the same album, better written.
+    assert change("Barro", "Duki", None, "Barro", ["Duki"], "AMERI") == ("Barro", "Duki", "AMERI")
+    assert change("Barro", "Duki", "Barro - Single", "Barro", ["Duki"], "AMERI") == ("Barro", "Duki", "AMERI")
+    assert change("Barro", "Duki", "ameri", "Barro", ["Duki"], "AMERI") == ("Barro", "Duki", "AMERI")
+    # A release that credits fewer people, or in another order, takes nobody away.
+    assert change("Senda", "Sinaka, Loyal", "Senda", "Senda", ["Sinaka"], "Nuevo") == ("Senda", "Sinaka, Loyal", "Nuevo")
+    assert change("Senda", "Sinaka, Loyal", "Nuevo", "Senda", ["Loyal", "Sinaka"], "Nuevo") is None
+    assert change("Senda", "SINAKA", "Nuevo", "Senda", ["Sinaka", "Loyal"], "Nuevo") == ("Senda", "Sinaka, Loyal", "Nuevo")
+
+
+def test_an_import_leaves_alone_what_an_administrator_set():
+    import database as nova_db
+    from nocturne_api import cleanup, spotify_import as si
+    _nova_track("known1", "barro (video oficial)", "Duki", 180)
+    _nova_track("known2", "barro (video oficial)", "Duki", 180)
+    meta = {"id": "B" * 22, "name": "Barro", "artists": ["Duki"], "album": "Barro", "duration_ms": 180000, "image": None}
+    _, change_id = cleanup.edit("known1", {"title": "Barro (En casa)", "album": "AMERI"}, "admin")
+
+    def data(track_id):
+        si.postprocess_track(track_id, meta, known=True, cover=False, lyrics=False)
+        t = nova_db.get_track(track_id)
+        return t["title"], t["album"]
+
+    assert data("known1") == ("Barro (En casa)", "AMERI")
+    assert data("known2") == ("Barro", "Barro")
+    cleanup.undo([change_id], None)
+    assert data("known1") == ("Barro", "Barro")
+
 def test_track_meta_and_metadata_change_roundtrip():
     from nocturne_api import spotify_catalog as sc
     m = sc.track_meta({"id": "x", "name": " Timeless (feat. Playboi Carti) ",

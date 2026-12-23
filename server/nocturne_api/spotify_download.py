@@ -44,6 +44,8 @@ def parse_ref(value: Optional[str]) -> Optional[tuple[str, str]]:
 
 def reason_for(e: Exception) -> str:
     """Meaningful (Spanish) job error for a Spotify failure."""
+    if isinstance(e, spotify.RateLimited):
+        return str(e)
     if isinstance(e, spotify.SpotifyError):
         st = getattr(e, "status", None)
         if st in (400, 401):
@@ -61,15 +63,14 @@ def reason_for(e: Exception) -> str:
 async def _cc_get(path: str, params: Optional[dict] = None) -> dict:
     if not (config.SPOTIFY_CLIENT_ID and config.SPOTIFY_CLIENT_SECRET):
         raise spotify.SpotifyError("Spotify no está configurado en el servidor.")
-    tok = await spotify._token_request({"grant_type": "client_credentials"})
-    return await spotify.api_get(tok["access_token"], path, params)
+    return await spotify.app_get(path, params)
 
 
 async def _paged(first: dict, key_next: str = "next") -> list[dict]:
     out = list(first.get("items") or [])
     nxt = first.get(key_next)
     while nxt:
-        page = await spotify.api_get((await spotify._token_request({"grant_type": "client_credentials"}))["access_token"], nxt)
+        page = await spotify.app_get(nxt)
         out += page.get("items") or []
         nxt = page.get(key_next)
     return out

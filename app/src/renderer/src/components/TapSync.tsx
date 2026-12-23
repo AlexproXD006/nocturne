@@ -11,6 +11,7 @@ import { api, playback, useSession, usePlayer } from '../services'
 import { waitUntilPlaying } from '../player/playFrom'
 import { useTapSync, type TapSyncRequest, type TapSyncTrack } from '../store/tapSync'
 import { useUi } from '../store/ui'
+import { useOverlay } from '../hooks/useOverlay'
 import { saveUserLyrics } from '../pages/admin/lyrics/files'
 import { Button } from '../pages/admin/ui'
 import { clearDraft, loadDraft, saveDraft } from '../lyrics/syncDraft'
@@ -219,6 +220,7 @@ function TapSyncScreen({ req, onClose }: { req: TapSyncRequest; onClose: () => v
   }
   const requestCloseRef = useRef(requestClose)
   requestCloseRef.current = requestClose
+  useOverlay(requestClose)
 
   // --- keyboard: Space / Enter tap while syncing; Escape closes ---------------------
   useEffect(() => {

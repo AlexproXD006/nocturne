@@ -19,8 +19,11 @@ import es.alexcloudweb.nocturne.widget.AppThemeStore;
 import es.alexcloudweb.nocturne.widget.KeyValueStore;
 import es.alexcloudweb.nocturne.widget.WidgetUpdater;
 import androidx.media3.common.MediaItem;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -35,9 +38,9 @@ import org.json.JSONObject;
  *   <li>{@code setRemoteControl}: mirror the controlled Connect device so hardware volume keys drive it.
  *   <li>{@code setAppTheme}: the app's theme and accent, kept natively for the home-screen widgets.
  *   <li>{@code setEq}: equalizer state (enabled, preamp, 10 gains), persisted natively and applied by the service.
- *   <li>{@code setAuth / getAuth}: the session handed to native secure storage.
+ *   <li>{@code setAuth / getAuth / refreshAuth}: the session, kept and refreshed natively.
  *   <li>{@code getSnapshot}: the native queue (adopted when Android Auto started playback).
- *   <li>event {@code event}: state, position, index, error, queue, liked, command, auth, remoteVolume, remoteMuted, remoteTransport.
+ *   <li>event {@code event}: state, position, index, error, queue, liked, command, auth, authEnded, remoteVolume, remoteMuted, remoteTransport.
  * </ul>
  *
  * <p>While the WebView lives the plugin keeps a {@link MediaController} connected: that binding creates
@@ -48,6 +51,8 @@ public class NocturneMediaPlugin extends Plugin {
     private static final String TAG = "NocturneMedia";
 
     @Nullable private ListenableFuture<MediaController> controllerFuture;
+    /** A refresh waits for the network: it must not hold up the other plugin calls. */
+    private final ExecutorService authIo = Executors.newSingleThreadExecutor();
 
     @Override
     public void load() {
@@ -67,6 +72,7 @@ public class NocturneMediaPlugin extends Plugin {
         // Nobody left to receive the volume keys' events: do not stay in remote mode.
         if (EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetRemoteControl(null));
         EventHub.runOnMain(this::releaseController);
+        authIo.shutdown();
         super.handleOnDestroy();
     }
 
@@ -234,6 +240,31 @@ public class NocturneMediaPlugin extends Plugin {
             res.put("session", JSONObject.NULL);
         }
         call.resolve(res);
+    }
+
+    /** {@code {session}} with fresh tokens, or {@code {ended: reason}}; rejects with NETWORK when unreachable. */
+    @PluginMethod
+    public void refreshAuth(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("No context.", "NETWORK");
+            return;
+        }
+        final NocturneApi api = NocturneApi.get(ctx);
+        authIo.execute(() -> {
+            JSObject res = new JSObject();
+            try {
+                res.put("session", api.refreshSession().toJson());
+            } catch (NocturneApi.AuthException e) {
+                String reason = api.sessionEndedReason();
+                res.put("ended", reason == null ? "signed_out" : reason);
+            } catch (IOException | JSONException | RuntimeException e) {
+                AppLog.w(TAG, "session refresh failed: " + e.getClass().getSimpleName());
+                call.reject("Server unreachable.", "NETWORK");
+                return;
+            }
+            call.resolve(res);
+        });
     }
 
     @PluginMethod

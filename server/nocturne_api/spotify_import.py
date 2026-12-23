@@ -49,7 +49,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from . import config
+from . import cleanup, config
 from . import playlists as pl
 from . import spotify
 from . import spotify_catalog as sc
@@ -469,22 +469,22 @@ def _flag(name: str, default: bool = True) -> bool:
 
 # Disabled in tests (they call postprocess_track() directly).
 POSTPROCESS = os.getenv("NOCTURNE_TESTING", "").strip().lower() not in ("1", "true")
-_post_q: "queue.Queue[tuple[str, dict]]" = queue.Queue()
+_post_q: "queue.Queue[tuple[str, dict, bool]]" = queue.Queue()
 _post_thread: Optional[threading.Thread] = None
 _post_lock = threading.Lock()
 
 
 def _post_worker() -> None:
     while True:
-        tid, meta = _post_q.get()
+        tid, meta, known = _post_q.get()
         try:
-            postprocess_track(tid, meta)
+            postprocess_track(tid, meta, known=known)
         except Exception as exc:  # pragma: no cover - postprocess_track never raises
             logger.warning("import post-processing failed for %s: %s", tid, type(exc).__name__)
 
 
-def enqueue_postprocess(tasks: list[tuple[str, dict]]) -> None:
-    """(track_id, spotify meta) pairs, processed one at a time in a daemon thread."""
+def enqueue_postprocess(tasks: list[tuple[str, dict, bool]]) -> None:
+    """(track_id, spotify meta, known) of each song, processed one at a time in a daemon thread."""
     global _post_thread
     if not POSTPROCESS or not tasks:
         return
@@ -496,10 +496,11 @@ def enqueue_postprocess(tasks: list[tuple[str, dict]]) -> None:
         _post_q.put(t)
 
 
-def postprocess_track(track_id: str, meta: dict, *, metadata: Optional[bool] = None,
+def postprocess_track(track_id: str, meta: dict, *, known: bool = False, metadata: Optional[bool] = None,
                       cover: bool = True, upgrade: Optional[bool] = None,
                       lyrics: Optional[bool] = None) -> dict:
     """Give an imported library track Spotify's clean metadata, a cover and lyrics.
+    `known`: it was in the library before this import.
     Never raises; returns what was done (for logs/tests)."""
     done: dict = {}
     if metadata is None:
@@ -517,9 +518,9 @@ def postprocess_track(track_id: str, meta: dict, *, metadata: Optional[bool] = N
             return done
         row = dict(row)
         # 1. clean metadata (DB only)
-        if metadata:
+        if metadata and not (known and cleanup.is_settled(track_id)):
             try:
-                ch = sc.metadata_change(row, meta)
+                ch = sc.metadata_change(row, meta, known=known)
                 if ch:
                     with connect() as noc:
                         if sc.apply_metadata_change(lib, ch, noc):
@@ -651,13 +652,13 @@ class _Run:
         for _ in self.positions.get(sid, [None]):
             self.fail(self.cands.get(sid), reason)
 
-    def postprocess(self, sids: list[str]) -> None:
+    def postprocess(self, sids: list[str], *, known: bool) -> None:
         tasks = []
         for sid in sids:
             tid = self.resolved.get(sid)
             if tid and tid not in self.post_done and self.metas.get(sid):
                 self.post_done.add(tid)
-                tasks.append((tid, self.metas[sid]))
+                tasks.append((tid, self.metas[sid], known))
         enqueue_postprocess(tasks)
 
     def fail(self, cand: Optional[ca.Candidate], reason: str, raw: Optional[dict] = None) -> None:
@@ -738,6 +739,8 @@ async def _sync_order(run: _Run, final: bool = False) -> None:
 
 
 def _spotify_reason(e: spotify.SpotifyError) -> str:
+    if isinstance(e, spotify.RateLimited):
+        return str(e)
     if isinstance(e, spotify.PrivatePlaylist):
         return "La lista ya no es pública en Spotify: ponla en pública y vuelve a intentarlo."
     if isinstance(e, spotify.NotConnected):
@@ -848,7 +851,7 @@ async def run_import(import_id: str) -> None:
     run.matched = sum(len(positions[s]) for s in run.resolved)
     if run.resolved:
         await _sync_order(run)
-        run.postprocess(list(run.resolved))
+        run.postprocess(list(run.resolved), known=True)
     run.save()
 
     # 4. downloads
@@ -922,7 +925,7 @@ async def _download_all(run: _Run, dm, unmatched: list[str], known_before: set[s
                 _map_put(s, tid, "duplicate")
             run.downloaded += sum(len(run.positions[s]) for s in [sid] + followers)
             await _sync_order(run)
-            run.postprocess([sid])
+            run.postprocess([sid], known=False)
         run.save()
 
     for n, sid in enumerate(todo):

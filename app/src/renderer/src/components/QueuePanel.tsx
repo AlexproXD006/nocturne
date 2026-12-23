@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GripVertical, ListMusic, MonitorSpeaker, X } from 'lucide-react'
 import { api, useConnect, usePlayer } from '../services'
 import { useNowStatus } from '../hooks/useNowPlaying'
+import { useVirtualRows } from '../hooks/useVirtualRows'
 import { autoplayUpcoming, contextUpcoming, currentItem, userUpcoming, type QueueItem, type QueueSection } from '../player/queue'
 import { resolveTracks } from '../player/resolveTracks'
 import type { Track } from '../api/types'
@@ -10,6 +11,9 @@ import { Artwork, EmptyState, cx } from './common'
 import { Equalizer } from './TrackList'
 import { t, useT } from '../i18n'
 
+/** Height of a queue row (`h-14`). */
+export const QUEUE_ROW_H = 56
+
 function QueueRow({
   item,
   index,
@@ -17,7 +21,8 @@ function QueueRow({
   readOnly,
   draggable,
   onDragStart,
-  onDropAt
+  onDropAt,
+  onDragEnd
 }: {
   item: QueueItem
   index: number
@@ -27,6 +32,7 @@ function QueueRow({
   draggable?: boolean
   onDragStart?: (index: number) => void
   onDropAt?: (index: number) => void
+  onDragEnd?: () => void
 }): ReactNode {
   const tr = useT()
   const [over, setOver] = useState(false)
@@ -52,9 +58,10 @@ function QueueRow({
         setOver(false)
         onDropAt?.(index)
       }}
+      onDragEnd={onDragEnd}
       onDoubleClick={play}
       className={cx(
-        'group flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.05]',
+        'group flex h-14 items-center gap-3 rounded-lg px-2 transition-colors hover:bg-white/[0.05]',
         over && 'ring-1 ring-accent/60'
       )}
     >
@@ -105,25 +112,47 @@ function SectionHeader({ title, onClear }: { title: string; onClear?: () => void
   )
 }
 
+/** Draws only the rows in view; `pinned` (the dragged one) stays mounted so the drag is not cut. */
+function VirtualList({ items, pinned = -1, children }: { items: QueueItem[]; pinned?: number; children: (item: QueueItem, index: number) => ReactNode }): ReactNode {
+  const ref = useRef<HTMLDivElement>(null)
+  const { start, end, before, after } = useVirtualRows({ count: items.length, rowHeight: QUEUE_ROW_H, anchorRef: ref })
+  const out = pinned >= 0 && pinned < items.length && (pinned < start || pinned >= end)
+  const drawn: number[] = []
+  if (out && pinned < start) drawn.push(pinned)
+  for (let i = start; i < end; i++) drawn.push(i)
+  if (out && pinned >= end) drawn.push(pinned)
+  return (
+    <div ref={ref} className="relative">
+      <div key="before" style={{ height: before }} />
+      {drawn.map((i) => (
+        <div key={items[i]!.uid} style={i < start || i >= end ? { position: 'absolute', top: i * QUEUE_ROW_H, left: 0, right: 0 } : undefined}>
+          {children(items[i]!, i)}
+        </div>
+      ))}
+      <div key="after" style={{ height: after }} />
+    </div>
+  )
+}
+
 /** One editable section ("Next in queue" or "Next from …"); drag reorders within the section. */
 function Section({ section, items }: { section: QueueSection; items: QueueItem[] }): ReactNode {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   return (
-    <>
-      {items.map((item, i) => (
+    <VirtualList items={items} pinned={dragFrom ?? undefined}>
+      {(item, i) => (
         <QueueRow
-          key={item.uid}
           item={item}
           index={i}
           draggable
           onDragStart={setDragFrom}
+          onDragEnd={() => setDragFrom(null)}
           onDropAt={(to) => {
             if (dragFrom !== null) usePlayer.getState().moveInSection(section, dragFrom, to)
             setDragFrom(null)
           }}
         />
-      ))}
-    </>
+      )}
+    </VirtualList>
   )
 }
 
@@ -174,9 +203,9 @@ function RemoteQueue(): ReactNode {
         </p>
         <QueueRow item={{ uid: 'remote-now', track: t }} index={0} current readOnly />
         {user.length > 0 && <SectionHeader title={tr('queue.nextInQueue')} />}
-        {asItems(user, 'ru').map((item, i) => <QueueRow key={item.uid} item={item} index={i} readOnly />)}
+        <VirtualList items={asItems(user, 'ru')}>{(item, i) => <QueueRow item={item} index={i} readOnly />}</VirtualList>
         {next.length > 0 && <SectionHeader title={contextTitle(remote.state.context?.name)} />}
-        {asItems(next, 'rn').map((item, i) => <QueueRow key={item.uid} item={item} index={i} readOnly />)}
+        <VirtualList items={asItems(next, 'rn')}>{(item, i) => <QueueRow item={item} index={i} readOnly />}</VirtualList>
         <p className="px-2 pt-4 text-xs text-fg-subtle">{tr('queue.remoteNote')}</p>
       </div>
     </div>
@@ -219,9 +248,7 @@ export function QueuePanel(): ReactNode {
           <>
             <SectionHeader title={tr('queue.autoplay')} onClear={() => usePlayer.getState().clearAutoplay()} />
             <p className="-mt-1 px-2 pb-2 text-xs text-fg-subtle">{tr('queue.autoplayHint')}</p>
-            {auto.map((item, i) => (
-              <QueueRow key={item.uid} item={item} index={i} />
-            ))}
+            <VirtualList items={auto}>{(item, i) => <QueueRow item={item} index={i} />}</VirtualList>
           </>
         )}
       </div>

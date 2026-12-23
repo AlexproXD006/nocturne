@@ -15,13 +15,14 @@ import os
 import sys
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config
+from . import config, lifecycle
 from .db import migrate
 from .routes_auth import router as auth_router
 from .routes_home import router as home_router
@@ -50,6 +51,8 @@ from .shared_playlists import mount_shared, router as shared_playlists_router
 from .routes_stems import router as stems_router
 from .routes_download import router as download_router
 from .routes_youtube import router as youtube_router
+from .app_passwords import router as app_passwords_router
+from . import subsonic
 
 logger = logging.getLogger("nocturne")
 
@@ -80,16 +83,31 @@ v1_app.add_middleware(
 # Standard response headers middleware
 # ---------------------------------------------------------------------------
 
-@v1_app.middleware("http")
-async def add_standard_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    # Cache-Control: no-store on all /v1 JSON responses
-    ct = response.headers.get("content-type", "")
-    if "json" in ct:
-        response.headers["Cache-Control"] = "no-store"
-    return response
+class _StandardHeaders:
+    """Pure ASGI: unlike BaseHTTPMiddleware it leaves audio and event streams alone."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                # Cache-Control: no-store on all /v1 JSON responses
+                if "json" in headers.get("content-type", ""):
+                    headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+v1_app.add_middleware(_StandardHeaders)
 
 
 # ---------------------------------------------------------------------------
@@ -161,6 +179,7 @@ v1_app.include_router(clips_router)
 v1_app.include_router(stems_router)
 v1_app.include_router(download_router)
 v1_app.include_router(youtube_router)
+v1_app.include_router(app_passwords_router)
 
 
 # ---------------------------------------------------------------------------
@@ -202,17 +221,26 @@ def setup_nocturne(main_app: Any, mount_web: bool = True) -> None:
         # setup_nocturne runs inside the startup event, so a loop is running.
         import asyncio
         try:
-            main_app.state.jobs_watchdog = asyncio.get_running_loop().create_task(watchdog_loop())
+            main_app.state.jobs_watchdog = lifecycle.track(asyncio.get_running_loop().create_task(watchdog_loop()))
         except RuntimeError:
             pass
     except Exception as e:
         logger.error("Nocturne: job recovery failed: %s", e)
 
+    # A library cleanup change cut short by the restart is undone.
+    try:
+        from .cleanup import recover_interrupted as recover_cleanup
+        n = recover_cleanup()
+        if n:
+            logger.info("Nocturne: undid %d interrupted cleanup change(s)", n)
+    except Exception as e:
+        logger.error("Nocturne: cleanup recovery failed: %s", e)
+
     # ListenBrainz scrobble queue (persisted; retries with backoff).
     try:
         import asyncio
         from .listenbrainz import worker_loop as _lb_worker
-        main_app.state.lb_worker = asyncio.get_running_loop().create_task(_lb_worker())
+        main_app.state.lb_worker = lifecycle.track(asyncio.get_running_loop().create_task(_lb_worker()))
     except Exception as e:
         logger.error("Nocturne: ListenBrainz worker not started: %s", type(e).__name__)
 
@@ -222,9 +250,9 @@ def setup_nocturne(main_app: Any, mount_web: bool = True) -> None:
         import asyncio
         from . import lyrics_fts, lyrics_reports, lyrics_retry
         loop = asyncio.get_running_loop()
-        main_app.state.lyrics_report_mail = loop.create_task(lyrics_reports.mail_loop())
-        main_app.state.lyrics_retry = loop.create_task(lyrics_retry.retry_loop())
-        main_app.state.lyrics_fts_backfill = loop.create_task(asyncio.to_thread(lyrics_fts.backfill))
+        main_app.state.lyrics_report_mail = lifecycle.track(loop.create_task(lyrics_reports.mail_loop()))
+        main_app.state.lyrics_retry = lifecycle.track(loop.create_task(lyrics_retry.retry_loop()))
+        main_app.state.lyrics_fts_backfill = lifecycle.track(loop.create_task(asyncio.to_thread(lyrics_fts.backfill)))
     except Exception as e:
         logger.error("Nocturne: lyrics background tasks not started: %s", type(e).__name__)
 
@@ -235,9 +263,17 @@ def setup_nocturne(main_app: Any, mount_web: bool = True) -> None:
     except Exception as e:
         logger.error("Nocturne: thumbnail warm-up not started: %s", type(e).__name__)
 
+    # Album order, years and genres of what is new in the library (its own thread).
+    try:
+        from . import catalog_sync
+        catalog_sync.start()
+    except Exception as e:
+        logger.error("Nocturne: catalogue sync not started: %s", type(e).__name__)
+
     # Mount /v1 sub-application
     main_app.mount("/v1", v1_app)
     logger.info("Nocturne: /v1 API mounted.")
+    subsonic.mount(main_app)  # before the web, whose mount at / would swallow it
 
     # Landing at / (+ /l/ assets), web player SPA under /app (Phase 4 onwards)
     if mount_web:

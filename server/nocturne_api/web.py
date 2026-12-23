@@ -82,6 +82,11 @@ class _SPAFiles(StaticFiles):
                 if is_asset:
                     # Hashed build output (assets/index-abc123.js): never changes.
                     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                elif p in ("sw.js", "manifest.json"):
+                    # A stale service worker or manifest would hold back the next release.
+                    resp.headers["Cache-Control"] = "no-cache"
+                    if p == "sw.js":
+                        resp.headers["Content-Type"] = "text/javascript; charset=utf-8"
                 elif p in ("", ".", "index.html") or p.endswith(".html"):
                     # The page names the current hashed assets: always revalidate, or a browser keeps an
                     # old page that asks for assets the next release no longer has.

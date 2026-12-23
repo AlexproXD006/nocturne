@@ -19,6 +19,10 @@ function source(over: Partial<TrackSource> = {}): TrackSource & { calls: string[
       return { items: offset === 0 ? [track('l1')] : [track('l2')], offset, limit: 200, total: 400 }
     }),
     librarySongs: vi.fn(async () => ({ items: [], offset: 0, limit: 200, total: 0 })),
+    artistTracks: vi.fn(async (id: string, offset: number) => {
+      calls.push(`artistTracks:${id}:${offset}`)
+      return { items: offset === 0 ? [track('r1')] : [track('r2')], offset, limit: 200, total: 400 }
+    }),
     ...over
   }
 }
@@ -42,6 +46,32 @@ describe('resolveTracks', () => {
     const api = source({ playlist: vi.fn(async () => { throw new Error('boom') }) })
     const out = await resolveTracks(['a', 'b', 'c'], api, { context: { type: 'playlist', id: 'p' }, maxLookups: 2 })
     expect(out.map((t) => t?.id ?? null)).toEqual(['a', 'b', null])
+  })
+})
+
+describe('resolveTracks with the catalog', () => {
+  it('rebuilds an artist queue from every song, not only the popular ones', async () => {
+    const api = source()
+    const out = await resolveTracks(['r2', 'r1'], api, { context: { type: 'artist', id: 'ar' }, catalog: true })
+    expect(out.map((t) => t?.id)).toEqual(['r2', 'r1'])
+    expect(api.calls).toEqual(['artistTracks:ar:0', 'artistTracks:ar:200'])
+  })
+
+  it('pages the songs of a genre', async () => {
+    const librarySongs = vi.fn(async (offset: number) => ({ items: [track('g1')], offset, limit: 200, total: 1 }))
+    const api = source({ librarySongs })
+    const out = await resolveTracks(['g1'], api, { context: { type: 'library', id: 'genre:Rap/Hip Hop' }, catalog: true })
+    expect(out.map((t) => t?.id)).toEqual(['g1'])
+    expect(librarySongs).toHaveBeenCalledWith(0, 200, undefined, 'Rap/Hip Hop')
+    expect(api.calls).toEqual([])
+  })
+
+  it('asks as before without the capability', async () => {
+    const api = source()
+    await resolveTracks(['r1'], api, { context: { type: 'artist', id: 'ar' } })
+    await resolveTracks(['g1'], api, { context: { type: 'library', id: 'genre:Pop' } })
+    expect(api.calls).toEqual(['artist:ar', 'track:g1'])
+    expect(api.librarySongs).not.toHaveBeenCalled()
   })
 })
 

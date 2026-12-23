@@ -21,7 +21,6 @@ def clean(monkeypatch):
     monkeypatch.setattr(config, "SPOTIFY_CLIENT_ID", "cid")
     monkeypatch.setattr(config, "SPOTIFY_CLIENT_SECRET", "csecret")
     share_link._odesli_calls.clear()
-    share_link._cc_token.update(value=None, exp=0.0)
     import database as nova_db
     conn = nova_db.connect()
     conn.execute("DELETE FROM tracks WHERE id LIKE 'sl_%'")

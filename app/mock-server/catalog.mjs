@@ -4,19 +4,19 @@
 import { capitalize, fold, pick, randInt, rngFor, shuffled, slugify } from './util.mjs'
 
 const ARTIST_DEFS = [
-  { name: 'Lumen Harbor', genre: 'dreamy synth-pop', origin: 'a fog-wrapped port town' },
-  { name: 'Vesper Static', genre: 'downtempo electronica', origin: 'a converted radio tower' },
-  { name: 'Orla Quennell', genre: 'bedroom folktronica', origin: 'a rented attic above a bakery' },
-  { name: 'Midnight Cartographers', genre: 'nocturnal indie rock', origin: 'a night-bus depot' },
-  { name: 'Saffron Tides', genre: 'warm ambient soul', origin: 'a lighthouse keeper cottage' },
-  { name: 'Kiro Valeen', genre: 'minimal club music', origin: 'an empty parking garage' },
-  { name: 'Paper Lantern Choir', genre: 'chamber pop', origin: 'a lantern festival that never ended' },
-  { name: 'Nadia Brightwater', genre: 'cinematic piano pop', origin: 'a quiet observatory' }
+  { name: 'Lumen Harbor', genres: ['Pop', 'Electro'], genre: 'dreamy synth-pop', origin: 'a fog-wrapped port town' },
+  { name: 'Vesper Static', genres: ['Electro'], genre: 'downtempo electronica', origin: 'a converted radio tower' },
+  { name: 'Orla Quennell', genres: ['Folk', 'Alternative'], genre: 'bedroom folktronica', origin: 'a rented attic above a bakery' },
+  { name: 'Midnight Cartographers', genres: ['Rock', 'Alternative'], genre: 'nocturnal indie rock', origin: 'a night-bus depot' },
+  { name: 'Saffron Tides', genres: ['Soul & Funk', 'R&B'], genre: 'warm ambient soul', origin: 'a lighthouse keeper cottage' },
+  { name: 'Kiro Valeen', genres: ['Dance', 'Electro'], genre: 'minimal club music', origin: 'an empty parking garage' },
+  { name: 'Paper Lantern Choir', genres: ['Pop', 'Classical'], genre: 'chamber pop', origin: 'a lantern festival that never ended' },
+  { name: 'Nadia Brightwater', genres: ['Pop', 'Films/Games'], genre: 'cinematic piano pop', origin: 'a quiet observatory' }
 ]
 
 // artist index, mode, base bpm, track count; 14 albums, 110 tracks in total.
 const ALBUM_DEFS = [
-  { title: 'Glass Meridian', artist: 0, year: 2024, type: 'album', tracks: 10, mode: 'minor', bpm: 96 },
+  { title: 'Glass Meridian', artist: 0, year: 2024, type: 'album', tracks: 10, mode: 'minor', bpm: 96, discs: 2, totalTracks: 14 },
   { title: 'Slow Tide Almanac', artist: 0, year: 2022, type: 'album', tracks: 9, mode: 'major', bpm: 88 },
   { title: 'Neon Cartography', artist: 1, year: 2025, type: 'album', tracks: 8, mode: 'minor', bpm: 112 },
   { title: 'Paper Constellations', artist: 1, year: 2021, type: 'album', tracks: 9, mode: 'major', bpm: 100 },
@@ -70,6 +70,7 @@ export function getCatalog() {
     return {
       id: `ar-${slugify(d.name)}`,
       name: d.name,
+      genres: d.genres,
       bio: `${d.name} is a fictional ${d.genre} project from ${d.origin}. Every sound you hear is synthesized on the fly by the Nocturne mock server; no real recordings are involved.`,
       followers: randInt(rng, 12_000, 2_400_000),
       albumIds: [],
@@ -89,6 +90,7 @@ export function getCatalog() {
       artistId: artist.id,
       year: d.year,
       type: d.type,
+      totalTracks: d.totalTracks,
       trackIds: []
     }
     const rng = rngFor(`album:${album.id}`)
@@ -110,7 +112,9 @@ export function getCatalog() {
         artistIds,
         albumId: album.id,
         duration: randInt(rng, 60, 150),
-        trackNumber: n,
+        // A two-disc album numbers its songs from 1 again on the second one.
+        discNumber: d.discs === 2 && n > Math.ceil(d.tracks / 2) ? 2 : 1,
+        trackNumber: d.discs === 2 && n > Math.ceil(d.tracks / 2) ? n - Math.ceil(d.tracks / 2) : n,
         explicit: rng() < 0.07,
         popularity: rng(),
         lyricsMode: lr < 0.16 ? 'none' : lr < 0.24 ? 'plain' : 'synced',
@@ -177,6 +181,11 @@ export function artwork(origin, kind, id) {
   return [300, 640].map((size) => ({ url: `${origin}/art/${kind}/${encodeURIComponent(id)}.svg?s=${size}`, width: size, height: size }))
 }
 
+/** An album has the genres of its artist. */
+export function genresOf(ctx, album) {
+  return ctx.catalog.artistById.get(album.artistId).genres ?? []
+}
+
 /** ctx = { catalog, origin, liked: Set<string> } */
 export function trackJson(ctx, t) {
   const album = ctx.catalog.albumById.get(t.albumId)
@@ -189,7 +198,9 @@ export function trackJson(ctx, t) {
     artwork: artwork(ctx.origin, 'album', album.id),
     explicit: t.explicit,
     trackNumber: t.trackNumber,
-    discNumber: 1,
+    discNumber: t.discNumber ?? 1,
+    year: album.year,
+    genres: genresOf(ctx, album),
     liked: ctx.liked.has(t.id)
   }
 }
@@ -203,6 +214,8 @@ export function albumJson(ctx, a) {
     year: a.year,
     artwork: artwork(ctx.origin, 'album', a.id),
     trackCount: a.trackIds.length,
+    totalTracks: a.totalTracks ?? a.trackIds.length,
+    genres: genresOf(ctx, a),
     type: a.type
   }
 }
@@ -221,15 +234,21 @@ export function artistJson(ctx, a) {
   return { id: a.id, name: a.name, artwork: art, image: art[1].url, followers: a.followers }
 }
 
+/** Every song of an artist, most played first. */
+export function artistTracksOf(catalog, a) {
+  return a.trackIds.map((id) => catalog.trackById.get(id)).sort((x, y) => y.popularity - x.popularity || (x.id < y.id ? -1 : 1))
+}
+
 export function artistDetailJson(ctx, a) {
-  const top = a.trackIds
-    .map((id) => ctx.catalog.trackById.get(id))
-    .sort((x, y) => y.popularity - x.popularity || (x.id < y.id ? -1 : 1))
-    .slice(0, 10)
+  const all = artistTracksOf(ctx.catalog, a)
+  const top = all.slice(0, 10)
+  const appearsOn = [...new Set(all.map((t) => t.albumId))].map((id) => ctx.catalog.albumById.get(id)).filter((al) => al.artistId !== a.id)
   return {
     ...artistJson(ctx, a),
     bio: a.bio,
     topTracks: top.map((t) => trackJson(ctx, t)),
+    trackCount: all.length,
+    appearsOn: appearsOn.sort((x, y) => y.year - x.year).map((al) => albumJson(ctx, al)),
     albums: [...a.albumIds].map((id) => ctx.catalog.albumById.get(id)).sort((x, y) => y.year - x.year).map((al) => albumJson(ctx, al))
   }
 }

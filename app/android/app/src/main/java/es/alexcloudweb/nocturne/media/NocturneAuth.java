@@ -34,17 +34,24 @@ final class NocturneAuth {
         /** Epoch ms. */
         final long expiresAt;
         final String userId;
+        /** Opaque to native: the app hands it over and reads it back as is. */
+        @Nullable final String profile;
 
         Session(String serverUrl, String accessToken, String refreshToken, long expiresAt, String userId) {
+            this(serverUrl, accessToken, refreshToken, expiresAt, userId, null);
+        }
+
+        Session(String serverUrl, String accessToken, String refreshToken, long expiresAt, String userId, @Nullable String profile) {
             this.serverUrl = serverUrl.replaceAll("/+$", "");
             this.accessToken = accessToken;
             this.refreshToken = refreshToken;
             this.expiresAt = expiresAt;
             this.userId = userId == null ? "" : userId;
+            this.profile = profile;
         }
 
         Session withTokens(String access, String refresh, long expires) {
-            return new Session(serverUrl, access, refresh, expires, userId);
+            return new Session(serverUrl, access, refresh, expires, userId, profile);
         }
 
         JSONObject toJson() throws JSONException {
@@ -53,7 +60,8 @@ final class NocturneAuth {
                 .put("accessToken", accessToken)
                 .put("refreshToken", refreshToken)
                 .put("expiresAt", expiresAt)
-                .put("userId", userId);
+                .put("userId", userId)
+                .put("profile", profile);
         }
 
         @Nullable
@@ -63,7 +71,8 @@ final class NocturneAuth {
             String access = o.optString("accessToken", "");
             String refresh = o.optString("refreshToken", "");
             if (server.isEmpty() || access.isEmpty() || refresh.isEmpty()) return null;
-            return new Session(server, access, refresh, o.optLong("expiresAt", 0), o.optString("userId", ""));
+            String profile = o.opt("profile") instanceof String ? o.optString("profile") : null;
+            return new Session(server, access, refresh, o.optLong("expiresAt", 0), o.optString("userId", ""), profile);
         }
     }
 
@@ -89,11 +98,11 @@ final class NocturneAuth {
         }
     }
 
-    static synchronized void save(Context ctx, @Nullable Session s) {
+    /** Writes synchronously: a rotated refresh token lost because the process died would end the session. */
+    static synchronized boolean save(Context ctx, @Nullable Session s) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         if (s == null) {
-            sp.edit().remove(FIELD).apply();
-            return;
+            return sp.edit().remove(FIELD).commit();
         }
         try {
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
@@ -103,9 +112,10 @@ final class NocturneAuth {
             byte[] all = new byte[iv.length + enc.length];
             System.arraycopy(iv, 0, all, 0, iv.length);
             System.arraycopy(enc, 0, all, iv.length, enc.length);
-            sp.edit().putString(FIELD, Base64.encodeToString(all, Base64.NO_WRAP)).apply();
+            return sp.edit().putString(FIELD, Base64.encodeToString(all, Base64.NO_WRAP)).commit();
         } catch (Throwable t) {
             AppLog.w(TAG, "could not store session: " + t.getClass().getSimpleName());
+            return false;
         }
     }
 

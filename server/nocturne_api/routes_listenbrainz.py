@@ -10,10 +10,11 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from typing import Optional
 
-sys.path.insert(0, "/opt/music-server/backend")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field

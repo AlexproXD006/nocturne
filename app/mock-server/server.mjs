@@ -9,7 +9,7 @@ import { createAdmin } from './admin.mjs'
 import { renderArt } from './art.mjs'
 import { AuthService, HttpError, parseUsers } from './auth.mjs'
 import { AudioCache } from './audio.mjs'
-import { albumDetailJson, albumJson, artistDetailJson, artistJson, getCatalog, playlistDetailJson, playlistJson, trackJson } from './catalog.mjs'
+import { albumDetailJson, albumJson, artistDetailJson, artistJson, artistTracksOf, artwork, genresOf, getCatalog, playlistDetailJson, playlistJson, trackJson } from './catalog.mjs'
 import { SECURITY_HEADERS, intParam, page, parseRange, readJson, sendJson, sendNoContent } from './http.mjs'
 import { JobEngine } from './jobs.mjs'
 import { createLibrary } from './library.mjs'
@@ -19,6 +19,7 @@ import { withRealisticCatalog } from './realistic.mjs'
 import { itemFromResultId } from './sources.mjs'
 import { createSpotify } from './spotify.mjs'
 import { createConnect } from './connect.mjs'
+import { SMART_MAX_PLAYLISTS, evaluate, readRules, smartError } from './smart.mjs'
 import { isApiPath, resolveStaticDir, serveStatic } from './static.mjs'
 import { plainFromLrc, plainFromTtml } from './ttml.mjs'
 import { userJson } from './userjson.mjs'
@@ -40,6 +41,7 @@ const DEFAULT_ORIGINS = [
   'http://127.0.0.1:5173'
 ]
 const SEARCH_TYPES = ['track', 'album', 'artist', 'playlist']
+const MAX_APP_PASSWORDS = 20
 
 // ---- Options ---------------------------------------------------------------
 
@@ -122,7 +124,7 @@ export function createMockServer(options = {}) {
   const streamSecret = randomBytes(32)
   const allowAnyOrigin = opt.corsOrigins.includes('*')
   const allowedOrigins = new Set(opt.corsOrigins)
-  const userState = new Map() // userId -> { liked: string[], played: string[] }
+  const userState = new Map() // userId -> { liked: string[], played: string[], plays: Map<id, {count, at}> }
   let boundOrigin = null
   const authBase = { opt, auth, jobs }
 
@@ -131,7 +133,7 @@ export function createMockServer(options = {}) {
   function stateFor(userId) {
     let s = userState.get(userId)
     if (!s) {
-      s = { liked: [...catalog.defaults.likedTrackIds], played: [] }
+      s = { liked: [...catalog.defaults.likedTrackIds], played: [], plays: new Map() }
       userState.set(userId, s)
     }
     return s
@@ -219,16 +221,25 @@ export function createMockServer(options = {}) {
   let playlistCounter = 0
   const visiblePlaylist = (p, user) => Boolean(p) && (!p.ownerId || p.ownerId === user.id)
   const visiblePlaylists = (user) => catalog.playlists.filter((p) => visiblePlaylist(p, user))
-  function userPlaylistJson(ctx, p, user) {
+  /** A smart playlist has no songs of its own: they are worked out on every read. */
+  const smartResult = (rules, user, seed) => {
+    const s = stateFor(user.id)
+    return evaluate(rules, { catalog, liked: new Set(s.liked), plays: s.plays, genresOf: trackGenres, now: opt.now(), seed })
+  }
+  const withSongs = (p, user) => (p.rules ? { ...p, trackIds: smartResult(p.rules, user, p.id).ids } : p)
+  function userPlaylistJson(ctx, stored, user) {
+    const p = withSongs(stored, user)
     const base = playlistJson(ctx, p)
     if (!p.ownerId) return { ...base, editable: false }
     const owner = auth.userById(p.ownerId)
-    return { ...base, description: p.description || undefined, owner: { id: p.ownerId, name: owner?.displayName ?? 'You' }, editable: p.ownerId === user.id }
+    const own = { ...base, description: p.description || undefined, owner: { id: p.ownerId, name: owner?.displayName ?? 'You' } }
+    return p.rules ? { ...own, smart: true, rules: p.rules, editable: false } : { ...own, editable: p.ownerId === user.id }
   }
-  function userPlaylistDetailJson(ctx, p, user) {
+  function userPlaylistDetailJson(ctx, stored, user) {
+    const p = withSongs(stored, user)
     const detail = playlistDetailJson(ctx, p)
-    const entries = entryIdsOf(p)
-    return { ...detail, ...userPlaylistJson(ctx, p, user), tracks: detail.tracks.map((t, i) => ({ ...t, entryId: entries[i] })) }
+    const entries = p.rules ? p.trackIds.map((id) => `${p.id}:${id}`) : entryIdsOf(p)
+    return { ...detail, ...userPlaylistJson(ctx, stored, user), tracks: detail.tracks.map((t, i) => ({ ...t, entryId: entries[i] })) }
   }
 
   // ---- Playlist entries ----
@@ -263,6 +274,12 @@ export function createMockServer(options = {}) {
   function entriesOf(p) {
     const ids = entryIdsOf(p)
     return p.trackIds.map((trackId, i) => ({ trackId, entryId: ids[i] }))
+  }
+  /** The playlist whose songs the current user may change: smart ones fill themselves. */
+  function ownSongs(id, user) {
+    const p = ownPlaylist(id, user)
+    if (p.rules) throw smartError(409, 'smart_playlist', 'A smart playlist fills itself from its rules.')
+    return p
   }
   /** The playlist the current user may edit, or 404 (not visible) / 403 (shared, not theirs). */
   function ownPlaylist(id, user) {
@@ -303,6 +320,25 @@ export function createMockServer(options = {}) {
   const connectSvc = createConnect({ opt, auth })
   const lyricsExtra = createLyricsExtra({ catalog, ctxFor, opt })
 
+  const trackGenres = (t) => genresOf({ catalog }, catalog.albumById.get(t.albumId))
+
+  /** `added` keeps the library's own order; the others sort it. */
+  function sortedAlbums(ids, sort) {
+    if (!sort || sort === 'added') return ids
+    const artistOf = (a) => catalog.artistById.get(a.artistId).name
+    const by = {
+      title: (a, b) => a.title.localeCompare(b.title),
+      artist: (a, b) => artistOf(a).localeCompare(artistOf(b)) || a.title.localeCompare(b.title),
+      year: (a, b) => b.year - a.year || a.title.localeCompare(b.title)
+    }[sort]
+    if (!by) throw new HttpError(400, '"sort" must be added, title, artist or year.')
+    return [...ids].sort((a, b) => by(catalog.albumById.get(a), catalog.albumById.get(b)))
+  }
+
+  // App passwords for Subsonic apps, per user id. The password itself is never kept.
+  const appPasswords = new Map()
+  const appPasswordsOf = (user) => appPasswords.get(user.id) ?? []
+
   // ---- Handlers. Each returns undefined after sending a response itself. ----
 
   const handlers = {
@@ -311,7 +347,7 @@ export function createMockServer(options = {}) {
         name: 'Nocturne Mock',
         version: MOCK_VERSION,
         apiVersion: 1,
-        capabilities: { lyrics: true, likes: true, scrobble: true, admin: true, sources: ['spotify', 'youtube'], uploadMaxBytes: opt.uploadMaxBytes, playlists: true, spotifyImport: true, connect: true, ...LYRICS_CAPABILITIES }
+        capabilities: { lyrics: true, likes: true, scrobble: true, admin: true, cleanup: true, sources: ['spotify', 'youtube'], uploadMaxBytes: opt.uploadMaxBytes, playlists: true, smartPlaylists: true, spotifyImport: true, connect: true, catalog: true, openSubsonic: true, ...LYRICS_CAPABILITIES }
       })
     },
 
@@ -371,6 +407,32 @@ export function createMockServer(options = {}) {
       sendNoContent(res, cookie ? { 'Set-Cookie': clearCookie(req) } : {})
     },
 
+    listAppPasswords({ req, res, user }) {
+      sendJson(res, 200, { items: appPasswordsOf(user), serverUrl: originOf(req), username: user.username })
+    },
+
+    /** POST /v1/me/app-passwords {name} → 201 {id, name, createdAt, password} */
+    async createAppPassword({ req, res, user }) {
+      const body = await readJson(req, { required: true })
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (!name || name.length > 60) throw new HttpError(400, '"name" must have between 1 and 60 characters.')
+      const items = appPasswordsOf(user)
+      if (items.length >= MAX_APP_PASSWORDS) return sendJson(res, 409, { message: 'Too many app passwords.', code: 'limit_reached' })
+      const alphabet = '0123456789abcdefghjkmnpqrstvwxyz'
+      const password = Array.from(randomBytes(20), (b) => alphabet[b % 32]).join('').match(/.{4}/g).join('-')
+      const item = { id: password.slice(0, 4), name, createdAt: new Date(opt.now()).toISOString(), lastUsedAt: null, lastUsedBy: null }
+      appPasswords.set(user.id, [...items, item])
+      sendJson(res, 201, { id: item.id, name, createdAt: item.createdAt, password })
+    },
+
+    /** DELETE /v1/me/app-passwords/:id → 204 */
+    deleteAppPassword({ res, user, params }) {
+      const items = appPasswordsOf(user)
+      if (!items.some((p) => p.id === params[0])) throw new HttpError(404, 'App password not found.')
+      appPasswords.set(user.id, items.filter((p) => p.id !== params[0]))
+      sendNoContent(res)
+    },
+
     me({ req, res, user }) {
       sendJson(res, 200, userJson(user, originOf(req)))
     },
@@ -421,14 +483,33 @@ export function createMockServer(options = {}) {
       const ctx = ctxFor(req, user)
       sendJson(res, 200, page(stateFor(user.id).liked, query, (id) => trackJson(ctx, catalog.trackById.get(id))))
     },
-    /** GET /v1/library/songs: every track on the server (the Library "Songs" tab), in catalog order. */
+    /** GET /v1/library/songs: every track on the server (the Library "Songs" tab), in catalog order; `genre` narrows it. */
     librarySongs({ req, res, user, query }) {
       const ctx = ctxFor(req, user)
-      sendJson(res, 200, page(catalog.tracks.map((t) => t.id), query, (id) => trackJson(ctx, catalog.trackById.get(id))))
+      const genre = query.get('genre')
+      const songs = genre ? catalog.tracks.filter((t) => trackGenres(t).includes(genre)) : catalog.tracks
+      sendJson(res, 200, page(songs.map((t) => t.id), query, (id) => trackJson(ctx, catalog.trackById.get(id))))
+    },
+    libraryGenres({ req, res, user }) {
+      const count = new Map()
+      const cover = new Map() // the first album seen of each genre
+      for (const t of catalog.tracks) {
+        for (const g of trackGenres(t)) {
+          count.set(g, (count.get(g) ?? 0) + 1)
+          if (!cover.has(g)) cover.set(g, t.albumId)
+        }
+      }
+      const { origin } = ctxFor(req, user)
+      const items = [...count]
+        .map(([name, trackCount]) => ({ name, trackCount, artwork: artwork(origin, 'album', cover.get(name)) }))
+        .sort((a, b) => b.trackCount - a.trackCount || a.name.localeCompare(b.name))
+      sendJson(res, 200, { items })
     },
     libraryAlbums({ req, res, user, query }) {
       const ctx = ctxFor(req, user)
-      sendJson(res, 200, page(catalog.defaults.libraryAlbumIds, query, (id) => albumJson(ctx, catalog.albumById.get(id))))
+      const types = query.get('type')?.split(',')
+      const ids = catalog.defaults.libraryAlbumIds.filter((id) => !types || types.includes(catalog.albumById.get(id).type))
+      sendJson(res, 200, page(sortedAlbums(ids, query.get('sort')), query, (id) => albumJson(ctx, catalog.albumById.get(id))))
     },
     libraryArtists({ req, res, user, query }) {
       const ctx = ctxFor(req, user)
@@ -452,6 +533,12 @@ export function createMockServer(options = {}) {
       if (!a) throw new HttpError(404, 'Artist not found.')
       sendJson(res, 200, artistDetailJson(ctxFor(req, user), a))
     },
+    artistTracks({ req, res, user, query, params }) {
+      const a = catalog.artistById.get(params[0])
+      if (!a) throw new HttpError(404, 'Artist not found.')
+      const ctx = ctxFor(req, user)
+      sendJson(res, 200, page(artistTracksOf(catalog, a), query, (t) => trackJson(ctx, t)))
+    },
     playlist({ req, res, user, params }) {
       const p = catalog.playlistById.get(params[0])
       if (!visiblePlaylist(p, user)) throw new HttpError(404, 'Playlist not found.')
@@ -463,17 +550,28 @@ export function createMockServer(options = {}) {
       const body = await readJson(req, { required: true })
       const name = playlistText(body, 'name', 100, { required: true })
       const description = playlistText(body, 'description', 300, { required: false }) ?? ''
+      let rules
+      if (body.rules !== undefined) {
+        if (body.trackIds !== undefined) throw smartError(400, 'bad_request', 'Send "rules" or "trackIds", not both.')
+        rules = readRules(body.rules)
+        if (catalog.playlists.filter((x) => x.ownerId === user.id && x.rules).length >= SMART_MAX_PLAYLISTS) {
+          throw smartError(409, 'limit_reached', `You can have ${SMART_MAX_PLAYLISTS} smart playlists at most.`)
+        }
+      }
       const trackIds = [...new Set(trackIdList(body, { required: false }))]
       const p = addUserPlaylist(user, name, description, trackIds)
+      if (rules) p.rules = rules
       sendJson(res, 201, userPlaylistDetailJson(ctxFor(req, user), p, user))
     },
-    /** PATCH /v1/playlists/:id {name?, description?} → Playlist */
+    /** PATCH /v1/playlists/:id {name?, description?, rules?} → Playlist */
     async updatePlaylist({ req, res, user, params }) {
       const p = ownPlaylist(params[0], user)
       const body = await readJson(req, { required: true })
       const name = playlistText(body, 'name', 100, { required: false })
       const description = playlistText(body, 'description', 300, { required: false })
       if (name === '') throw new HttpError(400, '"name" cannot be empty.')
+      if (body.rules !== undefined && !p.rules) throw smartError(400, 'bad_request', 'This playlist has no rules.')
+      if (body.rules !== undefined) p.rules = readRules(body.rules)
       if (name !== undefined) p.name = name
       if (description !== undefined) p.description = description
       p.search = fold(`${p.name} ${p.description}`)
@@ -492,7 +590,7 @@ export function createMockServer(options = {}) {
      * with it, every id is appended as a new entry.
      */
     async addPlaylistTracks({ req, res, user, params }) {
-      const p = ownPlaylist(params[0], user)
+      const p = ownSongs(params[0], user)
       const body = await readJson(req, { required: true })
       const ids = trackIdList(body, { required: true })
       if (ids.length === 0) throw new HttpError(400, '"trackIds" must not be empty.')
@@ -513,14 +611,14 @@ export function createMockServer(options = {}) {
     },
     /** DELETE /v1/playlists/:id/tracks/:trackId → 204; removes every occurrence of the song. */
     removePlaylistTrack({ res, user, params }) {
-      const p = ownPlaylist(params[0], user)
+      const p = ownSongs(params[0], user)
       if (!p.trackIds.includes(params[1])) throw new HttpError(404, 'That song is not in this playlist.')
       setEntries(p, entriesOf(p).filter((e) => e.trackId !== params[1]))
       sendNoContent(res)
     },
     /** DELETE /v1/playlists/:id/entries/:entryId → 204; removes that one occurrence. */
     removePlaylistEntry({ res, user, params }) {
-      const p = ownPlaylist(params[0], user)
+      const p = ownSongs(params[0], user)
       const entries = entriesOf(p)
       const i = entries.findIndex((e) => e.entryId === params[1])
       if (i < 0) throw new HttpError(404, 'That entry is not in this playlist.')
@@ -534,7 +632,7 @@ export function createMockServer(options = {}) {
      * included; occurrences of the same song keep their relative order).
      */
     async reorderPlaylist({ req, res, user, params }) {
-      const p = ownPlaylist(params[0], user)
+      const p = ownSongs(params[0], user)
       const body = await readJson(req, { required: true })
       const entries = entriesOf(p)
       if (body.entryIds !== undefined) {
@@ -558,6 +656,15 @@ export function createMockServer(options = {}) {
         setEntries(p, ids.map((id) => pool.get(id).shift()))
       }
       sendJson(res, 200, userPlaylistDetailJson(ctxFor(req, user), p, user))
+    },
+
+    /** POST /v1/smart-playlists/preview {rules, id?} → {matching, total, items} */
+    async previewSmartPlaylist({ req, res, user }) {
+      const body = await readJson(req, { required: true })
+      const rules = readRules(body.rules)
+      const { matching, ids } = smartResult(rules, user, typeof body.id === 'string' ? body.id : 'preview')
+      const ctx = ctxFor(req, user)
+      sendJson(res, 200, { matching, total: ids.length, items: ids.slice(0, 20).map((id) => trackJson(ctx, catalog.trackById.get(id))) })
     },
 
     /** GET /v1/library/tracks/{id}: one track (used by Connect receivers to resolve ids). */
@@ -646,6 +753,7 @@ export function createMockServer(options = {}) {
         const s = stateFor(user.id)
         s.played = [track.id, ...s.played.filter((id) => id !== track.id)].slice(0, 50)
         track.plays++
+        s.plays.set(track.id, { count: (s.plays.get(track.id)?.count ?? 0) + 1, at: Math.max(Date.parse(at), s.plays.get(track.id)?.at ?? 0) })
       }
       sendNoContent(res)
     },
@@ -750,20 +858,26 @@ export function createMockServer(options = {}) {
     [['POST'], /^\/v1\/auth\/refresh$/, handlers.refresh, false],
     [['POST'], /^\/v1\/auth\/logout$/, handlers.logout, false],
     [['GET'], /^\/v1\/me$/, handlers.me, true],
+    [['GET'], /^\/v1\/me\/app-passwords$/, handlers.listAppPasswords, true],
+    [['POST'], /^\/v1\/me\/app-passwords$/, handlers.createAppPassword, true],
+    [['DELETE'], /^\/v1\/me\/app-passwords\/([^/]+)$/, handlers.deleteAppPassword, true],
     [['GET'], /^\/v1\/home$/, handlers.home, true],
     [['GET'], /^\/v1\/search$/, handlers.search, true],
     [['GET'], /^\/v1\/library\/tracks$/, handlers.libraryTracks, true],
     [['GET'], /^\/v1\/library\/songs$/, handlers.librarySongs, true],
     [['GET'], /^\/v1\/library\/albums$/, handlers.libraryAlbums, true],
     [['GET'], /^\/v1\/library\/artists$/, handlers.libraryArtists, true],
+    [['GET'], /^\/v1\/library\/genres$/, handlers.libraryGenres, true],
     [['GET'], /^\/v1\/library\/playlists$/, handlers.libraryPlaylists, true],
     [['GET'], /^\/v1\/library\/tracks\/([^/]+)$/, handlers.track, true],
     [['PUT'], /^\/v1\/library\/tracks\/([^/]+)$/, handlers.like, true],
     [['DELETE'], /^\/v1\/library\/tracks\/([^/]+)$/, handlers.unlike, true],
     [['GET'], /^\/v1\/albums\/([^/]+)$/, handlers.album, true],
     [['GET'], /^\/v1\/artists\/([^/]+)$/, handlers.artist, true],
+    [['GET'], /^\/v1\/artists\/([^/]+)\/tracks$/, handlers.artistTracks, true],
     [['POST'], /^\/v1\/playlists$/, handlers.createPlaylist, true],
     [['GET'], /^\/v1\/playlists\/([^/]+)$/, handlers.playlist, true],
+    [['POST'], /^\/v1\/smart-playlists\/preview$/, handlers.previewSmartPlaylist, true],
     [['PATCH'], /^\/v1\/playlists\/([^/]+)$/, handlers.updatePlaylist, true],
     [['DELETE'], /^\/v1\/playlists\/([^/]+)$/, handlers.deletePlaylist, true],
     [['POST', 'PUT'], /^\/v1\/playlists\/([^/]+)\/tracks$/, (c) => (c.req.method === 'PUT' ? handlers.reorderPlaylist(c) : handlers.addPlaylistTracks(c)), true],
@@ -846,7 +960,8 @@ export function createMockServer(options = {}) {
         return
       }
       if (err instanceof HttpError) {
-        sendJson(res, err.status, { message: err.message }, err.headers)
+        // Like Nocturne, a refused session carries a `code`: the client ignores a 401 without one.
+        sendJson(res, err.status, { message: err.message, ...(err.status === 401 ? { code: 'unauthorized' } : err.code ? { code: err.code } : {}) }, err.headers)
       } else {
         if (!opt.quiet) opt.log(`ERROR ${req.method} ${(req.url ?? '').split('?')[0]}: ${err && err.stack ? err.stack : err}`)
         sendJson(res, 500, { message: 'Internal server error.' })

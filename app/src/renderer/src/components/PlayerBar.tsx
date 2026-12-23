@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ListMusic, Maximize2, Mic2, MonitorSpeaker, Pause, Play } from 'lucide-react'
+import { ListMusic, Maximize2, Mic2, MonitorSpeaker, Pause, Play, SkipForward } from 'lucide-react'
 import { playback, useConnect } from '../services'
 import { useUi } from '../store/ui'
 import { useHasNowPlaying, useIsRemote, useNowDuration, useNowStatus, useNowTrack } from '../hooks/useNowPlaying'
@@ -144,12 +144,15 @@ export function MiniPlayer(): ReactNode {
               e.stopPropagation()
               openDevices()
             }}
-            className={cx('flex h-9 w-9 items-center justify-center rounded-full active:scale-90', remote ? 'text-accent' : 'text-fg-muted')}
+            className={cx('flex h-9 w-9 items-center justify-center rounded-full active:scale-90 max-[359px]:hidden', remote ? 'text-accent' : 'text-fg-muted')}
           >
             <MonitorSpeaker className="h-5 w-5" />
           </button>
         )}
-        <LikeButton trackId={t.id} serverValue={t.liked} />
+        {/* Under 360 px the heart and the devices button go, so the title keeps room. */}
+        <span className="max-[359px]:hidden">
+          <LikeButton trackId={t.id} serverValue={t.liked} />
+        </span>
         <button
           type="button"
           aria-label={playing ? tr('ctl.pause') : tr('ctl.play')}
@@ -157,9 +160,20 @@ export function MiniPlayer(): ReactNode {
             e.stopPropagation()
             toggle()
           }}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-fg active:scale-90"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-fg active:scale-90"
         >
           {playing ? <Pause className="h-6 w-6" fill="currentColor" /> : <Play className="h-6 w-6" fill="currentColor" />}
+        </button>
+        <button
+          type="button"
+          aria-label={tr('ctl.next')}
+          onClick={(e) => {
+            e.stopPropagation()
+            void playback.next()
+          }}
+          className="flex h-11 w-11 items-center justify-center rounded-full text-fg active:scale-90"
+        >
+          <SkipForward className="h-6 w-6" fill="currentColor" />
         </button>
         <div className="absolute inset-x-4 bottom-[3px] h-[2px] overflow-hidden rounded-full bg-white/15">
           <div ref={barRef} className="h-full origin-left rounded-full bg-fg" style={{ transform: 'scaleX(0)' }} />

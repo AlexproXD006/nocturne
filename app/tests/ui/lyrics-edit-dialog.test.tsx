@@ -5,6 +5,7 @@ import type { AdminTrack } from '@/api/types'
 import { useUi } from '@/store/ui'
 import { LyricsEditDialog } from '@/pages/admin/LyricsEditDialog'
 import { useTapSync } from '@/store/tapSync'
+import { ApiError } from '@/api/errors'
 import { track } from '../helpers/fixtures'
 
 const h = vi.hoisted(() => ({ caps: { lyricsEditor: true } as Record<string, boolean>, api: { lyrics: vi.fn(), adminSetLyrics: vi.fn(), adminDeleteLyrics: vi.fn() } }))
@@ -113,3 +114,33 @@ describe('LyricsEditDialog sync entry points', () => {
   })
 })
 
+
+describe('LyricsEditDialog when the current lyrics cannot be loaded', () => {
+  beforeEach(() => {
+    h.caps = { lyricsEditor: true }
+  })
+
+  it('a network failure warns, blocks saving and can retry until the lyrics load', async () => {
+    h.api.lyrics.mockRejectedValueOnce(ApiError.fromStatus(503)).mockResolvedValueOnce({ synced: '[00:01.00] stored', plain: null })
+    render(<LyricsEditDialog track={song({ lyrics: 'lrc' })} onClose={() => undefined} />)
+    expect(await screen.findByText('The current lyrics could not be loaded. If you save now, you would lose them.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Lyrics text')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save lyrics' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getByLabelText('Lyrics text')).toHaveValue('[00:01.00] stored'))
+    expect(screen.queryByText(/could not be loaded/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save lyrics' })).toBeEnabled()
+    expect(h.api.lyrics).toHaveBeenCalledTimes(2)
+  })
+
+  it('a track without lyrics still opens an empty, usable editor', async () => {
+    h.api.lyrics.mockRejectedValue(ApiError.fromStatus(404))
+    render(<LyricsEditDialog track={song({ lyrics: 'plain' })} onClose={() => undefined} />)
+    await waitFor(() => expect(screen.getByLabelText('Lyrics text')).toBeEnabled())
+    expect(screen.getByLabelText('Lyrics text')).toHaveValue('')
+    expect(screen.queryByText(/could not be loaded/)).toBeNull()
+    await userEvent.click(screen.getByLabelText('Lyrics text'))
+    await userEvent.paste('some words')
+    expect(screen.getByRole('button', { name: 'Save lyrics' })).toBeEnabled()
+  })
+})

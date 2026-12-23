@@ -1,7 +1,10 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../services'
 import { useResource } from '../hooks/useResource'
-import type { ArtistDetail } from '../api/types'
+import type { Album, ArtistDetail } from '../api/types'
+import { useNav } from '../store/nav'
+import { useCatalogEnabled } from '../hooks/useCatalogEnabled'
+import { loadArtistTracks } from '../lib/playAll'
 import { Shelf, type CardItem } from '../components/cards'
 import { ErrorState, SectionHeader, cx } from '../components/common'
 import { TrackList } from '../components/TrackList'
@@ -21,7 +24,20 @@ export function ArtistPage({ id }: { id: string }): ReactNode {
   const [expanded, setExpanded] = useState(false)
   const [bioOpen, setBioOpen] = useState(false)
   const context = useMemo(() => ({ type: 'artist' as const, id, name: artist?.name ?? '' }), [id, artist?.name])
-  const albums = useMemo<CardItem[]>(() => (artist?.albums ?? []).map((item) => ({ kind: 'album' as const, item })), [artist?.albums])
+  const catalog = useCatalogEnabled()
+  const go = useNav((s) => s.go)
+  const loadEvery = useCallback(() => loadArtistTracks(id), [id])
+  const shelves = useMemo(() => {
+    const cards = (list: Album[]): CardItem[] => list.map((item) => ({ kind: 'album' as const, item }))
+    const all = artist?.albums ?? []
+    const short = (a: Album): boolean => a.type === 'single' || a.type === 'ep'
+    return {
+      all: cards(all),
+      albums: cards(all.filter((a) => !short(a))),
+      singles: cards(all.filter(short)),
+      appearsOn: cards(artist?.appearsOn ?? [])
+    }
+  }, [artist?.albums, artist?.appearsOn])
 
   if (!artist) {
     return (
@@ -44,27 +60,42 @@ export function ArtistPage({ id }: { id: string }): ReactNode {
         title={artist.name}
         meta={artist.followers != null ? <p>{tr('artist.followers', { count: artist.followers })}</p> : null}
       />
-      <PlayButtons tracks={artist.topTracks} context={context} />
+      <PlayButtons tracks={artist.topTracks} context={context} loadTracks={catalog ? loadEvery : undefined} startNow />
       {res.error && <ErrorState message={res.error} onRetry={res.reload} />}
 
       {artist.topTracks.length > 0 && (
         <section className="mb-10 fade-up">
           <SectionHeader title={tr('artist.popular')} />
           <TrackList tracks={popular} context={context} header={false} />
-          {artist.topTracks.length > 5 && (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((v) => !v)}
-              className="mt-2 rounded-full px-3 py-1.5 text-sm font-semibold text-fg-muted hover:text-fg"
-            >
-              {expanded ? tr('artist.showLess') : tr('artist.showMore')}
-            </button>
-          )}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2">
+            {artist.topTracks.length > 5 && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((v) => !v)}
+                className="min-h-11 rounded-full px-3 text-sm font-semibold text-fg-muted hover:text-fg"
+              >
+                {expanded ? tr('artist.showLess') : tr('artist.showMore')}
+              </button>
+            )}
+            {catalog && artist.trackCount ? (
+              <button type="button" onClick={() => go({ name: 'artistSongs', id })} className="min-h-11 rounded-full px-3 text-sm font-semibold text-fg-muted hover:text-fg">
+                {tr('artist.seeAll', { count: artist.trackCount })}
+              </button>
+            ) : null}
+          </div>
         </section>
       )}
 
-      <Shelf title={tr('artist.discography')} cards={albums} />
+      {catalog ? (
+        <>
+          <Shelf title={tr('artist.albums')} cards={shelves.albums} />
+          <Shelf title={tr('artist.singles')} cards={shelves.singles} />
+          <Shelf title={tr('artist.appearsOn')} cards={shelves.appearsOn} />
+        </>
+      ) : (
+        <Shelf title={tr('artist.discography')} cards={shelves.all} />
+      )}
 
       {bio && (
         <section className="mb-6 max-w-2xl fade-up">

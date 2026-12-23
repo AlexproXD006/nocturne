@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { readFile, writeFile, rename } from 'node:fs/promises'
+import { open, readFile, writeFile, rename } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
   app,
@@ -410,7 +410,15 @@ async function bootstrap(): Promise<void> {
   store = new SecureStore(join(app.getPath('userData'), 'secure-store.json'), safeStorage, {
     readFile: (p) => readFile(p, 'utf8'),
     writeFile: (p, d) => writeFile(p, d, { mode: 0o600 }),
-    rename
+    rename,
+    sync: async (p) => {
+      const handle = await open(p, 'r+')
+      try {
+        await handle.sync()
+      } finally {
+        await handle.close()
+      }
+    }
   })
   offlineStore = new OfflineStore(join(app.getPath('userData'), 'offline'))
   await offlineStore.init().catch(() => undefined)

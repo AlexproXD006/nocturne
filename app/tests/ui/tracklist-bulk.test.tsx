@@ -43,7 +43,7 @@ describe('TrackList search + bulk', () => {
     await user.click(screen.getByRole('button', { name: 'Search in list' }))
     await user.type(screen.getByRole('searchbox'), 'AR')
     expect(screen.getByText('2 of 3')).toBeTruthy()
-    expect(screen.getAllByRole('row').filter((r) => r.getAttribute('tabindex') === '0')).toHaveLength(2)
+    expect(screen.getAllByRole('row').filter((r) => r.hasAttribute('tabindex'))).toHaveLength(2)
     fireEvent.doubleClick(screen.getByText('Arena').closest('[role=row]')!)
     expect(h.played).toHaveBeenCalledTimes(1)
     const [played, idx] = h.played.mock.calls[0] as unknown as [{ title: string }[], number]

@@ -20,8 +20,7 @@ function fakeNative(snapshot: Awaited<ReturnType<NativePlayer['getSnapshot']>> =
     setPauseAtEnd: vi.fn(),
     stop: vi.fn(),
     setLiked: vi.fn(),
-    setAuth: vi.fn(),
-    getAuth: vi.fn(async () => null),
+    auth: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), refresh: vi.fn(), on: vi.fn(() => () => undefined) },
     setLyricsInCar: vi.fn(),
     getSnapshot: vi.fn(async () => snapshot),
     on: vi.fn((l: (e: NativePlayerEvent) => void) => {

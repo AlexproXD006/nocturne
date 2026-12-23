@@ -48,6 +48,23 @@ def _check(key: tuple, limit: int, window: int) -> Optional[int]:
         return None
 
 
+def blocked(key: tuple, limit: int, window: int) -> Optional[int]:
+    """Like `_check`, without counting this attempt: for limits on failures only (see `note`)."""
+    now = time.monotonic()
+    with _lock:
+        dq = _windows[key]
+        while dq and now - dq[0] >= window:
+            dq.popleft()
+        if len(dq) >= limit:
+            return max(1, int(window - (now - dq[0])) + 1)
+        return None
+
+
+def note(key: tuple) -> None:
+    with _lock:
+        _windows[key].append(time.monotonic())
+
+
 def check_login(request: Request, username: str) -> None:
     """Raises 429 if the IP or (IP+username) has hit the rate limit."""
     ip = _get_ip(request)

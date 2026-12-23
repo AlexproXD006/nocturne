@@ -6,6 +6,8 @@ export type Route =
   | { name: 'library'; tab?: LibraryTab }
   | { name: 'album'; id: string }
   | { name: 'artist'; id: string }
+  | { name: 'artistSongs'; id: string }
+  | { name: 'genre'; id: string }
   | { name: 'playlist'; id: string }
   | { name: 'mix'; id: string }
   | { name: 'liked' }
@@ -15,13 +17,17 @@ export type Route =
   | { name: 'stats' }
   | { name: 'admin'; tab?: AdminTab }
 
-export type LibraryTab = 'playlists' | 'albums' | 'artists' | 'songs'
-export type AdminTab = 'overview' | 'add' | 'jobs' | 'library' | 'lyrics' | 'users' | 'backups' | 'diagnostics'
+export type LibraryTab = 'playlists' | 'albums' | 'artists' | 'songs' | 'genres'
+export type AdminTab = 'overview' | 'add' | 'jobs' | 'library' | 'cleanup' | 'lyrics' | 'users' | 'backups' | 'diagnostics'
 
 interface NavState {
   stack: Route[]
   index: number
   route: Route
+  /** Identifier of each history entry, parallel to `stack`. */
+  ids: number[]
+  /** Identifier of the current entry: new on `go`, kept by back / forward / replace. */
+  entryId: number
   go(route: Route): void
   replace(route: Route): void
   back(): void
@@ -38,33 +44,36 @@ function sameRoute(a: Route, b: Route): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-function derive(stack: Route[], index: number): Pick<NavState, 'stack' | 'index' | 'route' | 'canBack' | 'canForward'> {
-  return { stack, index, route: stack[index]!, canBack: index > 0, canForward: index < stack.length - 1 }
+let lastId = 0
+const newId = (): number => ++lastId
+
+function derive(stack: Route[], ids: number[], index: number): Pick<NavState, 'stack' | 'ids' | 'index' | 'route' | 'entryId' | 'canBack' | 'canForward'> {
+  return { stack, ids, index, route: stack[index]!, entryId: ids[index]!, canBack: index > 0, canForward: index < stack.length - 1 }
 }
 
 export const useNav = create<NavState>((set, get) => ({
-  ...derive([HOME], 0),
+  ...derive([HOME], [newId()], 0),
   go(route) {
-    const { stack, index } = get()
+    const { stack, ids, index } = get()
     if (sameRoute(stack[index]!, route)) return
     const next = [...stack.slice(0, index + 1), route].slice(-MAX)
-    set(derive(next, next.length - 1))
+    set(derive(next, [...ids.slice(0, index + 1), newId()].slice(-MAX), next.length - 1))
   },
   replace(route) {
-    const { stack, index } = get()
+    const { stack, ids, index } = get()
     const next = [...stack]
     next[index] = route
-    set(derive(next, index))
+    set(derive(next, ids, index))
   },
   back() {
-    const { stack, index } = get()
-    if (index > 0) set(derive(stack, index - 1))
+    const { stack, ids, index } = get()
+    if (index > 0) set(derive(stack, ids, index - 1))
   },
   forward() {
-    const { stack, index } = get()
-    if (index < stack.length - 1) set(derive(stack, index + 1))
+    const { stack, ids, index } = get()
+    if (index < stack.length - 1) set(derive(stack, ids, index + 1))
   },
   reset() {
-    set(derive([HOME], 0))
+    set(derive([HOME], [newId()], 0))
   }
 }))

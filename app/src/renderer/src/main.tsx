@@ -2,14 +2,16 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import { App } from './App'
-import { platform, usePlayer, useSession } from './services'
+import { platform, useOffline, usePlayer, useSession } from './services'
 import { currentItem } from './player/queue'
 import { useNav } from './store/nav'
 import { useUi } from './store/ui'
 import { parseWidgetLink } from './lib/widgetLink'
+import { closeTopOverlay } from './lib/overlays'
 import { targetPlatform, useUpdates } from './store/updates'
 import { installJsErrorHooks } from './platform/diagnostics'
 import { createUpdateNotifications } from './store/updateNotifications'
+import { registerServiceWorker } from './platform/serviceWorker'
 
 async function setupAndroid(): Promise<void> {
   try {
@@ -24,6 +26,7 @@ async function setupAndroid(): Promise<void> {
   try {
     const { App: CapApp } = await import('@capacitor/app')
     await CapApp.addListener('backButton', () => {
+      if (closeTopOverlay()) return
       const ui = useUi.getState()
       const nav = useNav.getState()
       if (ui.videoFull) ui.setVideoFull(false)
@@ -82,3 +85,6 @@ createRoot(root).render(
     <App />
   </StrictMode>
 )
+
+// Hosted web only: keeps the app itself in the browser so it opens without a connection.
+registerServiceWorker(useOffline)

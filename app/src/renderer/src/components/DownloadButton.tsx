@@ -1,11 +1,11 @@
 import { ArrowDownToLine, Check } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Track } from '../api/types'
 import { useT } from '../i18n'
 import { useOffline } from '../services'
 import { useUi } from '../store/ui'
 import { collectionKey, type CollectionKind } from '../lib/offline/sync'
-import { cx } from './common'
+import { Spinner, cx } from './common'
 import { ConfirmDialog } from './ConfirmDialog'
 
 /** Circular progress around the icon (0..100); indeterminate (a quarter arc) when unknown. */
@@ -57,9 +57,12 @@ export function DownloadButton({
   tracks,
   collection,
   size = 'lg',
-  label
+  label,
+  loadTracks
 }: {
   tracks: Track[]
+  /** Paged lists: fetches the whole list; `tracks` is only what is loaded so far. */
+  loadTracks?: () => Promise<Track[]>
   collection?: { kind: CollectionKind; id: string; name: string }
   size?: 'md' | 'lg'
   label?: string
@@ -76,12 +79,36 @@ export function DownloadButton({
   const dims = size === 'lg' ? 'h-11 w-11' : 'h-9 w-9'
   const text = state === 'downloaded' ? t('dl.downloaded') : state === 'downloading' ? t('dl.downloading', { done: st.done, total: st.total }) : (label ?? t('dl.download'))
 
-  const start = (): void => {
-    if (tracks.length === 0) return
+  const [busy, setBusy] = useState(false)
+  const loading = useRef(false)
+
+  const start = (list: Track[]): void => {
+    if (list.length === 0) return
     const st0 = useOffline.getState()
-    if (collection) void st0.downloadCollection(collection.kind, collection.id, collection.name, tracks)
-    else void st0.downloadTracks(tracks)
-    useUi.getState().toast(t('dl.queued', { count: tracks.length }))
+    if (collection) void st0.downloadCollection(collection.kind, collection.id, collection.name, list)
+    else void st0.downloadTracks(list)
+    useUi.getState().toast(t('dl.queued', { count: list.length }))
+  }
+  const press = (): void => {
+    if (!loadTracks) return state === 'none' ? start(tracks) : setConfirm(true)
+    if (loading.current) return
+    loading.current = true
+    setBusy(true)
+    void loadTracks()
+      .then(
+        (all) => {
+          const { available: stored, transfers: active } = useOffline.getState()
+          // "Downloaded" judged on the loaded part only: the rest still has to be fetched.
+          const whole = statusOf(all.map((x) => x.id), stored, active).state === 'downloaded'
+          if (state === 'none' || (state === 'downloaded' && !whole)) start(all)
+          else setConfirm(true)
+        },
+        () => undefined // the failure has already been reported by the loader
+      )
+      .finally(() => {
+        loading.current = false
+        setBusy(false)
+      })
   }
   const remove = async (): Promise<void> => {
     const s = useOffline.getState()
@@ -95,16 +122,23 @@ export function DownloadButton({
         type="button"
         aria-label={text}
         title={text}
-        disabled={tracks.length === 0 && !col}
-        onClick={() => (state === 'none' ? start() : setConfirm(true))}
+        aria-busy={busy || undefined}
+        disabled={busy || (tracks.length === 0 && !col)}
+        onClick={press}
         className={cx(
           'relative inline-flex shrink-0 items-center justify-center rounded-full text-fg-muted transition hover:bg-white/[0.08] hover:text-fg active:scale-95 disabled:opacity-40',
           dims,
           state === 'downloaded' && 'text-accent'
         )}
       >
-        {state === 'downloading' && <ProgressRing percent={st.percent} />}
-        {state === 'downloaded' ? <Check className="h-5 w-5" strokeWidth={2.5} /> : <ArrowDownToLine className={cx('h-5 w-5', state === 'downloading' && 'h-4 w-4')} />}
+        {state === 'downloading' && !busy && <ProgressRing percent={st.percent} />}
+        {busy ? (
+          <Spinner />
+        ) : state === 'downloaded' ? (
+          <Check className="h-5 w-5" strokeWidth={2.5} />
+        ) : (
+          <ArrowDownToLine className={cx('h-5 w-5', state === 'downloading' && 'h-4 w-4')} />
+        )}
       </button>
       {confirm && (
         <ConfirmDialog

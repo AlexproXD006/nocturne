@@ -10,28 +10,32 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 
 import io
 import json
+import logging
 import secrets
+import threading
 import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 from ..roles import require_admin
 from ..db import connect
 from ..mapping import avatar_images, track_to_wire, user_to_wire
 from ..auth import create_account, get_account_by_id
 from ..passwords import hash_password, MIN_PASSWORD_LEN
-from .. import config
+from .. import backups, catalog, catalog_sync, cleanup, config, spotify
+from ..routes_spotify import rate_limited_error
 
 import database as nova_db
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -74,8 +78,8 @@ def _nova_job_to_wire(job: dict) -> dict:
     }
 
 
-def _admin_track(row: dict) -> dict:
-    t = track_to_wire(row)
+def _admin_track(row: dict, cat: Optional[catalog.Catalog] = None) -> dict:
+    t = track_to_wire(row, cat=cat)
     file_path = row.get("file_path", "")
     size = 0
     fmt = None
@@ -102,6 +106,66 @@ def _admin_track(row: dict) -> dict:
     return t
 
 
+def _admin_tracks(rows: list) -> list[dict]:
+    """Songs exactly as GET /admin/tracks lists them."""
+    from .. import lyrics_status
+    statuses = lyrics_status.compute(rows)
+    cat = catalog.current()
+    items = [_admin_track(r, cat) for r in rows]
+    for item, row in zip(items, rows):
+        item["lyricsStatus"], item["lyricsSource"] = statuses[row["id"]]
+    return items
+
+
+# ---------------------------------------------------------------------------
+# Server-side jobs (rescan, backup, restore)
+# ---------------------------------------------------------------------------
+
+_job_tasks: set = set()  # the event loop only keeps weak references to tasks
+
+
+def _set_job(job_id: str, **fields) -> None:
+    columns = ", ".join(f"{name}=?" for name in fields)
+    with connect() as conn:
+        conn.execute(f"UPDATE v1_jobs SET {columns} WHERE id=?", (*fields.values(), job_id))
+
+
+def _start_job(kind: str, title: str, account: dict, work: Callable[[str], Optional[dict]],
+               release: Optional[Callable[[], None]] = None) -> dict:
+    """Record a job and run `work(job_id)` in a thread. It returns extra job columns to store;
+    raising marks the job as failed."""
+    import asyncio
+    job_id = _new_job_id()
+    created = _now()
+
+    async def _run() -> None:
+        try:
+            _set_job(job_id, status="running")
+            result = await run_in_threadpool(work, job_id)
+            _set_job(job_id, status="done", finished_at=_now(), **(result or {}))
+        except Exception as e:
+            logger.warning("%s job failed: %s", kind, e)
+            _set_job(job_id, status="failed", error=str(e), finished_at=_now())
+        finally:
+            if release:
+                release()
+
+    try:
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO v1_jobs(id,kind,title,status,created_at,created_by,track_ids) VALUES(?,?,?,?,?,?,?)",
+                (job_id, kind, title, "queued", created, account["id"], "[]"),
+            )
+        task = asyncio.create_task(_run())
+    except BaseException:
+        if release:
+            release()
+        raise
+    _job_tasks.add(task)
+    task.add_done_callback(_job_tasks.discard)
+    return {"id": job_id, "kind": kind, "title": title, "status": "queued", "createdAt": created, "trackIds": []}
+
+
 # ---------------------------------------------------------------------------
 # Stats
 # ---------------------------------------------------------------------------
@@ -110,13 +174,8 @@ def _admin_track(row: dict) -> dict:
 async def admin_stats(account: dict = Depends(require_admin)):
     all_tracks = nova_db.get_all_tracks()
 
-    # Distinct albums and artists
-    albums = {(r.get("album") or "").strip() for r in all_tracks if r.get("album")}
-    from ..mapping import _parse_artists
-    artist_names: set = set()
-    for r in all_tracks:
-        for a in _parse_artists(r.get("artist", "")):
-            artist_names.add(a)
+    cat = catalog.current()
+    artist_count = sum(1 for a in cat.artists.values() if a.songs)
 
     all_playlists = nova_db.get_playlists()
 
@@ -146,8 +205,8 @@ async def admin_stats(account: dict = Depends(require_admin)):
 
     result = {
         "tracks": len(all_tracks),
-        "albums": len(albums),
-        "artists": len(artist_names),
+        "albums": len(cat.albums),
+        "artists": artist_count,
         "playlists": len(all_playlists),
         "users": user_count,
         "storageBytes": storage,
@@ -189,6 +248,8 @@ async def search_sources(
                     for r in results
                 ]
             }
+        except spotify.RateLimited as e:
+            raise rate_limited_error(e) from None
         except Exception as e:
             raise HTTPException(status_code=503, detail={"message": f"Spotify search unavailable: {e}", "code": "source_error"})
     elif source == "youtube":
@@ -383,6 +444,21 @@ async def import_playlist(body: ImportBody, account: dict = Depends(require_admi
 
 
 # ---------------------------------------------------------------------------
+# Catalogue
+# ---------------------------------------------------------------------------
+
+@router.get("/catalog")
+def catalog_status(account: dict = Depends(require_admin)):
+    return catalog_sync.status()
+
+
+@router.post("/catalog/refresh", status_code=202)
+def refresh_catalog(account: dict = Depends(require_admin)):
+    catalog_sync.refresh()
+    return catalog_sync.status()
+
+
+# ---------------------------------------------------------------------------
 # Library management
 # ---------------------------------------------------------------------------
 
@@ -410,7 +486,8 @@ async def list_tracks(
 
     total = len(rows)
     page = rows[offset: offset + limit]
-    items = [_admin_track(r) for r in page]
+    cat = catalog.current()
+    items = [_admin_track(r, cat) for r in page]
     if page:
         from .. import lyrics_status
         st = statuses or await run_in_threadpool(lyrics_status.compute, page)
@@ -428,54 +505,209 @@ async def lyrics_coverage(account: dict = Depends(require_admin)):
 
 
 @router.delete("/tracks/{track_id}", status_code=204)
-async def delete_track(track_id: str, account: dict = Depends(require_admin)):
-    row = nova_db.get_track(track_id)
+def delete_track(track_id: str, account: dict = Depends(require_admin)):
+    """Hides the song: the file stays on disk and it can be brought back."""
+    if not nova_db.hide_track(track_id, account["id"]):
+        raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
+    return Response(status_code=204)
+
+
+@router.get("/library/hidden")
+def list_hidden_tracks(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    account: dict = Depends(require_admin),
+):
+    rows, total = nova_db.get_hidden_tracks(offset, limit)
+    cat = catalog.current()
+    items = [{**_admin_track(r, cat), "hiddenAt": r["hidden_at"]} for r in rows]
+    return {"items": items, "offset": offset, "limit": limit, "total": total}
+
+
+@router.post("/library/hidden/{track_id}/restore")
+def restore_hidden_track(track_id: str, account: dict = Depends(require_admin)):
+    hidden = nova_db.get_hidden_track(track_id)
+    if hidden and not os.path.isfile(hidden.get("file_path") or ""):
+        raise HTTPException(status_code=409, detail={"message": "The file of this track is gone.", "code": "file_missing"})
+    row = nova_db.unhide_track(track_id) if hidden else None
     if not row:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
-    nova_db.delete_track(track_id)
+    return _admin_track(row)
+
+
+# ---------------------------------------------------------------------------
+# Cleanup: proposals, manual edits and their undo (see cleanup.py)
+# ---------------------------------------------------------------------------
+
+_Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+_Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+
+class TrackFields(BaseModel):
+    title: _Title = None  # may be left out, never null
+    artist: Optional[_Name] = None
+    album: Optional[_Name] = None
+
+
+class CleanupItem(BaseModel):
+    id: str
+    after: Optional[TrackFields] = None
+    keep: Optional[str] = None
+
+
+class CleanupApplyBody(BaseModel):
+    items: list[CleanupItem] = Field(min_length=1, max_length=50)
+    batchId: Optional[str] = None  # an earlier call's, to add to it without another backup
+
+
+class CleanupIgnoreBody(BaseModel):
+    ids: list[str]
+
+
+class CleanupUndoBody(BaseModel):
+    ids: Optional[list[str]] = None
+    batchId: Optional[str] = None
+
+
+@router.patch("/tracks/{track_id}")
+def edit_track(track_id: str, body: TrackFields, account: dict = Depends(require_admin)):
+    _reject_during_restore()
+    try:
+        edited = cleanup.edit(track_id, body.model_dump(exclude_unset=True), account["id"])
+    except backups.BackupError as e:
+        raise _backup_http_error(e)
+    except cleanup.Stale:
+        raise HTTPException(status_code=409, detail={"message": "The track changed meanwhile.", "code": "conflict"})
+    if edited is None:
+        raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
+    row, change_id = edited
+    return {**_admin_tracks([row])[0], "changeId": change_id}
+
+
+@router.post("/cleanup/scan", status_code=202)
+async def scan_cleanup(account: dict = Depends(require_admin)):
+    if not cleanup.begin_scan():
+        raise HTTPException(status_code=409, detail={"message": "A scan is already running.", "code": "conflict"})
+
+    def work(job_id: str) -> dict:
+        def progress(done: int, total: int) -> None:
+            if done % 10 == 0 or done == total:
+                _set_job(job_id, progress=done / total)
+
+        cleanup.scan(progress)
+        return {"progress": 1.0}
+
+    job = _start_job("cleanup", "Library cleanup", account, work, release=cleanup.end_scan)
+    return {"jobId": job["id"]}
+
+
+def _tracks_by_id(rows: list) -> dict[str, dict]:
+    """One pass over every song a page mentions."""
+    return {t["id"]: t for t in _admin_tracks(list({r["id"]: r for r in rows}.values()))}
+
+
+def _cleanup_proposal(p: dict, wire: dict[str, dict]) -> dict:
+    payload, rows = p["payload"], p["rows"]
+    item = {"id": p["id"], "kind": p["kind"], "confidence": p["confidence"], "source": payload["source"]}
+    tracks = [wire[r["id"]] for r in rows]
+    if p["kind"] == "duplicate":
+        counts = cleanup.usage_counts([r["id"] for r in rows])
+        item["tracks"] = [{**t, **counts[t["id"]]} for t in tracks]
+        item["keep"] = payload["keep"]
+        return item
+    item["track"] = tracks[0]
+    item["after"] = payload["after"]
+    if p["kind"] == "data":
+        before = {k: rows[0][k] for k in ("title", "artist", "album")}
+        if tracks[0]["artwork"]:
+            before["coverUrl"] = tracks[0]["artwork"][-1]["url"]
+        item["before"] = before
+    return item
+
+
+@router.get("/cleanup")
+def get_cleanup(account: dict = Depends(require_admin)):
+    proposals = cleanup.open_proposals()
+    wire = _tracks_by_id([r for p in proposals for r in p["rows"]])
+    return {"scan": cleanup.scan_state(), "items": [_cleanup_proposal(p, wire) for p in proposals]}
+
+
+@router.post("/cleanup/apply")
+def apply_cleanup(body: CleanupApplyBody, account: dict = Depends(require_admin)):
+    _reject_during_restore()
+    items = [{"id": i.id, "keep": i.keep, "after": i.after.model_dump(exclude_unset=True) if i.after else {}}
+             for i in body.items]
+    try:
+        return cleanup.apply(items, account["id"], body.batchId)
+    except backups.BackupError as e:
+        raise _backup_http_error(e)
+    except cleanup.UnknownBatch:
+        raise HTTPException(status_code=400, detail={"message": "That batch can't be continued.", "code": "bad_request"})
+
+
+@router.post("/cleanup/ignore", status_code=204)
+def ignore_cleanup(body: CleanupIgnoreBody, account: dict = Depends(require_admin)):
+    cleanup.ignore(body.ids)
     return Response(status_code=204)
+
+
+@router.get("/cleanup/history")
+def cleanup_history(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    account: dict = Depends(require_admin),
+):
+    changes, total = cleanup.history(offset, limit)
+    wire = _tracks_by_id([r for c in changes for r in c.get("tracks", [])])
+    items = []
+    for c in changes:
+        author = get_account_by_id(c["by"]) if c["by"] else None
+        item = {**c, "by": author["username"] if author else None}
+        if "tracks" in item:
+            item["tracks"] = [wire[r["id"]] for r in item["tracks"]]
+        items.append(item)
+    return {"items": items, "offset": offset, "limit": limit, "total": total}
+
+
+@router.post("/cleanup/undo")
+def undo_cleanup(body: CleanupUndoBody, account: dict = Depends(require_admin)):
+    _reject_during_restore()
+    if not body.ids and not body.batchId:
+        raise HTTPException(status_code=400, detail={"message": "Send ids or batchId.", "code": "bad_request"})
+    return cleanup.undo(body.ids, body.batchId)
 
 
 # ---------------------------------------------------------------------------
 # Rescan
 # ---------------------------------------------------------------------------
 
+_scan_lock = threading.Lock()
+
+
+def _scan_library(job_id: str) -> dict:
+    import downloader as nova_dl
+
+    def progress(done: int, total: int) -> None:
+        if done % 25 == 0 or done == total:
+            _set_job(job_id, progress=done / total)
+
+    errors: list[str] = []
+    added = nova_dl.scan_and_upsert(config.MUSIC_ROOT, on_progress=progress, errors=errors)
+    # Songs whose file is gone are only counted: nothing is removed.
+    missing = sum(1 for r in nova_db.get_all_tracks() if not os.path.isfile(r.get("file_path") or ""))
+    return {
+        "track_ids": json.dumps([t["id"] for t in added]),
+        "progress": 1.0,
+        # The app parses this line to say it in the user's language.
+        "message": f"New: {len(added)} · Errors: {len(errors)} · Missing: {missing}",
+    }
+
+
 @router.post("/library/rescan", status_code=201)
 async def rescan_library(account: dict = Depends(require_admin)):
-    import asyncio
-    job_id = _new_job_id()
-
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO v1_jobs(id,kind,title,status,created_at,created_by,track_ids) VALUES(?,?,?,?,?,?,?)",
-            (job_id, "rescan", "Library rescan", "queued", _now(), account["id"], "[]"),
-        )
-
-    async def _do_scan():
-        with connect() as c:
-            c.execute("UPDATE v1_jobs SET status='running' WHERE id=?", (job_id,))
-        try:
-            from downloader import Downloader
-            dl = Downloader(config.MUSIC_ROOT)
-            added = dl.scan_and_upsert(config.MUSIC_ROOT)
-            track_ids = [t["id"] for t in added] if added else []
-            with connect() as c:
-                c.execute(
-                    "UPDATE v1_jobs SET status='done', finished_at=?, track_ids=? WHERE id=?",
-                    (_now(), json.dumps(track_ids), job_id),
-                )
-        except Exception as e:
-            with connect() as c:
-                c.execute(
-                    "UPDATE v1_jobs SET status='failed', error=?, finished_at=? WHERE id=?",
-                    (str(e), _now(), job_id),
-                )
-
-    asyncio.create_task(_do_scan())
-    return {
-        "id": job_id, "kind": "rescan", "title": "Library rescan",
-        "status": "queued", "createdAt": _now(), "trackIds": [],
-    }
+    if not _scan_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail={"message": "A scan is already running.", "code": "conflict"})
+    return _start_job("rescan", "Library rescan", account, _scan_library, release=_scan_lock.release)
 
 
 # ---------------------------------------------------------------------------
@@ -696,85 +928,75 @@ async def delete_lyrics(track_id: str, account: dict = Depends(require_admin)):
 # Backups
 # ---------------------------------------------------------------------------
 
-@router.get("/backups")
-async def list_backups(account: dict = Depends(require_admin)):
-    backups = nova_db.list_backups()
-    return {
-        "backups": [
-            {
-                "id": b.get("id") or Path(b.get("path", "x")).stem,
-                "createdAt": b.get("created_at") or b.get("timestamp", ""),
-                "sizeBytes": b.get("size", 0),
-                "label": "database",
-            }
-            for b in backups
-        ]
-    }
+_BACKUP_HTTP_STATUS = {"not_found": 404, "not_manual": 409, "part_missing": 400}
 
 
-@router.post("/backups", status_code=201)
-async def create_backup(account: dict = Depends(require_admin)):
-    import asyncio
-    job_id = _new_job_id()
-
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO v1_jobs(id,kind,title,status,created_at,created_by,track_ids) VALUES(?,?,?,?,?,?,?)",
-            (job_id, "backup", "Database backup", "queued", _now(), account["id"], "[]"),
-        )
-
-    async def _do_backup():
-        with connect() as c:
-            c.execute("UPDATE v1_jobs SET status='running' WHERE id=?", (job_id,))
-        try:
-            import shutil
-            from datetime import datetime as dt
-            ts = dt.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-            backup_dir = Path(config.MUSIC_ROOT) / ".backups"
-            backup_dir.mkdir(exist_ok=True)
-            dest = backup_dir / f"backup_{ts}.db"
-            shutil.copy2(nova_db.DB_PATH, str(dest))
-            with connect() as c:
-                c.execute("UPDATE v1_jobs SET status='done', finished_at=? WHERE id=?", (_now(), job_id))
-        except Exception as e:
-            with connect() as c:
-                c.execute("UPDATE v1_jobs SET status='failed', error=?, finished_at=? WHERE id=?", (str(e), _now(), job_id))
-
-    asyncio.create_task(_do_backup())
-    return {"id": job_id, "kind": "backup", "title": "Database backup", "status": "queued", "createdAt": _now(), "trackIds": []}
+def _backup_http_error(e: backups.BackupError) -> HTTPException:
+    return HTTPException(status_code=_BACKUP_HTTP_STATUS.get(e.code, 500), detail={"message": str(e), "code": e.code})
 
 
-@router.post("/backups/{backup_id}/restore", status_code=202)
-async def restore_backup(backup_id: str, request: Request, account: dict = Depends(require_admin)):
+def _restore_running() -> HTTPException:
+    return HTTPException(status_code=409, detail={"message": "A restore is running.", "code": "conflict"})
+
+
+def _reject_during_restore() -> None:
+    if backups.restore_in_progress():
+        raise _restore_running()
+
+
+async def _confirmed_body(request: Request) -> dict:
     try:
         body = await request.json()
     except Exception:
         body = {}
-    if not body.get("confirm"):
+    if not isinstance(body, dict) or not body.get("confirm"):
         raise HTTPException(status_code=400, detail={"message": "Send {\"confirm\": true} to confirm.", "code": "bad_request"})
+    return body
 
-    import asyncio
-    job_id = _new_job_id()
 
-    with connect() as conn:
-        conn.execute(
-            "INSERT INTO v1_jobs(id,kind,title,status,created_at,created_by,track_ids) VALUES(?,?,?,?,?,?,?)",
-            (job_id, "restore", f"Restore {backup_id}", "queued", _now(), account["id"], "[]"),
-        )
+@router.get("/backups")
+async def list_backups(account: dict = Depends(require_admin)):
+    return {"backups": await run_in_threadpool(backups.list_backups)}
 
-    async def _do_restore():
-        with connect() as c:
-            c.execute("UPDATE v1_jobs SET status='running' WHERE id=?", (job_id,))
-        try:
-            nova_db.restore_backup(backup_id)
-            with connect() as c:
-                c.execute("UPDATE v1_jobs SET status='done', finished_at=? WHERE id=?", (_now(), job_id))
-        except Exception as e:
-            with connect() as c:
-                c.execute("UPDATE v1_jobs SET status='failed', error=?, finished_at=? WHERE id=?", (str(e), _now(), job_id))
 
-    asyncio.create_task(_do_restore())
-    return {"id": job_id, "kind": "restore", "title": f"Restore {backup_id}", "status": "queued", "createdAt": _now(), "trackIds": []}
+@router.post("/backups", status_code=201)
+async def create_backup(account: dict = Depends(require_admin)):
+    _reject_during_restore()
+
+    def work(job_id: str) -> None:
+        backups.create("manual")
+
+    return _start_job("backup", "Database backup", account, work)
+
+
+@router.post("/backups/{backup_id}/restore", status_code=202)
+async def restore_backup(backup_id: str, request: Request, account: dict = Depends(require_admin)):
+    body = await _confirmed_body(request)
+    parts = body.get("parts")
+    if parts is not None and (not isinstance(parts, list) or not parts or any(p not in backups.PARTS for p in parts)):
+        raise HTTPException(status_code=400, detail={"message": "Unknown parts.", "code": "bad_request"})
+    try:
+        backups.check_parts(backup_id, parts)
+    except backups.BackupError as e:
+        raise _backup_http_error(e)
+    if not backups.begin_restore():
+        raise _restore_running()  # even if the other one has just ended: the lock is not ours
+
+    def work(job_id: str) -> None:
+        backups.restore(backup_id, parts)
+
+    return _start_job("restore", f"Restore {backup_id}", account, work, release=backups.end_restore)
+
+
+@router.delete("/backups/{backup_id}", status_code=204)
+async def delete_backup(backup_id: str, request: Request, account: dict = Depends(require_admin)):
+    await _confirmed_body(request)
+    _reject_during_restore()
+    try:
+        await run_in_threadpool(backups.delete, backup_id)
+    except backups.BackupError as e:
+        raise _backup_http_error(e)
+    return Response(status_code=204)
 
 
 # ---------------------------------------------------------------------------
@@ -981,6 +1203,9 @@ async def delete_user(user_id: str, account: dict = Depends(require_admin)):
     revoke_all_user_families(user_id)
     with connect() as conn:
         conn.execute("DELETE FROM v1_accounts WHERE id=?", (user_id,))
+        conn.execute("DELETE FROM v1_subsonic_queue WHERE user_id=?", (user_id,))
+    from ..smart_playlists import delete_all as delete_smart_playlists
+    delete_smart_playlists(user_id)
     from ..avatars import remove_file
     remove_file(target.get("avatar"))
     return Response(status_code=204)

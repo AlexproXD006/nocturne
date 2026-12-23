@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, Download, ListPlus, RefreshCw, RotateCcw, X } from 'lucide-react'
+import { Archive, Download, ListPlus, RefreshCw, RotateCcw, X, Sparkles } from 'lucide-react'
 import type { AdminJob, JobStatus } from '../../api/types'
 import { cx } from '../../components/common'
 import { relativeTime } from './format'
-import { cancelJob, jobKindLabel } from './useJobs'
+import { cancelJob, jobKindLabel, rescanSummary } from './useJobs'
 import { Button, Chip, ProgressBar, type ChipTone } from './ui'
 import { useT, type MessageKey } from '../../i18n'
 
@@ -20,7 +20,8 @@ const KIND_ICON: Record<AdminJob['kind'], typeof Download> = {
   import: ListPlus,
   rescan: RefreshCw,
   backup: Archive,
-  restore: RotateCcw
+  restore: RotateCcw,
+  cleanup: Sparkles
 }
 
 export function JobStatusChip({ status }: { status: JobStatus }): ReactNode {
@@ -34,7 +35,7 @@ export function JobRow({ job, now, compact }: { job: AdminJob; now: number; comp
   const [cancelling, setCancelling] = useState(false)
   const Icon = KIND_ICON[job.kind]
   const active = job.status === 'queued' || job.status === 'running'
-  const detail = job.error ?? job.message
+  const detail = job.error ?? (job.kind === 'rescan' ? rescanSummary(job.message) : null) ?? job.message
   const when = relativeTime(job.finishedAt ?? job.createdAt, now)
   const added = job.trackIds?.length ?? 0
 
