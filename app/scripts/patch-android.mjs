@@ -98,6 +98,7 @@ export function patchManifest(xml) {
   out = ensureWidgets(out)
   out = ensureFileProvider(out)
   out = ensureInstagramQueries(out)
+  out = ensureMediaControllerQueries(out)
 
   const missing = PERMISSIONS.filter((p) => !new RegExp(`<uses-permission[^>]*android:name="${p.replace(/\./g, '\\.')}"`).test(out))
   if (missing.length) {
@@ -316,6 +317,26 @@ export function ensureInstagramQueries(xml) {
   if (/<queries>/.test(xml)) return xml.replace(/([ \t]*)<\/queries>/, (m, ind) => `${ind}    ${pkg}\n${m}`)
   if (!/<application\b/.test(xml)) return xml
   return xml.replace(/([ \t]*)<application\b/, (m, ind) => `${ind}<queries>\n${ind}    ${pkg}\n${ind}</queries>\n\n${m}`)
+}
+
+// ---------------------------------------------------------------------------
+// Watches and other remote controls (package visibility)
+// ---------------------------------------------------------------------------
+
+export const NOTIFICATION_LISTENER_ACTION = 'android.service.notification.NotificationListenerService'
+
+/**
+ * Media3 only obeys a remote control (a watch's companion app, a widget) whose package it can see: a hidden
+ * one counts as untrusted and its pause and previous are dropped. Those apps are the ones with a
+ * notification listener, so only they are made visible. Idempotent.
+ */
+export function ensureMediaControllerQueries(xml) {
+  const block = /<queries>[\s\S]*?<\/queries>/.exec(xml)
+  if (block?.[0].includes(NOTIFICATION_LISTENER_ACTION)) return xml
+  const intent = (ind) => `${ind}    <intent>\n${ind}        <action android:name="${NOTIFICATION_LISTENER_ACTION}" />\n${ind}    </intent>\n`
+  if (block) return xml.replace(/([ \t]*)<\/queries>/, (m, ind) => `${intent(ind)}${m}`)
+  if (!/<application\b/.test(xml)) return xml
+  return xml.replace(/([ \t]*)<application\b/, (m, ind) => `${ind}<queries>\n${intent(ind)}${ind}</queries>\n\n${m}`)
 }
 
 // ---------------------------------------------------------------------------

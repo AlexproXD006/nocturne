@@ -2,6 +2,15 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.3.1 — 2026-12-24
+
+**Reloj y pantalla al día** · android, windows, linux, ios
+
+### Correcciones
+
+- Android: los botones de pausa y anterior de los relojes (Huawei y otros) ya controlan Nocturne
+- Android: al volver a la app se ve siempre la canción que está sonando
+
 ## 1.3.0 — 2026-12-24
 
 **Suena mejor** · android, windows, linux, ios

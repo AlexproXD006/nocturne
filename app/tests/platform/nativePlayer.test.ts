@@ -22,6 +22,7 @@ function fakePlugin() {
     setAppTheme: vi.fn(async () => undefined),
     setRemoteControl: vi.fn(async () => undefined),
     getSnapshot: vi.fn(async () => ({ snapshot: null })),
+    resync: vi.fn(async (): Promise<{ listening?: unknown; now?: unknown }> => ({ listening: true, now: null })),
     addListener: vi.fn(async (_e: string, fn: (e: unknown) => void) => {
       handler = fn
       return { remove: async () => undefined }
@@ -184,5 +185,33 @@ describe('native session bridge', () => {
     off()
     fire({ type: 'authEnded', reason: 'x' })
     expect(listener).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('resync', () => {
+  it('subscribes again only when native has lost the subscription, and once', async () => {
+    const { plugin, fire } = fakePlugin()
+    const player = createNativePlayer(Promise.resolve({ plugin }))
+    const heard = vi.fn()
+    player.on(heard)
+    await vi.waitFor(() => expect(plugin.addListener).toHaveBeenCalledTimes(1))
+    const now = { uid: 'u1', count: 3, status: 'playing', position: 4, duration: 204 }
+    plugin.resync.mockResolvedValue({ listening: true, now })
+    expect(await player.resync()).toEqual(now)
+    expect(plugin.addListener).toHaveBeenCalledTimes(1)
+    plugin.resync.mockResolvedValue({ listening: false, now })
+    await Promise.all([player.resync(), player.resync()])
+    expect(plugin.addListener).toHaveBeenCalledTimes(2)
+    fire({ type: 'index', uid: 'u2' })
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('is quiet when native cannot answer or says nonsense', async () => {
+    const { plugin } = fakePlugin()
+    const player = createNativePlayer(Promise.resolve({ plugin }))
+    plugin.resync.mockRejectedValueOnce(new Error('not implemented'))
+    expect(await player.resync()).toBeNull()
+    plugin.resync.mockResolvedValueOnce({ listening: true, now: { uid: 'u', status: 'dancing' } })
+    expect(await player.resync()).toBeNull()
   })
 })

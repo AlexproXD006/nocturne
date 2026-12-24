@@ -925,16 +925,43 @@ public final class NocturneMediaService extends MediaLibraryService {
         return C.INDEX_UNSET;
     }
 
+    private static String statusOf(ExoPlayer p) {
+        int st = p.getPlaybackState();
+        if (p.getMediaItemCount() == 0) return "idle";
+        if (st == Player.STATE_ENDED) return "ended";
+        if (p.getPlayWhenReady() && st == Player.STATE_BUFFERING) return "buffering";
+        return p.isPlaying() ? "playing" : "paused";
+    }
+
+    private static long durationMsOf(ExoPlayer p) {
+        long d = p.getDuration();
+        if (d != C.TIME_UNSET && d > 0) return d;
+        MediaItem cur = p.getCurrentMediaItem();
+        return cur == null || cur.mediaMetadata.durationMs == null ? 0 : cur.mediaMetadata.durationMs;
+    }
+
+    /** What is sounding, without the queue: cheap enough to ask for every time the app comes back to the screen. */
+    @Nullable
+    JSONObject nowPlaying() {
+        ExoPlayer p = player;
+        MediaItem cur = p == null ? null : p.getCurrentMediaItem();
+        if (cur == null) return null;
+        try {
+            return new JSONObject()
+                .put("uid", cur.mediaId)
+                .put("count", p.getMediaItemCount())
+                .put("status", statusOf(p))
+                .put("position", Math.max(0, p.getCurrentPosition()) / 1000.0)
+                .put("duration", durationMsOf(p) / 1000.0);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
     private void emitState() {
         ExoPlayer p = player;
         if (p == null) return;
-        String s;
-        int st = p.getPlaybackState();
-        if (p.getMediaItemCount() == 0) s = "idle";
-        else if (st == Player.STATE_ENDED) s = "ended";
-        else if (p.getPlayWhenReady() && st == Player.STATE_BUFFERING) s = "buffering";
-        else if (p.isPlaying()) s = "playing";
-        else s = "paused";
+        String s = statusOf(p);
         if (s.equals(lastStatus)) return;
         lastStatus = s;
         try {
@@ -948,11 +975,7 @@ public final class NocturneMediaService extends MediaLibraryService {
     private void emitPosition() {
         ExoPlayer p = player;
         if (p == null || p.getMediaItemCount() == 0) return;
-        long d = p.getDuration();
-        if (d == C.TIME_UNSET || d <= 0) {
-            MediaItem cur = p.getCurrentMediaItem();
-            d = cur == null || cur.mediaMetadata.durationMs == null ? 0 : cur.mediaMetadata.durationMs;
-        }
+        long d = durationMsOf(p);
         try {
             EventHub.emit(new JSONObject().put("type", "position").put("position", Math.max(0, p.getCurrentPosition()) / 1000.0).put("duration", d / 1000.0));
         } catch (JSONException ignored) {

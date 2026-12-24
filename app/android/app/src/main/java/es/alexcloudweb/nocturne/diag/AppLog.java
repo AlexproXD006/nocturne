@@ -1,6 +1,9 @@
 package es.alexcloudweb.nocturne.diag;
 
 import android.util.Log;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 /** android.util.Log that also feeds the scrubbed in-app ring buffer sent by "Send diagnostic report". Never throws. */
 public final class AppLog {
@@ -8,7 +11,7 @@ public final class AppLog {
 
     private static void feed(String level, String tag, String msg, Throwable t) {
         try {
-            Diag.log(level + "/" + tag + ": " + msg + (t == null ? "" : " [" + t.getClass().getSimpleName() + ": " + t.getMessage() + "]"));
+            Diag.log(new SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(new Date()) + " " + level + "/" + tag + ": " + msg + (t == null ? "" : " [" + t.getClass().getSimpleName() + ": " + t.getMessage() + "]"));
         } catch (Throwable ignored) {
             /* ignore */
         }

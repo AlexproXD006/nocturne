@@ -47,6 +47,7 @@ import {
   SHARE_PLUGIN_REGISTER,
   ensureFileProvider,
   ensureInstagramQueries,
+  ensureMediaControllerQueries,
   patchFilePaths,
   MAIN_ACTIVITY_MARKER,
   patchManifest,
@@ -509,6 +510,20 @@ test('queries: Instagram package visibility is added once', () => {
   const merged = ensureInstagramQueries(other)
   assert.equal(merged.match(/<queries>/g).length, 1)
   assert.ok(merged.includes('com.other') && merged.includes('com.instagram.android'))
+})
+
+test('queries: the apps that can act as a remote control (a watch) are visible, once', () => {
+  const listener = /<intent>\s*<action android:name="android\.service\.notification\.NotificationListenerService" \/>\s*<\/intent>/
+  const alone = ensureMediaControllerQueries(IG_MANIFEST)
+  assert.match(alone, listener)
+  assert.ok(alone.indexOf('<queries>') < alone.indexOf('<application'))
+  const merged = ensureMediaControllerQueries(ensureInstagramQueries(IG_MANIFEST))
+  assert.match(merged, listener)
+  assert.equal(merged.match(/<queries>/g).length, 1)
+  assert.equal(ensureMediaControllerQueries(merged), merged)
+  // The same action elsewhere (a listener of our own) does not count.
+  const own = IG_MANIFEST.replace('</application>', '<service android:name=".L"><intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter></service></application>')
+  assert.match(ensureMediaControllerQueries(own), listener)
 })
 
 test('FileProvider: declared when missing, left alone when Capacitor already has one', () => {

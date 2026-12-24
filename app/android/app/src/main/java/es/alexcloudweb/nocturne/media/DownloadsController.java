@@ -48,10 +48,14 @@ final class DownloadsController {
         return instance;
     }
 
-    @Nullable private static volatile Sink sink;
+    private static final SinkSlot<Sink> SINK = new SinkSlot<>();
 
-    static void setSink(@Nullable Sink s) {
-        sink = s;
+    static void takeSink(Sink s) {
+        SINK.take(s);
+    }
+
+    static void leaveSink(Sink s) {
+        SINK.leave(s);
     }
 
     private final Context app;
@@ -214,7 +218,7 @@ final class DownloadsController {
     }
 
     private void emitState() {
-        Sink s = sink;
+        Sink s = SINK.get();
         if (s == null) return;
         try {
             s.emit(new JSONObject().put("type", "downloads").put("state", stateJson()));

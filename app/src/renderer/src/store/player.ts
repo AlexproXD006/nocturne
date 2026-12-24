@@ -450,10 +450,10 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     deps.onInterrupted?.()
   }
 
-  /** True once something started playback in this run (a late native snapshot must not override it). */
-  let touched = false
+  /** Times playback was started in this run (a late answer from native must not override it). */
+  let starts = 0
   async function startCurrent(opts: { autoplay?: boolean; startAt?: number; forceUrl?: boolean; resume?: boolean } = {}): Promise<void> {
-    touched = true
+    starts++
     const item = Q.currentItem(store.getState().queue)
     if (!item) {
       engine.stop()
@@ -970,9 +970,34 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     }
     n.on(handle)
 
+    /** Back on screen: events may have been lost meanwhile, so ask what is sounding. */
+    const resync = async (): Promise<void> => {
+      const items = store.getState().queue.items
+      const before = starts
+      const stale = (): boolean => starts !== before || store.getState().queue.items !== items
+      const at = await n.resync()
+      if (!at || stale()) return
+      if (at.count !== items.length || !items.some((it) => it.uid === at.uid)) {
+        // Another queue altogether (started from the car or a headset).
+        const snap = await n.getSnapshot()
+        if (snap && !stale()) adopt(snap)
+        return
+      }
+      const failed = store.getState().status === 'error' && Q.currentItem(store.getState().queue)?.uid === at.uid
+      handle({ type: 'index', uid: at.uid })
+      handle({ type: 'position', position: at.position, duration: at.duration })
+      if (at.status === 'playing' || at.status === 'buffering') handle({ type: 'state', status: at.status })
+      else if (!failed) handle({ type: 'state', status: 'paused' })
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void resync()
+      })
+    }
+
     // The service may already be playing (Android Auto started it, or the WebView was recreated).
     void n.getSnapshot().then((snap) => {
-      if (touched) return
+      if (starts > 0) return
       if (snap) {
         // The service holds a queue (still playing, or restored from its own saved session): adopt it.
         adopt(snap)

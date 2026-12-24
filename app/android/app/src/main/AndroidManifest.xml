@@ -3,6 +3,9 @@
 
     <queries>
         <package android:name="com.instagram.android" />
+        <intent>
+            <action android:name="android.service.notification.NotificationListenerService" />
+        </intent>
     </queries>
 
     <application

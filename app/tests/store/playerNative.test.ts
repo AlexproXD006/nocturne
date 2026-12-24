@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createPlayerStore, toNativeItems, trackFromNative } from '@/store/player'
-import type { NativePlayer, NativePlayerEvent } from '@/platform/nativePlayerTypes'
+import type { NativeNow, NativePlayer, NativePlayerEvent } from '@/platform/nativePlayerTypes'
 import { NativeEngine } from '@/player/nativeEngine'
 import * as Q from '@/player/queue'
 import { currentItem } from '@/player/queue'
@@ -23,6 +23,7 @@ function fakeNative(snapshot: Awaited<ReturnType<NativePlayer['getSnapshot']>> =
     auth: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), refresh: vi.fn(), on: vi.fn(() => () => undefined) },
     setLyricsInCar: vi.fn(),
     getSnapshot: vi.fn(async () => snapshot),
+    resync: vi.fn(async (): Promise<NativeNow | null> => null),
     on: vi.fn((l: (e: NativePlayerEvent) => void) => {
       listener = l
       return () => undefined
@@ -261,5 +262,67 @@ describe('native clock hooks', () => {
     onNativeTime.mockClear()
     f.fire({ type: 'index', uid: store.getState().queue.items[1]!.uid })
     expect(onNativeTime).toHaveBeenCalledWith(0, expect.any(Number))
+  })
+})
+
+describe('coming back to the app', () => {
+  const back = async () => {
+    document.dispatchEvent(new Event('visibilitychange')) // jsdom is always "visible"
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  const at = (uid: string, over: Partial<NativeNow> = {}): NativeNow => ({ uid, count: 3, status: 'playing', position: 4, duration: 204, ...over })
+
+  it('shows the song that is sounding even though its events were lost', async () => {
+    const c = setup()
+    await c.s().playTracks(tracks(3), 0)
+    await Promise.resolve()
+    c.n.setQueue.mockClear()
+    const uid = c.s().queue.items[2]!.uid
+    c.n.resync.mockResolvedValue(at(uid))
+    await back()
+    expect(currentItem(c.s().queue)?.uid).toBe(uid)
+    expect(c.s()).toMatchObject({ status: 'playing', position: 4, duration: 204 })
+    // It only looks: the music is not touched.
+    expect(c.n.setQueue).not.toHaveBeenCalled()
+    expect(c.n.getSnapshot).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not undo a song chosen while native was answering', async () => {
+    const c = setup()
+    await c.s().playTracks(tracks(3), 0)
+    const old = c.s().queue.items[0]!.uid
+    let answer: (v: NativeNow) => void = () => undefined
+    c.n.resync.mockReturnValue(new Promise((r) => (answer = r)))
+    await back()
+    await c.s().next()
+    answer(at(old))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(c.s().queue.index).toBe(1)
+  })
+
+  it('takes the whole queue when another one was started from outside', async () => {
+    const c = setup()
+    await c.s().playTracks(tracks(3), 0)
+    c.n.resync.mockResolvedValue(at('car1', { count: 1 }))
+    c.n.getSnapshot.mockResolvedValue({
+      items: [{ uid: 'car1', trackId: 'z', title: 'Z', artist: 'A', album: '', artworkUrl: '', duration: 100, track: null }],
+      index: 0, position: 7, playing: true, repeat: 'off', shuffle: false, contextName: undefined
+    } as never)
+    await back()
+    expect(c.s().queue.items.map((i) => i.uid)).toEqual(['car1'])
+    expect(c.s().position).toBe(7)
+  })
+
+  it('a song that ended, or failed, does not look as if it were playing', async () => {
+    const c = setup()
+    await c.s().playTracks(tracks(3), 0)
+    const uid = c.s().queue.items[0]!.uid
+    c.n.resync.mockResolvedValue(at(uid, { status: 'ended' }))
+    await back()
+    expect(c.s().status).toBe('paused')
+    c.fire({ type: 'error', message: 'broken' })
+    c.n.resync.mockResolvedValue(at(uid, { status: 'paused' }))
+    await back()
+    expect(c.s()).toMatchObject({ status: 'error', error: 'broken' })
   })
 })

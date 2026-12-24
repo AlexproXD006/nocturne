@@ -34,17 +34,18 @@ public class NocturneOfflinePlugin extends Plugin {
     private static final String TAG = "NocturneOffline";
 
     @Nullable private ConnectivityManager.NetworkCallback netCallback;
+    private final DownloadsController.Sink sink = event -> {
+        try {
+            notifyListeners("event", new JSObject(event.toString()));
+        } catch (JSONException e) {
+            AppLog.w(TAG, "event not delivered");
+        }
+    };
 
     @Override
     public void load() {
         final Context ctx = getContext();
-        DownloadsController.setSink(event -> {
-            try {
-                notifyListeners("event", new JSObject(event.toString()));
-            } catch (JSONException e) {
-                AppLog.w(TAG, "event not delivered");
-            }
-        });
+        DownloadsController.takeSink(sink);
         netCallback = NetMonitor.watch(ctx, online -> {
             try {
                 notifyListeners("event", new JSObject(new JSONObject().put("type", "network").put("online", online).put("unmetered", NetMonitor.isUnmetered(ctx)).toString()));
@@ -58,7 +59,7 @@ public class NocturneOfflinePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        DownloadsController.setSink(null);
+        DownloadsController.leaveSink(sink);
         NetMonitor.unwatch(getContext(), netCallback);
         netCallback = null;
         super.handleOnDestroy();

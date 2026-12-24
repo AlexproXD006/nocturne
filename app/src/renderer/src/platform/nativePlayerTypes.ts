@@ -83,6 +83,17 @@ export type NativeRemoteControl =
       track: { id: string; title: string; artist: string; album: string; artworkUrl: string } | null
     }
 
+/** The native player at a glance, without its queue. */
+export interface NativeNow {
+  uid: string
+  /** Entries in the native queue. */
+  count: number
+  status: 'idle' | 'buffering' | 'playing' | 'paused' | 'ended'
+  /** Seconds. */
+  position: number
+  duration: number
+}
+
 export type RemoteTransportAction = 'play' | 'pause' | 'next' | 'previous' | 'seek'
 
 export type NativePlayerEvent =
@@ -139,5 +150,7 @@ export interface NativePlayer {
   /** Mirrors the controlled Connect device into the media session (volume keys, notification). */
   setRemoteControl(state: NativeRemoteControl): void
   getSnapshot(): Promise<NativeSnapshot | null>
+  /** What is sounding right now; also makes sure this WebView is the one receiving the events. */
+  resync(): Promise<NativeNow | null>
   on(listener: (e: NativePlayerEvent) => void): () => void
 }

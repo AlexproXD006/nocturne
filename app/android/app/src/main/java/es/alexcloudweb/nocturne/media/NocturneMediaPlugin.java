@@ -42,6 +42,7 @@ import org.json.JSONObject;
  *   <li>{@code setEq}: equalizer state (enabled, preamp, 10 gains), persisted natively and applied by the service.
  *   <li>{@code setAuth / getAuth / refreshAuth}: the session, kept and refreshed natively.
  *   <li>{@code getSnapshot}: the native queue (adopted when Android Auto started playback).
+ *   <li>{@code resync}: what is sounding right now; the screen that asks receives the events from then on.
  *   <li>event {@code event}: state, position, index, error, queue, liked, command, auth, authEnded, remoteVolume, remoteMuted, remoteTransport.
  * </ul>
  *
@@ -55,24 +56,29 @@ public class NocturneMediaPlugin extends Plugin {
     @Nullable private ListenableFuture<MediaController> controllerFuture;
     /** A refresh waits for the network: it must not hold up the other plugin calls. */
     private final ExecutorService authIo = Executors.newSingleThreadExecutor();
+    private final EventHub.Sink sink = event -> {
+        try {
+            notifyListeners("event", new JSObject(event.toString()));
+        } catch (JSONException e) {
+            AppLog.w(TAG, "event not delivered");
+        }
+    };
 
     @Override
     public void load() {
-        EventHub.setSink(event -> {
-            try {
-                notifyListeners("event", new JSObject(event.toString()));
-            } catch (JSONException e) {
-                AppLog.w(TAG, "event not delivered");
-            }
-        });
+        AppLog.i(TAG, "screen opened");
+        EventHub.takeSink(sink);
+        // A new screen controls no other device yet, whatever the previous one was doing.
+        if (EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetRemoteControl(null));
     }
 
     @Override
     protected void handleOnDestroy() {
         // The WebView is going away; playback continues in the service.
-        EventHub.setSink(null);
+        boolean last = EventHub.leaveSink(sink);
+        AppLog.i(TAG, last ? "screen closed" : "screen closed after a newer one opened");
         // Nobody left to receive the volume keys' events: do not stay in remote mode.
-        if (EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetRemoteControl(null));
+        if (last && EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetRemoteControl(null));
         EventHub.runOnMain(this::releaseController);
         authIo.shutdown();
         super.handleOnDestroy();
@@ -277,6 +283,24 @@ public class NocturneMediaPlugin extends Plugin {
                 call.reject("Server unreachable.", "NETWORK");
                 return;
             }
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void resync(PluginCall call) {
+        EventHub.takeSink(sink);
+        final JSObject res = new JSObject();
+        boolean listening = hasListeners("event");
+        if (!listening) AppLog.w(TAG, "the screen had lost the player's events");
+        res.put("listening", listening);
+        if (!EventHub.serviceAlive()) {
+            call.resolve(res);
+            return;
+        }
+        EventHub.withService(s -> {
+            JSONObject now = s.nowPlaying();
+            res.put("now", now == null ? JSONObject.NULL : now);
             call.resolve(res);
         });
     }

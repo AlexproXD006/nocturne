@@ -1,5 +1,6 @@
 import type { PluginListenerHandle } from '@capacitor/core'
 import type {
+  NativeNow,
   NativePlayer,
   NativeEq,
   NativeRemoteControl,
@@ -42,6 +43,7 @@ export interface NocturneNativePlugin {
   setAppTheme(args: { theme: string; accent: string }): Promise<void>
   setRemoteControl(args: NativeRemoteControl): Promise<void>
   getSnapshot(): Promise<{ snapshot: NativeSnapshot | null }>
+  resync(): Promise<{ listening?: unknown; now?: unknown }>
   addListener(event: 'event', listener: (e: unknown) => void): Promise<PluginListenerHandle>
 }
 
@@ -104,6 +106,13 @@ export function parseSnapshot(raw: unknown): NativeSnapshot | null {
   }
 }
 
+export function parseNow(raw: unknown): NativeNow | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.uid !== 'string' || !r.uid || typeof r.status !== 'string' || !STATES.has(r.status)) return null
+  return { uid: r.uid, count: num(r.count), status: r.status as NativeNow['status'], position: Math.max(0, num(r.position)), duration: Math.max(0, num(r.duration)) }
+}
+
 /** Maps a raw native `event` payload to a typed event; malformed payloads give null. */
 export function parseEvent(raw: unknown): NativePlayerEvent | null {
   if (!raw || typeof raw !== 'object') return null
@@ -154,18 +163,19 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
   const listeners = new Set<(e: NativePlayerEvent) => void>()
   const authListeners = new Set<(e: NativeAuthEvent) => void>()
   let subscribed = false
+  let resyncing: Promise<NativeNow | null> | null = null
+  const listen = (plugin: NocturneNativePlugin): Promise<unknown> =>
+    plugin.addListener('event', (raw) => {
+      const e = parseEvent(raw)
+      if (e) listeners.forEach((l) => l(e))
+      const auth = parseAuthEvent(raw)
+      if (auth) authListeners.forEach((l) => l(auth))
+    })
   const subscribe = (): void => {
     if (subscribed) return
     subscribed = true
     box
-      .then(async ({ plugin }) => {
-        await plugin.addListener('event', (raw) => {
-          const e = parseEvent(raw)
-          if (e) listeners.forEach((l) => l(e))
-          const auth = parseAuthEvent(raw)
-          if (auth) authListeners.forEach((l) => l(auth))
-        })
-      })
+      .then(({ plugin }) => listen(plugin))
       .catch(() => {
         subscribed = false
       })
@@ -232,6 +242,23 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
       } catch {
         return null
       }
+    },
+    resync() {
+      resyncing ??= (async () => {
+        try {
+          await chain
+          const { plugin } = await box
+          const res = await plugin.resync()
+          // Native lost our subscription (the page was loaded twice): without it the screen would stay frozen.
+          if (res.listening === false && subscribed) await listen(plugin)
+          return parseNow(res.now)
+        } catch {
+          return null
+        } finally {
+          resyncing = null
+        }
+      })()
+      return resyncing
     },
     on(listener) {
       listeners.add(listener)

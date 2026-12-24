@@ -26,7 +26,7 @@ final class EventHub {
         void emit(JSONObject event);
     }
 
-    @Nullable private static volatile Sink sink;
+    private static final SinkSlot<Sink> SINK = new SinkSlot<>();
     @Nullable private static NocturneMediaService service;
     private static final List<Consumer<NocturneMediaService>> pending = new ArrayList<>();
 
@@ -44,16 +44,21 @@ final class EventHub {
         else MAIN.post(safe);
     }
 
-    static void setSink(@Nullable Sink s) {
-        sink = s;
+    static void takeSink(Sink s) {
+        SINK.take(s);
+    }
+
+    /** True when {@code s} was the one receiving the events. */
+    static boolean leaveSink(Sink s) {
+        return SINK.leave(s);
     }
 
     static boolean hasSink() {
-        return sink != null;
+        return SINK.get() != null;
     }
 
     static void emit(JSONObject event) {
-        Sink s = sink;
+        Sink s = SINK.get();
         if (s == null) return;
         try {
             s.emit(event);
