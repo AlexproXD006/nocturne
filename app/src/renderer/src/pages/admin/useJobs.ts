@@ -15,6 +15,9 @@ export function jobKindLabel(kind: AdminJob['kind']): string {
     case 'backup': return t('job.kind.backup')
     case 'restore': return t('job.kind.restore')
     case 'cleanup': return t('job.kind.cleanup')
+    case 'stems': return t('job.kind.stems')
+    case 'youtube_save': return t('job.kind.youtubeSave')
+    default: return t('job.kind.other') // a newer server may have more
   }
 }
 

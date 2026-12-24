@@ -7,6 +7,7 @@ import { Modal } from '../components/Modal'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { cx } from '../components/common'
 import { describeError } from '../api/errors'
+import { inIosBrowser } from '../lib/ios'
 import { useUi } from '../store/ui'
 import { isPresetDirty, type EqStore } from '../store/eq'
 import { platform, useEq } from '../services'
@@ -156,7 +157,10 @@ export function EqualizerPage(): ReactNode {
             <Toggle label={tr('eq.enabled')} checked={eq.enabled} onChange={eq.setEnabled} />
           </div>
         </div>
-        <p className="mb-6 text-sm text-fg-muted">{tr('eq.intro')}</p>
+        <p className="mb-6 text-sm text-fg-muted">
+          {tr('eq.intro')}
+          {inIosBrowser() && ` ${tr('eq.iosLocked')}`}
+        </p>
 
         <section className="g-card eq-card mb-6 rounded-2xl bg-white/[0.035] p-4 sm:p-5 fade-up">
           <EqCurve gains={eq.gains} disabled={!eq.enabled} onChange={eq.setGain} />

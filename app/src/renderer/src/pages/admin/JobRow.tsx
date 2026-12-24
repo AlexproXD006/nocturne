@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, Download, ListPlus, RefreshCw, RotateCcw, X, Sparkles } from 'lucide-react'
+import { Archive, AudioLines, Download, ListPlus, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
 import type { AdminJob, JobStatus } from '../../api/types'
 import { cx } from '../../components/common'
 import { relativeTime } from './format'
@@ -21,7 +21,9 @@ const KIND_ICON: Record<AdminJob['kind'], typeof Download> = {
   rescan: RefreshCw,
   backup: Archive,
   restore: RotateCcw,
-  cleanup: Sparkles
+  cleanup: Sparkles,
+  stems: AudioLines,
+  youtube_save: Download
 }
 
 export function JobStatusChip({ status }: { status: JobStatus }): ReactNode {
@@ -33,9 +35,12 @@ export function JobStatusChip({ status }: { status: JobStatus }): ReactNode {
 export function JobRow({ job, now, compact }: { job: AdminJob; now: number; compact?: boolean }): ReactNode {
   const tr = useT()
   const [cancelling, setCancelling] = useState(false)
-  const Icon = KIND_ICON[job.kind]
+  const Icon = KIND_ICON[job.kind] ?? RefreshCw // a newer server may have more kinds
   const active = job.status === 'queued' || job.status === 'running'
-  const detail = job.error ?? (job.kind === 'rescan' ? rescanSummary(job.message) : null) ?? job.message
+  const stems = job.kind === 'stems'
+  // Stems count to 100, and their message is an internal step, not a sentence.
+  const progress = stems && job.progress != null ? job.progress / 100 : job.progress
+  const detail = job.error ?? (job.kind === 'rescan' ? rescanSummary(job.message) : null) ?? (stems ? null : job.message)
   const when = relativeTime(job.finishedAt ?? job.createdAt, now)
   const added = job.trackIds?.length ?? 0
 
@@ -59,9 +64,9 @@ export function JobRow({ job, now, compact }: { job: AdminJob; now: number; comp
         </p>
         {job.status === 'running' && (
           <div className="mt-2.5 flex items-center gap-3">
-            <ProgressBar value={job.progress} label={tr('job.progress', { title: job.title })} />
-            {job.progress !== undefined && (
-              <span className="w-10 shrink-0 text-right text-xs text-fg-muted tabular-nums">{Math.round(job.progress * 100)}%</span>
+            <ProgressBar value={progress} label={tr('job.progress', { title: job.title })} />
+            {progress !== undefined && (
+              <span className="w-10 shrink-0 text-right text-xs text-fg-muted tabular-nums">{Math.round(progress * 100)}%</span>
             )}
           </div>
         )}

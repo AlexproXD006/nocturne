@@ -17,6 +17,7 @@ import { Page } from './Page'
 import { SpotifySettings, useSpotifyImportEnabled } from '../components/Spotify'
 import { ListenBrainzSettings, useListenBrainzEnabled } from '../components/ListenBrainz'
 import { OtherAppsSettings, useOtherAppsEnabled } from '../components/OtherApps'
+import { inIosBrowser } from '../lib/ios'
 import { isPrerelease } from '../lib/version'
 import { Row, Segmented, Toggle } from './SettingsControls'
 import { AdaptiveSettingsPanel } from './AdaptiveSettings'
@@ -236,7 +237,7 @@ export function SettingsPage(): ReactNode {
       <h1 className="mb-6 text-3xl font-extrabold tracking-tight">{tr('set.title')}</h1>
       <div className="max-w-3xl">
         <Section title={tr('set.playback')}>
-          {!platform.nativePlayer && (
+          {!platform.nativePlayer && !inIosBrowser() && (
           <Row
             label={tr('set.crossfade')}
             htmlFor={fadeId}

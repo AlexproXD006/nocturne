@@ -4,6 +4,7 @@ import { createSessionStore } from './store/session'
 import { createPlayerStore } from './store/player'
 import { createConnectStore } from './store/connect'
 import { bindRemoteControl } from './platform/remoteControl'
+import { inIosBrowser } from './lib/ios'
 import { AudioEngine } from './player/engine'
 import { NativeEngine } from './player/nativeEngine'
 import { useLikes } from './store/likes'
@@ -207,7 +208,7 @@ export const usePlayer = createPlayerStore({
   onNativePlaying: (playing) => nativeEngine?.setPlaying(playing),
   createEngine: (events) => {
     if (nativePlayer) return (nativeEngine = new NativeEngine(nativePlayer))
-    engineRef = new AudioEngine(events)
+    engineRef = new AudioEngine(events, { direct: inIosBrowser() })
     engineRef.setEq(useEq.getState().snapshot())
     return engineRef
   },
@@ -231,7 +232,7 @@ export const usePlayer = createPlayerStore({
     if (!scrobbleOff() && !isStreamed({ id: listen.trackId })) playQueue.save(listen)
   },
   dropListen: (playId) => playQueue.drop(playId),
-  getCrossfade: () => useSettings.getState().crossfade,
+  getCrossfade: () => (engineRef?.canCrossfade === false ? 0 : useSettings.getState().crossfade),
   prefetchNative: (trackId) => void platform.offline?.native?.prefetch?.(trackId),
   getAutoplay: () => useSettings.getState().autoplay,
   fetchAutoplay: async (seedId, exclude) => (useSession.getState().server?.capabilities?.radio === false ? [] : api.radio(seedId, exclude, 20)),

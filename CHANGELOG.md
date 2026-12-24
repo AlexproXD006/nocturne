@@ -2,6 +2,15 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.2.1 — 2026-12-24
+
+**Música con el iPhone bloqueado** · android, windows, linux, ios
+
+### Correcciones
+
+- En Safari de iPhone y iPad la canción ya no debería quedarse muda al bloquear la pantalla. Con el ecualizador o el karaoke activados aún puede pasar
+- Administración › Tareas vuelve a abrirse
+
 ## 1.2.0 — 2026-12-23
 
 **Más rápida, listas inteligentes y biblioteca ordenada** · android, windows, linux, ios

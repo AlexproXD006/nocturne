@@ -706,7 +706,7 @@ export interface SourceResult {
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-export type JobKind = 'download' | 'import' | 'rescan' | 'backup' | 'restore' | 'cleanup'
+export type JobKind = 'download' | 'import' | 'rescan' | 'backup' | 'restore' | 'cleanup' | 'stems' | 'youtube_save'
 
 export interface AdminJob {
   id: string

@@ -1205,6 +1205,7 @@ export const en = {
   'eq.title': 'Equalizer',
   'eq.open': 'Equalizer',
   'eq.intro': 'Shape the sound with 10 bands. Your curves are saved to your account and follow you to every device.',
+  'eq.iosLocked': 'On iPhone and iPad, music may go silent when the screen locks while the equalizer is on.',
   'eq.enabled': 'Equalizer',
   'eq.on': 'On',
   'eq.off': 'Off',
@@ -1721,6 +1722,9 @@ export const en = {
   // 12b-limpieza-app
   'adm.tab.cleanup': 'Clean-up',
   'job.kind.cleanup': 'Library clean-up',
+  'job.kind.stems': 'Vocal and instrument separation',
+  'job.kind.youtubeSave': 'Saved from YouTube',
+  'job.kind.other': 'Task',
   'cln.title': 'Clean-up',
   'cln.scan': 'Find problems',
   'cln.progress': '{done} of {total}',

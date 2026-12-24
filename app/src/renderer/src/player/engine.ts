@@ -5,10 +5,13 @@
  *  - Web Audio graph: decks -> master gain -> 10-band equalizer (bypassed when off) -> analyser -> output.
  *    The analyser drives the visualizer. Requires CORS on the stream (the Nocturne server sends it); if a
  *    server doesn't, we transparently fall back to plain playback (no equalizer, no visualizer).
+ *  - iOS silences Web Audio when the screen locks or Safari leaves the front, but not an <audio> of its own:
+ *    in `direct` mode one element plays every track (iOS may not let another one start by itself) and the graph only
+ *    exists while an equalizer curve or the stem mixer need it.
  */
 
 import { t } from '../i18n'
-import { DEFAULT_EQ, type EqState } from '../lib/eq'
+import { DEFAULT_EQ, isFlat, type EqState } from '../lib/eq'
 import { EqGraph } from './eqGraph'
 
 export interface EngineEvents {
@@ -26,6 +29,8 @@ export interface EngineOptions {
   AudioContextCtor?: typeof AudioContext | null
   /** Short fades on play/pause avoid clicks. */
   microFadeSec?: number
+  /** Play straight from an <audio> element (iOS browsers): sound with the screen locked, no crossfade or analyser. */
+  direct?: boolean
 }
 
 interface Deck {
@@ -51,6 +56,17 @@ function mediaErrorMessage(el: HTMLAudioElement): string {
   }
 }
 
+/** Whether a touch of the user is being handled; undefined when the browser does not say. */
+function userGesture(): boolean | undefined {
+  return (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive
+}
+
+/** Tells iOS this is a music player, not page effects: Web Audio then ignores the silent switch. */
+function declarePlayback(): void {
+  const session = (navigator as { audioSession?: { type: string } }).audioSession
+  if (session) session.type = 'playback'
+}
+
 export class AudioEngine {
   private decks: [Deck, Deck]
   private active = 0
@@ -70,6 +86,11 @@ export class AudioEngine {
   private readonly createAudio: () => HTMLAudioElement
   private readonly Ctx: typeof AudioContext | null
   private readonly microFade: number
+  private readonly direct: boolean
+  /** The stem mixer joined the graph. */
+  private mixing = false
+  /** Direct mode: the next track, whose address is known but which is not loaded anywhere. */
+  private upcoming: string | null = null
   private listeners = new Map<HTMLAudioElement, Array<[string, EventListener]>>()
 
   constructor(private readonly events: EngineEvents = {}, opts: EngineOptions = {}) {
@@ -78,8 +99,13 @@ export class AudioEngine {
       ? ((globalThis as { AudioContext?: typeof AudioContext }).AudioContext ?? null)
       : opts.AudioContextCtor
     this.microFade = opts.microFadeSec ?? 0.12
+    this.direct = opts.direct === true
     this.reactiveMode = this.Ctx !== null
     this.decks = [this.makeDeck(), this.makeDeck()]
+    if (this.direct && typeof document !== 'undefined') {
+      document.addEventListener('click', this.wake)
+      document.addEventListener('visibilitychange', this.wake)
+    }
   }
 
   get reactive(): boolean {
@@ -105,6 +131,21 @@ export class AudioEngine {
 
   get isTransitioning(): boolean {
     return this.transitioning
+  }
+
+  get canCrossfade(): boolean {
+    return !this.direct
+  }
+
+  /** Playing from the bare element, where iOS ignores the volume: no fades. */
+  private get bare(): boolean {
+    return this.direct && !this.ctx
+  }
+
+  /** Something needs the graph (always, out of direct mode). The equalizer comes on but flat: that is not a reason. */
+  private get wantsGraph(): boolean {
+    const shaped = this.eq.enabled && (this.eq.preamp !== 0 || !isFlat(this.eq.gains))
+    return !this.direct || shaped || this.mixing
   }
 
   private deck(i = this.active): Deck {
@@ -149,7 +190,10 @@ export class AudioEngine {
   /** Lazily creates the audio graph (must follow a user gesture in browsers). */
   private ensureGraph(): void {
     if (!this.reactiveMode || this.ctx || !this.Ctx) return
+    // Without a gesture iOS would not start it, and an element that joins it goes silent: `wake` tries again.
+    if (!this.wantsGraph || (this.direct && userGesture() === false)) return
     try {
+      if (this.direct) declarePlayback()
       this.ctx = new this.Ctx({ latencyHint: 'playback' })
       this.master = this.ctx.createGain()
       this.master.gain.value = this.volume
@@ -174,6 +218,33 @@ export class AudioEngine {
     }
   }
 
+  /** Direct mode: starts the graph if something needs it, also when iOS interrupted it. */
+  private joinGraph(): void {
+    if (!this.wantsGraph || !this.deck().url) return
+    this.ensureGraph()
+    if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined)
+  }
+
+  /**
+   * Direct mode: leaves the graph once nothing needs it, going on where the track was. An element cannot be taken out
+   * of a graph, so there is a new one, and iOS only lets it play from a gesture: without one the graph stays.
+   */
+  private leaveGraph(): void {
+    if (!this.ctx || this.wantsGraph || userGesture() !== true) return
+    const { key, url, el } = this.deck()
+    const autoplay = !el.paused
+    const startAt = el.currentTime
+    this.closeGraph()
+    this.rebuild(true)
+    if (key && url) this.load(key, url, { autoplay, startAt })
+  }
+
+  /** Direct mode: a touch, or coming back to the page, is when iOS lets the graph be joined or left. */
+  private readonly wake = (): void => {
+    this.joinGraph()
+    this.leaveGraph()
+  }
+
   private connect(deck: Deck): void {
     if (!this.ctx || !this.master || deck.source) return
     deck.source = this.ctx.createMediaElementSource(deck.el)
@@ -182,10 +253,13 @@ export class AudioEngine {
     deck.source.connect(deck.gain)
     deck.gain.connect(this.mainBus ?? this.master)
     deck.el.volume = 1
+    deck.el.muted = false
   }
 
   private applyElementVolume(deck: Deck): void {
-    if (!deck.gain) deck.el.volume = Math.min(1, Math.max(0, this.volume * deck.fade))
+    if (deck.gain) return
+    deck.el.volume = Math.min(1, Math.max(0, this.volume * deck.fade))
+    if (this.direct) deck.el.muted = this.volume === 0 // iOS ignores `volume`, but not this
   }
 
   private setFade(deck: Deck, target: number, seconds: number): Promise<void> {
@@ -266,7 +340,8 @@ export class AudioEngine {
   }
 
   private handleActiveError(deck: Deck): void {
-    if (this.reactiveMode && !this.probingPlain && deck.el.crossOrigin) {
+    // Not in direct mode: a new element could not start by itself with the screen locked.
+    if (this.reactiveMode && !this.probingPlain && deck.el.crossOrigin && !this.direct) {
       // Likely missing CORS headers: retry without the analyser.
       const { key, url } = deck
       const resumeAt = deck.el.currentTime || 0
@@ -284,16 +359,18 @@ export class AudioEngine {
     this.events.onError?.(mediaErrorMessage(deck.el))
   }
 
+  private closeGraph(): void {
+    void this.ctx?.close().catch(() => undefined)
+    this.ctx = null
+    this.master = null
+    this.mainBus = null
+    this.analyser = null
+    this.eqGraph = null
+  }
+
   private rebuild(reactive: boolean): void {
     for (const d of this.decks) this.disposeDeck(d)
-    if (this.ctx && !reactive) {
-      void this.ctx.close().catch(() => undefined)
-      this.ctx = null
-      this.master = null
-      this.mainBus = null
-      this.analyser = null
-      this.eqGraph = null
-    }
+    if (!reactive) this.closeGraph()
     this.reactiveMode = reactive
     this.decks = [this.makeDeck(), this.makeDeck()]
     this.active = 0
@@ -312,6 +389,7 @@ export class AudioEngine {
   /** Loads and (optionally) plays a track on the active deck, reusing a preload if present. */
   load(key: string, url: string, opts: { autoplay?: boolean; startAt?: number } = {}): void {
     this.ensureGraph()
+    this.upcoming = null
     const token = ++this.playToken
     this.transitioning = false
     const standby = this.deck(this.standbyIndex())
@@ -348,6 +426,10 @@ export class AudioEngine {
 
   /** Preloads a track on the standby deck. */
   preload(key: string, url: string): void {
+    if (this.direct) {
+      this.upcoming = key
+      return
+    }
     const standby = this.deck(this.standbyIndex())
     if (standby.key === key || this.transitioning) return
     standby.el.pause()
@@ -356,6 +438,7 @@ export class AudioEngine {
   }
 
   hasPreloaded(key: string): boolean {
+    if (this.direct) return this.upcoming === key
     const s = this.deck(this.standbyIndex())
     return s.key === key && s.url !== null
   }
@@ -394,11 +477,12 @@ export class AudioEngine {
 
   private async startPlayback(deck: Deck, token: number): Promise<void> {
     try {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume()
-      void this.setFade(deck, 0, 0)
+      if (this.direct) this.joinGraph() // never waits: iOS leaves the promise pending while locked
+      else if (this.ctx?.state === 'suspended') await this.ctx.resume()
+      if (!this.bare) void this.setFade(deck, 0, 0)
       await deck.el.play()
       if (token !== this.playToken) return
-      await this.setFade(deck, 1, this.microFade)
+      await this.setFade(deck, 1, this.bare ? 0 : this.microFade)
     } catch (err) {
       if (token !== this.playToken) return
       const name = (err as { name?: string })?.name
@@ -419,7 +503,7 @@ export class AudioEngine {
     const deck = this.deck()
     const token = ++this.playToken
     if (deck.el.paused) return
-    await this.setFade(deck, 0, this.microFade)
+    if (!this.bare) await this.setFade(deck, 0, this.microFade)
     if (token !== this.playToken) return
     deck.el.pause()
     // Abort any crossfade: silence the other deck too.
@@ -461,6 +545,7 @@ export class AudioEngine {
   setEq(state: EqState): void {
     this.eq = state
     this.eqGraph?.apply(state)
+    if (this.direct) this.joinGraph()
   }
 
   /** True while the equalizer is actually in the signal path (Web Audio available and the EQ enabled). */
@@ -473,13 +558,18 @@ export class AudioEngine {
    * Creates the graph if needed; null when Web Audio is unavailable (plain mode).
    */
   getMixerOutput(): { ctx: AudioContext; node: AudioNode } | null {
+    this.mixing = true
     this.ensureGraph()
-    return this.ctx && this.master ? { ctx: this.ctx, node: this.master } : null
+    if (this.direct) this.joinGraph()
+    if (this.ctx && this.master) return { ctx: this.ctx, node: this.master }
+    this.mixing = false
+    return null
   }
 
   /** Silences (or restores) the normal decks while the stem mixer is the audible source; the decks keep running as the clock. */
   setMainMuted(muted: boolean): void {
     this.mainMuted = muted
+    this.mixing = muted
     if (!this.ctx || !this.master) return
     if (!this.mainBus) {
       if (!muted) return
@@ -511,6 +601,10 @@ export class AudioEngine {
   }
 
   destroy(): void {
+    if (this.direct && typeof document !== 'undefined') {
+      document.removeEventListener('click', this.wake)
+      document.removeEventListener('visibilitychange', this.wake)
+    }
     for (const d of this.decks) this.disposeDeck(d)
     this.eqGraph?.destroy()
     this.eqGraph = null

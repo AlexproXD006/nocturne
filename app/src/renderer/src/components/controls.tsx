@@ -3,8 +3,9 @@ import { Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume, V
 import { useT } from '../i18n'
 import { playback } from '../services'
 import { readPosition, useFrame } from '../hooks/useClock'
-import { useHasNowPlaying, useNowDuration, useNowPositionTick, useNowRepeat, useNowShuffle, useNowStatus, useNowVolume } from '../hooks/useNowPlaying'
+import { useHasNowPlaying, useNowDuration, useNowPositionTick, useNowRepeat, useNowShuffle, useNowStatus, useNowVolume, useIsRemote } from '../hooks/useNowPlaying'
 import { formatTime } from '../lib/format'
+import { inIosBrowser } from '../lib/ios'
 import { IconButton, cx } from './common'
 
 /** Seek bar that animates smoothly from the engine clock; dragging previews without seeking. */
@@ -120,10 +121,14 @@ export function TransportControls({ size = 'md' }: { size?: 'md' | 'lg' }): Reac
   )
 }
 
-/** Volume of whatever is playing: the local player, or the controlled Connect device. */
+/**
+ * Volume of whatever is playing: the local player, or the controlled Connect device. iOS does not let a page change
+ * its own volume (that is what the side buttons are for): only the mute button there.
+ */
 export function VolumeControl({ className, width = 'w-24' }: { className?: string; width?: string }): ReactNode {
   const t = useT()
   const { volume, muted } = useNowVolume()
+  const slider = useIsRemote() || !inIosBrowser()
   const setVolume = playback.setVolume
   const toggleMute = playback.toggleMute
   const v = muted ? 0 : volume
@@ -133,18 +138,20 @@ export function VolumeControl({ className, width = 'w-24' }: { className?: strin
       <IconButton label={muted ? t('ctl.unmute') : t('ctl.mute')} onClick={toggleMute} size="sm">
         <Icon className="h-[18px] w-[18px]" />
       </IconButton>
-      <input
-        type="range"
-        className={cx('range', width)}
-        aria-label={t('ctl.volume')}
-        min={0}
-        max={1}
-        step={0.01}
-        value={v}
-        style={{ ['--fill' as string]: `${v * 100}%` }}
-        onChange={(e) => setVolume(Number(e.currentTarget.value))}
-        onWheel={(e) => setVolume(volume + (e.deltaY < 0 ? 0.05 : -0.05))}
-      />
+      {slider && (
+        <input
+          type="range"
+          className={cx('range', width)}
+          aria-label={t('ctl.volume')}
+          min={0}
+          max={1}
+          step={0.01}
+          value={v}
+          style={{ ['--fill' as string]: `${v * 100}%` }}
+          onChange={(e) => setVolume(Number(e.currentTarget.value))}
+          onWheel={(e) => setVolume(volume + (e.deltaY < 0 ? 0.05 : -0.05))}
+        />
+      )}
     </div>
   )
 }

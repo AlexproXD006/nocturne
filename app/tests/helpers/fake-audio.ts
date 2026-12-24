@@ -10,6 +10,7 @@ export class FakeAudio extends EventTarget {
   readyState = 0
   crossOrigin: string | null = null
   volume = 1
+  muted = false
   preload = ''
   error: { code: number } | null = null
 

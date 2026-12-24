@@ -1206,6 +1206,7 @@ export const es: Record<MessageKey, string> = {
   'eq.title': 'Ecualizador',
   'eq.open': 'Ecualizador',
   'eq.intro': 'Da forma al sonido con 10 bandas. Tus curvas se guardan en tu cuenta y te siguen a todos tus dispositivos.',
+  'eq.iosLocked': 'En iPhone y iPad, con el ecualizador activado la música puede callarse al bloquear la pantalla.',
   'eq.enabled': 'Ecualizador',
   'eq.on': 'Activado',
   'eq.off': 'Desactivado',
@@ -1722,6 +1723,9 @@ export const es: Record<MessageKey, string> = {
   // 12b-limpieza-app
   'adm.tab.cleanup': 'Limpieza',
   'job.kind.cleanup': 'Limpieza de la biblioteca',
+  'job.kind.stems': 'Separación de voz e instrumentos',
+  'job.kind.youtubeSave': 'Guardado de YouTube',
+  'job.kind.other': 'Tarea',
   'cln.title': 'Limpieza',
   'cln.scan': 'Buscar problemas',
   'cln.progress': '{done} de {total}',
