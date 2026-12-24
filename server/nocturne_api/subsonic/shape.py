@@ -16,7 +16,7 @@ from typing import Iterable, Optional
 
 import database as nova_db
 
-from .. import catalog, mapping
+from .. import catalog, mapping, sound
 from ..db import connect
 from ..ids import artist_id
 from ..media import _AUDIO_TYPES
@@ -211,6 +211,7 @@ class Library:
             "artistId": artist_id(main) if main else None,
             "type": "music",
             "mediaType": "song",
+            "replayGain": sound.replay_gain(track_id),
             "artists": _refs(names),
             "displayArtist": ", ".join(names),
             "albumArtists": _refs(album_artists),

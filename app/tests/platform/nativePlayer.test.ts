@@ -18,6 +18,7 @@ function fakePlugin() {
     getAuth: vi.fn(async () => ({ session: { serverUrl: 'https://s', accessToken: 'a', refreshToken: 'r', expiresAt: 5, userId: 'u' } })),
     setLyricsInCar: vi.fn(async () => undefined),
     setEq: vi.fn(async () => undefined),
+    setSound: vi.fn(async () => undefined),
     setAppTheme: vi.fn(async () => undefined),
     setRemoteControl: vi.fn(async () => undefined),
     getSnapshot: vi.fn(async () => ({ snapshot: null })),
@@ -36,6 +37,8 @@ describe('equalizer bridge', () => {
     const gains = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     player.setEq({ enabled: true, preamp: -3, gains })
     await vi.waitFor(() => expect(plugin.setEq).toHaveBeenCalledWith({ enabled: true, preamp: -3, gains }))
+    player.setSound({ levelling: true, automix: false })
+    await vi.waitFor(() => expect(plugin.setSound).toHaveBeenCalledWith({ levelling: true, automix: false }))
   })
 })
 

@@ -49,6 +49,19 @@ describe('Android karaoke host', () => {
     expect(out.node).toBe(ctx.gains[0])
   })
 
+  it('levels the instrumental like the song, and gives the service back only the user volume', () => {
+    const native: number[] = []
+    const host = nativeKaraokeHost({
+      clock: { currentTime: 0 }, isPlaying: () => true, setNativeVolume: (v) => native.push(v), userVolume: () => 0.8, songLevel: () => 0.5,
+      AudioContextCtor: FakeAudioContext as unknown as typeof AudioContext
+    })
+    host.output()
+    expect(FakeAudioContext.instances[0]!.gains[0]!.gain.value).toBeCloseTo(0.4)
+    host.muteMain(true)
+    host.muteMain(false)
+    expect(native).toEqual([0, 0.8])
+  })
+
   it('keeps the service silent and scales the instrumental when the user changes the volume', () => {
     const { host, state } = make(0.6)
     host.output()

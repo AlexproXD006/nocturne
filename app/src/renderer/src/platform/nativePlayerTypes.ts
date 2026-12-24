@@ -4,6 +4,8 @@
  * Times are in seconds.
  */
 
+import type { TrackSound } from '../api/types'
+
 export type NativeRepeat = 'off' | 'all' | 'one'
 
 export interface NativeQueueItem {
@@ -15,6 +17,8 @@ export interface NativeQueueItem {
   album: string
   artworkUrl: string
   duration: number
+  /** For levelling and mixing; absent when it isn't known how the song sounds. */
+  mix?: { sound: TrackSound; albumId?: string; trackNumber?: number; discNumber?: number }
 }
 
 /** The native queue as seen by native (used to adopt a queue that Android Auto started). */
@@ -128,6 +132,8 @@ export interface NativePlayer {
   setLyricsInCar(enabled: boolean): void
   /** Equalizer state for the ExoPlayer audio processor; the service also persists it and applies it with the app closed. */
   setEq(state: NativeEq): void
+  /** "Same volume for every song" and "Automatic mix"; persisted natively too. */
+  setSound(state: { levelling: boolean; automix: boolean }): void
   /** Tells native the app's theme + accent ("#rrggbb", null = follows the cover) so home-screen widgets can follow it. */
   setAppTheme(theme: { theme: string; accent: string | null }): void
   /** Mirrors the controlled Connect device into the media session (volume keys, notification). */

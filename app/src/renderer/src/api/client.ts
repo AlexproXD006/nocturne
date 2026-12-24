@@ -67,6 +67,7 @@ import type {
   LyricsTranslationLanguages,
   LyricsRetryStatus,
   LyricsVersion,
+  SoundStatus,
   SourceResult,
   ShareLink,
   SpotifyImport,
@@ -984,6 +985,11 @@ export class ApiClient {
 
   adminStats(signal?: AbortSignal): Promise<AdminStats> {
     return this.request('GET', '/v1/admin/stats', { signal })
+  }
+
+  /** capabilities.sound */
+  adminSound(signal?: AbortSignal): Promise<SoundStatus> {
+    return this.request('GET', '/v1/admin/sound', { signal })
   }
 
   adminSearchSource(source: AdminSource, q: string, signal?: AbortSignal): Promise<{ results: SourceResult[] }> {

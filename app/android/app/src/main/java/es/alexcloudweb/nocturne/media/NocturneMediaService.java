@@ -85,6 +85,7 @@ public final class NocturneMediaService extends MediaLibraryService {
     private static final SessionCommand REPEAT = new SessionCommand(ACTION_REPEAT, Bundle.EMPTY);
 
     private static final long TICK_MS = 1000;
+    private static final int MAX_FACTS = 3000;
     /** How often the session (queue + position) is saved while playing. */
     private static final long PERSIST_MS = 5000;
     private long lastPersistAt;
@@ -126,6 +127,16 @@ public final class NocturneMediaService extends MediaLibraryService {
 
     /** The 10-band equalizer (see EqAudioProcessor); fed by the plugin's setEq and by the persisted state. */
     private final EqAudioProcessor eqProcessor = new EqAudioProcessor();
+
+    // Levelling and automatic mix: the player's volume is the user's, times the level of the song, times the fade of the mix.
+    private SoundPrefs sound = new SoundPrefs(true, false);
+    private double userVolume = 1;
+    /** How the songs of the queue sound, by track id. */
+    private final Map<String, SongFacts> facts = new HashMap<>();
+    /** The second player's own equalizer: a processor belongs to one audio sink. */
+    private final EqAudioProcessor mixEq = new EqAudioProcessor();
+    @Nullable private SongMixer mixer;
+    private boolean karaoke;
 
     // Synced lyrics for the home-screen widgets (the car's lyric line was removed: it did not work in Android Auto).
     @Nullable private LrcParser lrc;
@@ -177,19 +188,11 @@ public final class NocturneMediaService extends MediaLibraryService {
             final androidx.media3.datasource.cache.CacheDataSource.Factory dataSources = offline.dataSources();
             // Equalizer: a custom AudioProcessor inside the DefaultAudioSink. Its last state is persisted natively
             // (EqPrefs) so it applies on a cold start (app closed, Android Auto) before any JS runs.
-            eqProcessor.setState(EqPrefs.load(this));
-            final Context appCtx = this;
-            DefaultRenderersFactory renderers = new DefaultRenderersFactory(this) {
-                @Override
-                protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
-                    return new DefaultAudioSink.Builder(appCtx)
-                        .setEnableFloatOutput(enableFloatOutput)
-                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                        .setAudioProcessors(new AudioProcessor[] {eqProcessor})
-                        .build();
-                }
-            };
-            ExoPlayer p = new ExoPlayer.Builder(this, renderers)
+            EqPrefs.State eq = EqPrefs.load(this);
+            eqProcessor.setState(eq);
+            mixEq.setState(eq);
+            sound = SoundPrefs.load(this);
+            ExoPlayer p = new ExoPlayer.Builder(this, renderersWith(eqProcessor))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSources))
                 .setAudioAttributes(MUSIC_ATTRS, /* handleAudioFocus= */ true)
                 .setHandleAudioBecomingNoisy(true)
@@ -199,6 +202,33 @@ public final class NocturneMediaService extends MediaLibraryService {
             restoreSession(p);
             p.addListener(new PlayerEvents());
             player = p;
+            mixer = new SongMixer(main, p, new SongMixer.Host() {
+                @Override
+                public MixPlan plan() {
+                    return nextMix();
+                }
+
+                @Override
+                public float volumeOf(MediaItem item) {
+                    return songVolume(item);
+                }
+
+                @Override
+                public void volumeChanged() {
+                    applyVolume();
+                }
+
+                @Override
+                public ExoPlayer newPlayer() {
+                    // No audio focus of its own: it only sounds while the main one has it.
+                    return new ExoPlayer.Builder(NocturneMediaService.this, renderersWith(mixEq))
+                        .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSources))
+                        .setAudioAttributes(MUSIC_ATTRS, /* handleAudioFocus= */ false)
+                        .setLoadControl(fastStartLoadControl())
+                        .build();
+                }
+            });
+            applyVolume();
 
             Bundle extras = new Bundle();
             extras.putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true);
@@ -303,9 +333,12 @@ public final class NocturneMediaService extends MediaLibraryService {
         if (api != null) api.setListener(null);
         MediaLibrarySession s = session;
         session = null;
+        SongMixer m = mixer;
+        mixer = null;
         ExoPlayer p = player;
         player = null;
         try {
+            if (m != null) m.release();
             if (s != null) s.release();
             if (p != null) p.release();
         } catch (Throwable t) {
@@ -321,9 +354,11 @@ public final class NocturneMediaService extends MediaLibraryService {
     // ---------------------------------------------------------------------------------------------
 
     /** Aligns the ExoPlayer playlist with the WebView's queue; keeps the current item playing when it is still there. */
-    void cmdSetQueue(List<MediaItem> itemsIn, int index, @Nullable Boolean play, long startMs, boolean reset) {
+    void cmdSetQueue(List<MediaItem> itemsIn, Map<String, SongFacts> heard, int index, @Nullable Boolean play, long startMs, boolean reset) {
         ExoPlayer p = player;
         if (p == null || itemsIn.isEmpty()) return;
+        if (facts.size() > MAX_FACTS) facts.clear();
+        facts.putAll(heard);
         final List<MediaItem> items = withOfflineArt(itemsIn);
         int target = Math.min(Math.max(0, index), items.size() - 1);
         String targetUid = items.get(target).mediaId;
@@ -417,12 +452,73 @@ public final class NocturneMediaService extends MediaLibraryService {
      */
     void cmdSetKaraoke(boolean on) {
         ExoPlayer p = player;
+        karaoke = on;
+        if (on && mixer != null) mixer.cancel();
         if (p != null) p.setAudioAttributes(MUSIC_ATTRS, /* handleAudioFocus= */ !on);
     }
 
     void cmdSetVolume(double volume) {
+        userVolume = Math.min(1, Math.max(0, volume));
+        applyVolume();
+    }
+
+    /** Applies the "same volume" and "automatic mix" settings (the plugin has saved them). */
+    void cmdSetSound(SoundPrefs prefs) {
+        sound = prefs;
+        if (!prefs.automix && mixer != null) mixer.cancel();
+        applyVolume();
+    }
+
+    /** The sink with an equalizer in it; its state is persisted natively, so it also applies with the app closed. */
+    private DefaultRenderersFactory renderersWith(EqAudioProcessor eq) {
+        final Context appCtx = this;
+        return new DefaultRenderersFactory(this) {
+            @Override
+            protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
+                return new DefaultAudioSink.Builder(appCtx)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(new AudioProcessor[] {eq})
+                    .build();
+            }
+        };
+    }
+
+    /** What is known of how a song sounds: the server's last word, or what came with the queue. */
+    @Nullable
+    private SongFacts factsOf(MediaItem item) {
+        String id = trackIdOf(item);
+        SongFacts known = facts.get(id);
+        JSONObject fresher = api == null ? null : api.sound(id);
+        if (fresher == null) return known;
+        try {
+            return known == null ? SongFacts.fromMix(new JSONObject().put("sound", fresher)) : known.withSound(fresher);
+        } catch (JSONException e) {
+            return known;
+        }
+    }
+
+    private float songVolume(MediaItem item) {
+        SongFacts f = sound.levelling ? factsOf(item) : null;
+        return (float) Math.min(1, userVolume * (f == null ? 1 : Math.pow(10, f.gain / 20)));
+    }
+
+    private void applyVolume() {
         ExoPlayer p = player;
-        if (p != null) p.setVolume((float) Math.min(1, Math.max(0, volume)));
+        if (p == null) return;
+        MediaItem cur = p.getCurrentMediaItem();
+        float base = cur == null ? (float) userVolume : songVolume(cur);
+        p.setVolume(base * (mixer == null ? 1 : mixer.fade()));
+    }
+
+    /** The mix into the next song, or null when it is not wanted or possible. */
+    @Nullable
+    private MixPlan nextMix() {
+        ExoPlayer p = player;
+        if (p == null || !sound.automix || karaoke || p.getRepeatMode() == Player.REPEAT_MODE_ONE || p.getPauseAtEndOfMediaItems()) return null;
+        MediaItem cur = p.getCurrentMediaItem();
+        int next = p.getNextMediaItemIndex();
+        return cur == null || next == C.INDEX_UNSET ? null : MixPlan.of(factsOf(cur), factsOf(p.getMediaItemAt(next)));
     }
 
     void cmdSetRepeat(String mode) {
@@ -485,6 +581,7 @@ public final class NocturneMediaService extends MediaLibraryService {
         EqPrefs.save(this, state);
         boolean before = eqProcessor.isActive();
         eqProcessor.setState(state);
+        mixEq.setState(state);
         // The processor is only in the audio pipeline while it has work to do; a seek to the current position
         // makes ExoPlayer rebuild the pipeline when that changes.
         ExoPlayer p = player;
@@ -516,6 +613,8 @@ public final class NocturneMediaService extends MediaLibraryService {
                     .put("duration", it.mediaMetadata.durationMs == null ? 0 : it.mediaMetadata.durationMs / 1000.0);
                 String json = trackJson.get(it.mediaId);
                 if (json != null) o.put("track", new JSONObject(json));
+                SongFacts heard = factsOf(it);
+                if (heard != null) o.put("mix", heard.toMix());
                 items.put(o);
             }
             return new JSONObject()
@@ -570,6 +669,10 @@ public final class NocturneMediaService extends MediaLibraryService {
             .build();
     }
 
+    private void rememberFacts(SessionStore.Restored r) {
+        for (SessionStore.Entry e : r.entries) if (e.facts != null) facts.put(e.trackId, e.facts);
+    }
+
     private void restoreSession(ExoPlayer p) {
         try {
             SessionStore.Restored r = SessionStore.parse(SessionStore.load(this));
@@ -577,6 +680,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             Map<String, String> json = new HashMap<>();
             List<MediaItem> items = itemsOf(r, json);
             trackJson.putAll(json);
+            rememberFacts(r);
             contextName = r.contextName;
             shuffleOn = r.shuffle;
             p.setRepeatMode("one".equals(r.repeat) ? Player.REPEAT_MODE_ONE : "all".equals(r.repeat) ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF);
@@ -603,6 +707,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             if (state == Player.STATE_READY) {
                 retriedUid = null;
                 resume.cancel();
+                applyVolume(); // its level may have come with its address
             }
             emitState();
             startTicker();
@@ -618,7 +723,10 @@ public final class NocturneMediaService extends MediaLibraryService {
 
         @Override
         public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-            if (!playWhenReady) resume.cancel();
+            if (!playWhenReady) {
+                resume.cancel();
+                if (mixer != null) mixer.cancel();
+            }
             persistSession();
             emitState();
             startTicker();
@@ -628,6 +736,8 @@ public final class NocturneMediaService extends MediaLibraryService {
         @Override
         public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
             resume.songChanged(item == null ? "" : item.mediaId);
+            if (mixer != null) mixer.songChanged(item);
+            applyVolume();
             persistSession();
             if (item == null) {
                 finishListen();
@@ -669,7 +779,15 @@ public final class NocturneMediaService extends MediaLibraryService {
 
         @Override
         public void onPositionDiscontinuity(@NonNull Player.PositionInfo oldPosition, @NonNull Player.PositionInfo newPosition, int reason) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) emitPosition();
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return;
+            if (mixer != null && oldPosition.mediaItemIndex == newPosition.mediaItemIndex) mixer.cancel();
+            emitPosition();
+        }
+
+        @Override
+        public void onPlaybackSuppressionReasonChanged(int reason) {
+            // Another app sounds for a moment: the end of the last song must not go on over it.
+            if (reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE && mixer != null) mixer.cancel();
         }
 
         @Override
@@ -682,6 +800,7 @@ public final class NocturneMediaService extends MediaLibraryService {
         public void onPlayerError(@NonNull PlaybackException error) {
             ExoPlayer p = player;
             if (p == null) return;
+            if (mixer != null) mixer.cancel();
             MediaItem cur = p.getCurrentMediaItem();
             boolean connection = ResumeRule.isConnectionError(error.errorCode, httpStatus(error));
             if (resume.attemptFailed()) {
@@ -866,6 +985,7 @@ public final class NocturneMediaService extends MediaLibraryService {
         long d = p.getDuration();
         if (d != C.TIME_UNSET && d > 0) listen.setDuration(d);
         listen.tick(pos, p.isPlaying());
+        if (mixer != null) mixer.tick();
         if (p.isPlaying() && pos > 3000) errorStreak = 0;
         emitPosition();
         if (System.currentTimeMillis() - lastPersistAt >= PERSIST_MS) persistSession();
@@ -1388,9 +1508,21 @@ public final class NocturneMediaService extends MediaLibraryService {
         }
         if (out.isEmpty()) throw new IOException("nothing to play");
         final String ctxName = name;
+        final Map<String, SongFacts> heard = new HashMap<>();
+        for (MediaItem it : out) {
+            String track = json.get(it.mediaId);
+            SongFacts f = null;
+            try {
+                f = track == null ? null : SongFacts.fromTrack(new JSONObject(track));
+            } catch (JSONException ignored) {
+                /* plays without it */
+            }
+            if (f != null) heard.put(trackIdOf(it), f);
+        }
         main.post(() -> {
             trackJson.clear();
             trackJson.putAll(json);
+            facts.putAll(heard);
             contextName = ctxName;
             externalQueuePending = true;
         });
@@ -1557,6 +1689,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             List<MediaItem> items = itemsOf(r, json);
             main.post(() -> {
                 trackJson.putAll(json);
+                rememberFacts(r);
                 contextName = r.contextName;
                 shuffleOn = r.shuffle;
             });

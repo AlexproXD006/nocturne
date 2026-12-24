@@ -10,6 +10,7 @@ export class FakeAudio extends EventTarget {
   readyState = 0
   crossOrigin: string | null = null
   volume = 1
+  playbackRate = 1
   muted = false
   preload = ''
   error: { code: number } | null = null
@@ -74,6 +75,7 @@ export class FakeParam {
   })
   linearRampToValueAtTime = vi.fn()
   setTargetAtTime = vi.fn()
+  setValueCurveAtTime = vi.fn()
 }
 
 export class FakeGain {

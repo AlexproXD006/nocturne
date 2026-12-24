@@ -270,6 +270,13 @@ def setup_nocturne(main_app: Any, mount_web: bool = True) -> None:
     except Exception as e:
         logger.error("Nocturne: catalogue sync not started: %s", type(e).__name__)
 
+    # Volume, tempo, key and likeness of what is new in the library (its own thread and process).
+    try:
+        from . import sound
+        sound.start()
+    except Exception as e:
+        logger.error("Nocturne: sound analysis not started: %s", type(e).__name__)
+
     # Mount /v1 sub-application
     main_app.mount("/v1", v1_app)
     logger.info("Nocturne: /v1 API mounted.")

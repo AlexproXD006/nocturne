@@ -79,6 +79,10 @@ export interface Settings {
   language: LanguagePref
   /** Autoplay: when the queue ends, keep playing similar songs from the library. */
   autoplay: boolean
+  /** Every song at the same volume. */
+  levelling: boolean
+  /** Mix each song into the next by tempo and key. */
+  automix: boolean
   /** Android: show the current synced lyric line as the subtitle in the car / system controls. */
   lyricsInCar: boolean
   /** Custom Nocturne Connect name for this device ('' = automatic, e.g. "PC (Windows)"). */
@@ -98,6 +102,8 @@ export const DEFAULT_SETTINGS: Settings = {
   clear: DEFAULT_CLEAR,
   language: 'system',
   autoplay: true,
+  levelling: true,
+  automix: false,
   lyricsInCar: false,
   deviceName: ''
 }
@@ -146,6 +152,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     // Migration: settings saved before i18n have no language and default to following the system.
     language: isLanguagePref(r.language) ? r.language : DEFAULT_SETTINGS.language,
     autoplay: typeof r.autoplay === 'boolean' ? r.autoplay : DEFAULT_SETTINGS.autoplay,
+    levelling: typeof r.levelling === 'boolean' ? r.levelling : DEFAULT_SETTINGS.levelling,
+    automix: typeof r.automix === 'boolean' ? r.automix : DEFAULT_SETTINGS.automix,
     lyricsInCar: typeof r.lyricsInCar === 'boolean' ? r.lyricsInCar : DEFAULT_SETTINGS.lyricsInCar,
     deviceName: typeof r.deviceName === 'string' ? r.deviceName.trim().slice(0, 80) : DEFAULT_SETTINGS.deviceName
   }
@@ -202,6 +210,8 @@ function pick(s: Settings): Settings {
     clear: s.clear,
     language: s.language,
     autoplay: s.autoplay,
+    levelling: s.levelling,
+    automix: s.automix,
     lyricsInCar: s.lyricsInCar,
     deviceName: s.deviceName
   }

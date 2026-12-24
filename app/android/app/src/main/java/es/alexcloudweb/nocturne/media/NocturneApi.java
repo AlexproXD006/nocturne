@@ -71,6 +71,8 @@ final class NocturneApi {
     }
 
     private final Map<String, CachedUrl> streams = new ConcurrentHashMap<>();
+    /** How they sound, the songs whose address was asked for. */
+    private final Map<String, JSONObject> sounds = new ConcurrentHashMap<>();
     private final SessionKeeper keeper;
     @Nullable private volatile SessionListener listener;
 
@@ -241,9 +243,20 @@ final class NocturneApi {
                 /* keep the default */
             }
         }
+        JSONObject sound = o.optJSONObject("sound");
+        if (sound != null) {
+            if (sounds.size() > 256) sounds.clear();
+            sounds.put(trackId, sound);
+        }
         if (streams.size() > 64) streams.clear();
         streams.put(trackId, new CachedUrl(url, expires));
         return url;
+    }
+
+    /** How a song sounds, as told with its last stream address. */
+    @Nullable
+    JSONObject sound(String trackId) {
+        return sounds.get(trackId);
     }
 
     void invalidateStream(String trackId) {

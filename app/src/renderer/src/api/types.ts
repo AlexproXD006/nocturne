@@ -31,6 +31,8 @@ export interface Track {
   /** English genre names (capabilities.catalog). */
   genres?: string[]
   liked?: boolean
+  /** How it sounds, once the server has listened to it (capabilities.sound). */
+  sound?: TrackSound
   /** 'youtube' = streamed from YouTube (id `yt:<videoId>`), not a library track. */
   source?: 'youtube'
   /** Streamed items: signed audio URL (also resolvable through GET /v1/tracks/{id}/stream). */
@@ -39,6 +41,22 @@ export interface Track {
   isOfficial?: boolean
   /** Streamed items: id of the same song in the library, when there is one. */
   inLibrary?: string | null
+}
+
+/** Times in milliseconds. */
+export interface TrackSound {
+  /** Decibels that bring it to the common volume. */
+  gain: number
+  /** Where sound starts and ends, and where its ending begins. */
+  start: number
+  end: number
+  outro: number
+  /** Only when they are certain. */
+  bpm?: number
+  beatIn?: number
+  beatOut?: number
+  /** Camelot, e.g. "8A". */
+  key?: string
 }
 
 export interface Album {
@@ -298,6 +316,8 @@ export interface ServerInfo {
     spotifyLinks?: boolean
     /** Server implements GET /v1/tracks/{id}/pulse (beat and bass map for the animations). */
     trackPulse?: boolean
+    /** Songs carry `sound`. */
+    sound?: boolean
     /** Server implements GET /v1/tracks/{id}/clip (music videos of library songs). */
     trackClips?: boolean
     /** Server implements GET /v1/tracks/{id}/offline-manifest and POST /v1/offline/manifest. */
@@ -617,6 +637,7 @@ export interface StreamInfo {
   expiresAt: string
   mimeType?: string
   bitrate?: number
+  sound?: TrackSound
 }
 
 /** GET /v1/tracks/{id}/offline-manifest: everything needed to store one track for offline use, in one call. */
@@ -673,6 +694,16 @@ export type LyricsFormat = 'ttml' | 'lrc' | 'plain'
 // ---- Admin (/v1/admin/*, role 'admin' only) -------------------------------
 
 export type AdminSource = 'spotify' | 'youtube'
+
+/** How far the server is with listening to the library. */
+export interface SoundStatus {
+  enabled: boolean
+  tracks: number
+  heard: number
+  failed: number
+  pending: number
+  running: boolean
+}
 
 export interface AdminStats {
   tracks: number

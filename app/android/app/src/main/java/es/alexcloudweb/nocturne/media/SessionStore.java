@@ -31,8 +31,10 @@ final class SessionStore {
         final String artworkUrl;
         final long durationMs;
         @Nullable final String trackJson;
+        /** How it sounds. */
+        @Nullable final SongFacts facts;
 
-        Entry(String uid, String trackId, String title, String artist, String album, String artworkUrl, long durationMs, @Nullable String trackJson) {
+        Entry(String uid, String trackId, String title, String artist, String album, String artworkUrl, long durationMs, @Nullable String trackJson, @Nullable SongFacts facts) {
             this.uid = uid;
             this.trackId = trackId;
             this.title = title;
@@ -41,6 +43,7 @@ final class SessionStore {
             this.artworkUrl = artworkUrl;
             this.durationMs = durationMs;
             this.trackJson = trackJson;
+            this.facts = facts;
         }
     }
 
@@ -95,6 +98,7 @@ final class SessionStore {
                 if (uid.isEmpty() || trackId.isEmpty()) continue;
                 if (i == index) newIndex = entries.size();
                 JSONObject track = it.optJSONObject("track");
+                SongFacts facts = SongFacts.fromMix(it.optJSONObject("mix"));
                 entries.add(new Entry(
                     uid,
                     trackId,
@@ -103,7 +107,8 @@ final class SessionStore {
                     it.optString("album", ""),
                     it.optString("artworkUrl", ""),
                     Math.round(it.optDouble("duration", 0) * 1000),
-                    track == null ? null : track.toString()));
+                    track == null ? null : track.toString(),
+                    facts != null ? facts : SongFacts.fromTrack(track)));
             }
             if (entries.isEmpty()) return null;
             if (newIndex < 0) newIndex = Math.min(Math.max(0, index), entries.size() - 1);

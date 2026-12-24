@@ -65,6 +65,9 @@ DB_PATH: str = _optional("NOCTURNE_DB_PATH", str(Path(_music_dir) / "nocturne.db
 # Ask Deezer's public API for album order, years and genres (catalog_sync.py).
 CATALOG_ONLINE: bool = _bool("NOCTURNE_CATALOG_ONLINE", True)
 
+# Listen to every song once, at the lowest priority: volume, tempo, key and likeness (sound.py).
+SOUND_ANALYSIS: bool = _bool("NOCTURNE_SOUND_ANALYSIS", True)
+
 # ── Directories ────────────────────────────────────────────────────────────────
 DATA_DIR: str = _optional("NOCTURNE_DATA_DIR", str(Path(_music_dir) / ".nocturne_data"))
 WEB_DIR: str = _optional("NOCTURNE_WEB_DIR", "/opt/nocturne/web")

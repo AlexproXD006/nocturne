@@ -4,7 +4,7 @@ Autoplay / radio: library tracks similar to a seed track, for the user's
 point. GET /v1/radio lives in routes_radio.py.
 
 Signals: same artist / featured artists, same album, genre/year/album-artist
-when the catalogue knows them (catalog.enrich), mood, playlist
+when the catalogue knows them (catalog.enrich), how it sounds (sound.py), playlist
 co-occurrence, listening-session co-occurrence (v1_plays), likes, and a penalty
 for tracks played recently.
 """
@@ -22,6 +22,7 @@ from .mapping import _parse_artists
 SESSION_WINDOW = timedelta(minutes=30)
 RECENT_HOURS = 24
 MAX_PER_ARTIST = 3
+SOUND_WEIGHT = 6.0  # a song that sounds the same counts as much as another of the artist
 
 
 def _lc(s: Optional[str]) -> str:
@@ -62,8 +63,8 @@ def _year(row: dict) -> Optional[int]:
 
 
 def score_track(seed: dict, cand: dict, *, playlist_co: int = 0, play_co: int = 0,
-                liked: bool = False, recent_plays: int = 0) -> float:
-    """Similarity of `cand` to `seed` (higher = more similar). Pure."""
+                liked: bool = False, recent_plays: int = 0, sounds: float = 0.0) -> float:
+    """Similarity of `cand` to `seed` (higher = more similar). `sounds`: sound.Library.affinity, 0..1. Pure."""
     s = 0.0
     sa, ca = artist_set(seed), artist_set(cand)
     if primary_artist(seed) and primary_artist(seed) == primary_artist(cand):
@@ -79,11 +80,7 @@ def score_track(seed: dict, cand: dict, *, playlist_co: int = 0, play_co: int = 
     ys, yc = _year(seed), _year(cand)
     if ys and yc and abs(ys - yc) <= 3:
         s += 1.0 - abs(ys - yc) * 0.25
-    if _lc(seed.get("mood")) and _lc(seed.get("mood")) == _lc(cand.get("mood")):
-        s += 1.5
-    bs, bc = seed.get("bpm"), cand.get("bpm")
-    if bs and bc and abs(bs - bc) <= 0.1 * bs:
-        s += 0.5
+    s += SOUND_WEIGHT * sounds
     s += min(playlist_co, 5) * 1.2
     s += min(play_co, 5) * 0.8
     if liked:
@@ -122,18 +119,19 @@ def play_cooccurrence(plays: list[tuple[str, datetime]], seed_id: str,
 
 def rank(seed: dict, candidates: list[dict], *, exclude: set[str], playlist_co: Counter,
          play_co: Counter, liked: set[str], recent: Counter, limit: int,
-         rng: Optional[random.Random] = None) -> list[dict]:
+         rng: Optional[random.Random] = None, sounds: Optional[dict[str, float]] = None) -> list[dict]:
     """Best `limit` candidates: excluded/seed ids dropped, scored, artist-capped, then
     padded with liked/popular tracks when too few are related."""
     rng = rng or random.Random(0)
     skip = set(exclude) | {seed["id"]}
+    sounds = sounds or {}
     scored = []
     for c in candidates:
         if c["id"] in skip:
             continue
         sc = score_track(seed, c, playlist_co=playlist_co.get(c["id"], 0),
                          play_co=play_co.get(c["id"], 0), liked=c["id"] in liked,
-                         recent_plays=recent.get(c["id"], 0))
+                         recent_plays=recent.get(c["id"], 0), sounds=sounds.get(c["id"], 0.0))
         scored.append((sc + rng.random() * 0.3, c))
     scored.sort(key=lambda x: (-x[0], x[1]["id"]))
     out: list[dict] = []
@@ -168,7 +166,7 @@ def similar_tracks(account: dict, seed_id: str, limit: int, exclude: set[str],
     """(seed row, ranked rows, liked set) or None when the seed doesn't exist."""
     import database as nova_db
     from .db import connect
-    from . import playlists as pl
+    from . import playlists as pl, sound
 
     seed = nova_db.get_track(seed_id)
     if not seed:
@@ -200,6 +198,7 @@ def similar_tracks(account: dict, seed_id: str, limit: int, exclude: set[str],
         playlist_co=playlist_cooccurrence(pls.values(), seed_id),
         play_co=play_cooccurrence(plays, seed_id), liked=liked, recent=recent, limit=limit,
         rng=random.Random(seed_id + now.strftime("%Y%m%d%H")),
+        sounds=sound.current().affinity(seed_id),
     )
     # A related-only list can be short in a small library: top up with liked/popular.
     if len(ranked) < limit:

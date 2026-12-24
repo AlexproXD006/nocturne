@@ -2,6 +2,17 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.3.0 — 2026-12-24
+
+**Suena mejor** · android, windows, linux, ios
+
+### Novedades
+
+- Mismo volumen en todas las canciones: ya no hay que tocarlo al cambiar de una a otra. Se puede quitar en Ajustes. En el navegador del iPhone no está disponible
+- Mezcla automática: cada canción entra sobre el final de la anterior, al mismo ritmo cuando se puede. Se activa en Ajustes
+- Dos mezclas nuevas en Inicio: Con energía y Tranquilo
+- Las canciones parecidas y las mezclas tienen en cuenta cómo suena cada canción
+
 ## 1.2.1 — 2026-12-24
 
 **Música con el iPhone bloqueado** · android, windows, linux, ios

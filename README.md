@@ -98,6 +98,7 @@ All settings are environment variables; [`.env.example`](.env.example) documents
 | `NOCTURNE_TRUSTED_PROXIES` | – | Proxy IPs whose `X-Forwarded-For` is trusted (rate limiting). |
 | `NOCTURNE_HSTS` | `true` | Send `Strict-Transport-Security` on web responses. |
 | `NOCTURNE_UPLOAD_MAX_MB` | `200` | Max size of one uploaded file. |
+| `NOCTURNE_SOUND_ANALYSIS` | `true` | Listens to every song once, in the background at low priority (about 2 s each), to even out the volume, mix songs by tempo and key, and pick similar ones better. |
 | `SPOTIPY_CLIENT_ID` / `SPOTIPY_CLIENT_SECRET` | – | Spotify API credentials (optional): downloads/metadata, and users connecting their Spotify account to import playlists. |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | – | Older aliases of the above (accepted when `SPOTIPY_*` are not set). |
 | `NOCTURNE_SPOTIFY_REDIRECT_URI` | `<NOCTURNE_PUBLIC_URL>/v1/spotify/callback` | OAuth redirect URI for "Connect Spotify". Must be registered exactly in the Spotify app. |

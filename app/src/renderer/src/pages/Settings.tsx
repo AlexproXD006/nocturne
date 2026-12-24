@@ -215,13 +215,14 @@ function UpdatesSection(): ReactNode {
 
 export function SettingsPage(): ReactNode {
   const tr = useT()
-  const { crossfade, visualizer, motion, lyrics, theme, accent, autoplay, clear, update } = useSettings()
+  const { crossfade, visualizer, motion, lyrics, theme, accent, autoplay, levelling, automix, clear, update } = useSettings()
   const session = useSession((s) => s.session)
   const server = useSession((s) => s.server)
   const lastServerUrl = useSession((s) => s.lastServerUrl)
   const logout = useSession((s) => s.logout)
   const admin = useSession(isAdmin)
   const spotify = useSpotifyImportEnabled()
+  const sound = useSession((s) => s.server?.capabilities?.sound === true)
   const listenbrainz = useListenBrainzEnabled()
   const otherApps = useOtherAppsEnabled()
   const go = useNav((s) => s.go)
@@ -237,6 +238,16 @@ export function SettingsPage(): ReactNode {
       <h1 className="mb-6 text-3xl font-extrabold tracking-tight">{tr('set.title')}</h1>
       <div className="max-w-3xl">
         <Section title={tr('set.playback')}>
+          {sound && !inIosBrowser() && (
+            <>
+              <Row label={tr('set.levelling')} hint={tr('set.levellingHint')}>
+                <Toggle label={tr('set.levelling')} checked={levelling} onChange={(v) => update({ levelling: v })} />
+              </Row>
+              <Row label={tr('set.automix')} hint={tr('set.automixHint')}>
+                <Toggle label={tr('set.automix')} checked={automix} onChange={(v) => update({ automix: v })} />
+              </Row>
+            </>
+          )}
           {!platform.nativePlayer && !inIosBrowser() && (
           <Row
             label={tr('set.crossfade')}

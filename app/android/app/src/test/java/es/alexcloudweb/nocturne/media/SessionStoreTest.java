@@ -46,6 +46,19 @@ public class SessionStoreTest {
     }
 
     @Test
+    public void keepsHowASongSoundsFromEitherPlace() throws Exception {
+        JSONObject s = snap(3, 0);
+        JSONObject sound = new JSONObject().put("gain", -4.5);
+        s.getJSONArray("items").getJSONObject(0).put("mix", new JSONObject().put("sound", sound));
+        s.getJSONArray("items").getJSONObject(1).put("track", new JSONObject().put("id", "t1").put("sound", sound));
+        SessionStore.Restored r = SessionStore.parse(s.toString());
+        assertNotNull(r);
+        assertEquals(-4.5, r.entries.get(0).facts.gain, 0);
+        assertEquals(-4.5, r.entries.get(1).facts.gain, 0);
+        assertNull(r.entries.get(2).facts);
+    }
+
+    @Test
     public void garbageAndEmptyGiveNull() {
         assertNull(SessionStore.parse(null));
         assertNull(SessionStore.parse(""));

@@ -921,13 +921,21 @@ describe('CORS fallback (reactive -> plain)', () => {
 })
 
 describe('stem mixer hooks', () => {
-  it('getMixerOutput creates the graph and exposes the master gain; null in plain mode', () => {
+  it('getMixerOutput creates the graph and joins the master at the level of the song; null in plain mode', () => {
     const plain = setup()
     expect(plain.engine.getMixerOutput()).toBeNull()
     const { engine, ctx } = setup({ reactive: true })
     const out = engine.getMixerOutput()!
     expect(out.ctx).toBe(ctx())
-    expect(out.node).toBe(ctx().gains[0]) // master
+    const node = ctx().gains.at(-1)!
+    expect(out.node).toBe(node)
+    expect(node.connect).toHaveBeenCalledWith(ctx().gains[0]) // master
+    expect(node.gain.value).toBe(1)
+    engine.load('a', 'https://s/a', { gain: -6 })
+    engine.getMixerOutput()
+    expect(node.gain.value).toBeCloseTo(0.501, 2)
+    engine.setGain(0)
+    expect(node.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, expect.anything(), expect.anything())
   })
 
   it('setMainMuted routes the decks through a silenceable bus and back, without touching the master', () => {
@@ -937,7 +945,7 @@ describe('stem mixer hooks', () => {
     const master = c.gains[0]!
     const deckGains = [c.gains[1]!, c.gains[2]!]
     engine.setMainMuted(true)
-    const bus = c.gains[4]!
+    const bus = c.gains[5]!
     expect(bus.connect).toHaveBeenCalledWith(master)
     for (const g of deckGains) {
       expect(g.disconnect).toHaveBeenCalledWith(master)
@@ -947,13 +955,84 @@ describe('stem mixer hooks', () => {
     expect(master.gain.setTargetAtTime).not.toHaveBeenCalled()
     engine.setMainMuted(false)
     expect(bus.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, expect.anything(), expect.anything())
-    expect(c.gains).toHaveLength(5) // master, 2 decks, eq preamp, ONE bus
+    expect(c.gains).toHaveLength(6) // master, 2 decks, eq preamp, mixer, ONE bus
   })
 
   it('un-muting without ever muting changes nothing', () => {
     const { engine, ctx } = setup({ reactive: true })
     engine.getMixerOutput()
     engine.setMainMuted(false)
-    expect(ctx().gains).toHaveLength(4)
+    expect(ctx().gains).toHaveLength(5)
+  })
+})
+
+describe('levelling and mixes', () => {
+  const plan = { at: 189, startAt: 0.75, seconds: 8, rate: 0.96, beat: 0.5 }
+
+  it('levels each song through its gain, or through the volume without Web Audio', async () => {
+    const plain = setup()
+    plain.engine.setVolume(0.8)
+    plain.engine.load('a', 'https://s/a', { gain: -6 })
+    await settle()
+    expect(plain.active().volume).toBeCloseTo(0.8 * 0.501, 2)
+    plain.engine.setGain(0)
+    expect(plain.active().volume).toBeCloseTo(0.8, 2)
+
+    const graph = setup({ reactive: true })
+    graph.engine.load('a', 'https://s/a', { gain: -6 })
+    await settle()
+    const gain = graph.engine['decks'][graph.engine['active']]!.gain as unknown as { gain: { linearRampToValueAtTime: ReturnType<typeof vi.fn> } }
+    expect(gain.gain.linearRampToValueAtTime.mock.calls.at(-1)![0]).toBeCloseTo(0.501, 2)
+    graph.engine.load('b', 'https://s/b')
+    await settle()
+    expect(gain.gain.linearRampToValueAtTime.mock.calls.at(-1)![0]).toBe(1) // the level of the last one is not inherited
+  })
+
+  it('starts the next song on its beat, at the speed of the last one, and gives it back its own', async () => {
+    const { engine, active } = setup({ reactive: true })
+    engine.load('a', 'https://s/a')
+    await settle()
+    const last = active()
+    last.currentTime = 189
+    engine.crossfadeTo('b', 'https://s/b', 8, { gain: -3, plan })
+    const next = active()
+    expect(next).not.toBe(last)
+    expect(next.currentTime).toBe(0.75)
+    expect(next.playbackRate).toBe(0.96)
+    await settle(8000)
+    expect(last.paused).toBe(true)
+    expect(engine.isTransitioning).toBe(false)
+    await settle(2000)
+    expect(next.playbackRate).toBeGreaterThan(0.96)
+    await settle(3000)
+    expect(next.playbackRate).toBe(1)
+  })
+
+  it('catches up with the beat when it started late', async () => {
+    const { engine, active } = setup({ reactive: true })
+    engine.load('a', 'https://s/a')
+    await settle()
+    const last = active()
+    last.currentTime = 189
+    engine.crossfadeTo('b', 'https://s/b', 8, { plan })
+    last.currentTime = 189.1 // sounded on while the other one was starting
+    await settle(10)
+    expect(active().playbackRate).toBeGreaterThan(1)
+    last.currentTime = 190.1
+    active().currentTime = 0.75 + 1.1 * plan.rate // it has caught up
+    await settle(1100)
+    expect(active().playbackRate).toBe(0.96)
+  })
+
+  it('a skip in the middle of a mix leaves the next song at its own speed', async () => {
+    const { engine, active } = setup({ reactive: true })
+    engine.load('a', 'https://s/a')
+    await settle()
+    engine.crossfadeTo('b', 'https://s/b', 8, { plan })
+    await settle(1500)
+    engine.load('c', 'https://s/c')
+    await settle(20_000)
+    expect(active().src).toBe('https://s/c')
+    expect(active().playbackRate).toBe(1)
   })
 })

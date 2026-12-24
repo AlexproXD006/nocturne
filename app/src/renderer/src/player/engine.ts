@@ -12,6 +12,7 @@
 
 import { t } from '../i18n'
 import { DEFAULT_EQ, isFlat, type EqState } from '../lib/eq'
+import { beatError, type MixPlan } from './automix'
 import { EqGraph } from './eqGraph'
 
 export interface EngineEvents {
@@ -40,6 +41,8 @@ interface Deck {
   source: MediaElementAudioSourceNode | null
   gain: GainNode | null
   fade: number
+  /** Brings the song to the common volume (linear). */
+  level: number
   fadeTimer: ReturnType<typeof setInterval> | null
   ready: boolean
 }
@@ -54,6 +57,13 @@ function mediaErrorMessage(el: HTMLAudioElement): string {
     case 4: return t('playerr.unsupported')
     default: return t('playerr.failed')
   }
+}
+
+function evenCurve(from: number, to: number): Float32Array {
+  return Float32Array.from({ length: 33 }, (_, i) => {
+    const angle = (i / 32) * (Math.PI / 2)
+    return to > from ? from + (to - from) * Math.sin(angle) : to + (from - to) * Math.cos(angle)
+  })
 }
 
 /** Whether a touch of the user is being handled; undefined when the browser does not say. */
@@ -74,6 +84,8 @@ export class AudioEngine {
   private master: GainNode | null = null
   /** Created on first use by the stem mixer: decks -> mainBus -> master, silenced while the mixer is the audible source. */
   private mainBus: GainNode | null = null
+  /** Where the stem mixer comes in: at the level of the song it replaces. */
+  private mixerBus: GainNode | null = null
   private mainMuted = false
   private analyser: AnalyserNode | null = null
   private eqGraph: EqGraph | null = null
@@ -160,7 +172,7 @@ export class AudioEngine {
     const el = this.createAudio()
     el.preload = 'auto'
     if (this.reactiveMode) el.crossOrigin = 'anonymous'
-    const deck: Deck = { el, key: null, url: null, source: null, gain: null, fade: 1, fadeTimer: null, ready: false }
+    const deck: Deck = { el, key: null, url: null, source: null, gain: null, fade: 1, level: 1, fadeTimer: null, ready: false }
     const bound: Array<[string, EventListener]> = []
     for (const type of DECK_EVENTS) {
       const fn = (): void => this.handle(deck, type)
@@ -249,7 +261,7 @@ export class AudioEngine {
     if (!this.ctx || !this.master || deck.source) return
     deck.source = this.ctx.createMediaElementSource(deck.el)
     deck.gain = this.ctx.createGain()
-    deck.gain.gain.value = deck.fade
+    deck.gain.gain.value = deck.fade * deck.level
     deck.source.connect(deck.gain)
     deck.gain.connect(this.mainBus ?? this.master)
     deck.el.volume = 1
@@ -258,11 +270,12 @@ export class AudioEngine {
 
   private applyElementVolume(deck: Deck): void {
     if (deck.gain) return
-    deck.el.volume = Math.min(1, Math.max(0, this.volume * deck.fade))
+    deck.el.volume = Math.min(1, Math.max(0, this.volume * deck.fade * deck.level))
     if (this.direct) deck.el.muted = this.volume === 0 // iOS ignores `volume`, but not this
   }
 
-  private setFade(deck: Deck, target: number, seconds: number): Promise<void> {
+  /** `even`: keeps the power constant while another deck does the opposite, instead of dipping in the middle. */
+  private setFade(deck: Deck, target: number, seconds: number, even = false): Promise<void> {
     if (deck.fadeTimer) {
       clearInterval(deck.fadeTimer)
       deck.fadeTimer = null
@@ -272,7 +285,7 @@ export class AudioEngine {
     if (seconds <= 0) {
       if (deck.gain && this.ctx) {
         deck.gain.gain.cancelScheduledValues(this.ctx.currentTime)
-        deck.gain.gain.setValueAtTime(target, this.ctx.currentTime)
+        deck.gain.gain.setValueAtTime(target * deck.level, this.ctx.currentTime)
       }
       this.applyElementVolume(deck)
       return Promise.resolve()
@@ -280,8 +293,12 @@ export class AudioEngine {
     if (deck.gain && this.ctx) {
       const now = this.ctx.currentTime
       deck.gain.gain.cancelScheduledValues(now)
-      deck.gain.gain.setValueAtTime(from, now)
-      deck.gain.gain.linearRampToValueAtTime(target, now + seconds)
+      if (even) {
+        deck.gain.gain.setValueCurveAtTime(evenCurve(from * deck.level, target * deck.level), now, seconds)
+      } else {
+        deck.gain.gain.setValueAtTime(from * deck.level, now)
+        deck.gain.gain.linearRampToValueAtTime(target * deck.level, now + seconds)
+      }
       return new Promise((r) => setTimeout(r, seconds * 1000))
     }
     return new Promise((resolve) => {
@@ -378,7 +395,26 @@ export class AudioEngine {
     this.events.onReactiveChange?.(this.reactive)
   }
 
+  /** Applies the level of a song to the deck that has it (it is already there, or about to be). */
+  private setLevel(deck: Deck, gainDb: number): void {
+    deck.level = this.levelFor(gainDb)
+    if (deck.gain && this.ctx) deck.gain.gain.setTargetAtTime(deck.fade * deck.level, this.ctx.currentTime, 0.05)
+    this.applyElementVolume(deck)
+    this.mixerBus?.gain.setTargetAtTime(deck.level, this.ctx!.currentTime, 0.05)
+  }
+
+  /** iOS browsers don't let a page set the volume: there every song sounds as it is, also through the graph. */
+  private levelFor(gainDb = 0): number {
+    return this.direct ? 1 : 10 ** (gainDb / 20)
+  }
+
+  /** The song that is sounding: levelling was turned on or off. */
+  setGain(gainDb: number): void {
+    if (!this.transitioning) this.setLevel(this.deck(), gainDb)
+  }
+
   private assign(deck: Deck, key: string, url: string): void {
+    this.settleRate(deck)
     deck.key = key
     deck.url = url
     deck.ready = false
@@ -387,7 +423,7 @@ export class AudioEngine {
   }
 
   /** Loads and (optionally) plays a track on the active deck, reusing a preload if present. */
-  load(key: string, url: string, opts: { autoplay?: boolean; startAt?: number } = {}): void {
+  load(key: string, url: string, opts: { autoplay?: boolean; startAt?: number; gain?: number } = {}): void {
     this.ensureGraph()
     this.upcoming = null
     const token = ++this.playToken
@@ -404,6 +440,7 @@ export class AudioEngine {
       this.assign(current, key, url)
     }
     const deck = this.deck()
+    deck.level = this.levelFor(opts.gain)
     void this.setFade(deck, 1, 0)
     if (opts.startAt && opts.startAt > 0) {
       const seekWhenReady = (): void => {
@@ -443,8 +480,8 @@ export class AudioEngine {
     return s.key === key && s.url !== null
   }
 
-  /** Starts the next track on the standby deck and fades between them. */
-  crossfadeTo(key: string, url: string, seconds: number): void {
+  /** Starts the next track on the standby deck and fades between them; with a `plan`, both beat together. */
+  crossfadeTo(key: string, url: string, seconds: number, opts: { gain?: number; plan?: MixPlan } = {}): void {
     if (this.transitioning) return
     this.ensureGraph()
     const outgoing = this.deck()
@@ -453,14 +490,20 @@ export class AudioEngine {
     if (incoming.key !== key) this.assign(incoming, key, url)
     this.transitioning = true
     const token = ++this.playToken
+    incoming.level = this.levelFor(opts.gain)
     void this.setFade(incoming, 0, 0)
     this.active = inIndex
-    incoming.el.currentTime = 0
+    const { plan } = opts
+    const begun = outgoing.el.currentTime
+    incoming.el.currentTime = plan?.startAt ?? 0
+    if (plan) incoming.el.playbackRate = plan.rate
     void incoming.el.play().then(
       () => {
         if (token !== this.playToken) return
-        void this.setFade(incoming, 1, seconds)
-        void this.setFade(outgoing, 0, seconds).then(() => {
+        if (plan?.beat) this.align(incoming, outgoing, plan, begun, token)
+        void this.setFade(incoming, 1, seconds, plan !== undefined)
+        void this.setFade(outgoing, 0, seconds, plan !== undefined).then(() => {
+          if (plan && plan.rate !== 1) this.easeRate(incoming)
           if (token !== this.playToken) return
           outgoing.el.pause()
           outgoing.key = null
@@ -473,6 +516,38 @@ export class AudioEngine {
         this.events.onError?.(t('playerr.blocked'))
       }
     )
+  }
+
+  /** Starting took an unknown while: catches up with the beat while the song is still barely heard. */
+  private align(incoming: Deck, outgoing: Deck, plan: MixPlan, begun: number, token: number, again = true): void {
+    const error = beatError(plan, outgoing.el.currentTime - begun, incoming.el.currentTime)
+    if (Math.abs(error) < 0.01) return
+    const seconds = Math.min(1, plan.seconds / 4)
+    incoming.el.playbackRate = plan.rate * (1 + Math.max(-0.25, Math.min(0.25, error / seconds)))
+    setTimeout(() => {
+      if (token !== this.playToken) return
+      incoming.el.playbackRate = plan.rate
+      // The first moments of a song don't tell its position well: once more, for what was left.
+      if (again) this.align(incoming, outgoing, plan, begun, token, false)
+    }, seconds * 1000)
+  }
+
+  /** Back to the song's own speed, little by little. */
+  private easeRate(deck: Deck): void {
+    const from = deck.el.playbackRate
+    const { key } = deck
+    let step = 0
+    const timer = setInterval(() => {
+      step++
+      if (deck.key !== key || step >= 20) {
+        clearInterval(timer)
+        this.settleRate(deck)
+      } else deck.el.playbackRate = from + ((1 - from) * step) / 20
+    }, 200)
+  }
+
+  private settleRate(deck: Deck): void {
+    if (deck.el.playbackRate !== 1) deck.el.playbackRate = 1
   }
 
   private async startPlayback(deck: Deck, token: number): Promise<void> {
@@ -554,14 +629,21 @@ export class AudioEngine {
   }
 
   /**
-   * Web Audio entry point for the stem mixer: its output joins `master` (so volume, equalizer and visualizer apply).
+   * Web Audio entry point for the stem mixer: its output ends in `master` (so volume, equalizer and visualizer apply).
    * Creates the graph if needed; null when Web Audio is unavailable (plain mode).
    */
   getMixerOutput(): { ctx: AudioContext; node: AudioNode } | null {
     this.mixing = true
     this.ensureGraph()
     if (this.direct) this.joinGraph()
-    if (this.ctx && this.master) return { ctx: this.ctx, node: this.master }
+    if (this.ctx && this.master) {
+      if (!this.mixerBus) {
+        this.mixerBus = this.ctx.createGain()
+        this.mixerBus.connect(this.master)
+      }
+      this.mixerBus.gain.value = this.deck().level
+      return { ctx: this.ctx, node: this.mixerBus }
+    }
     this.mixing = false
     return null
   }

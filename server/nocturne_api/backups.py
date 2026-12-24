@@ -21,7 +21,7 @@ from typing import Optional
 
 import database as nova_db
 
-from . import config, db as nocturne_db, ids, lifecycle, youtube
+from . import config, db as nocturne_db, ids, lifecycle, sound, youtube
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +286,7 @@ def _apply(files: dict[str, Path]) -> None:
     nova_db.new_library_epoch()
     ids.reset_cache()
     youtube.reset_cache()
+    sound.forget()
 
 
 def _keep_live_tables(target: str) -> None:

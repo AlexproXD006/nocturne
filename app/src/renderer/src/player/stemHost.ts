@@ -28,6 +28,8 @@ export interface NativeKaraokeDeps {
   setNativeKaraoke?(on: boolean): void
   /** The user's current output volume (0..1, 0 when muted). */
   userVolume(): number
+  /** What the service multiplies that by to level the song (1 = nothing). */
+  songLevel?(): number
   AudioContextCtor?: typeof AudioContext | null
 }
 
@@ -44,6 +46,7 @@ export interface NativeMixerHost extends MixerHost {
 export function nativeKaraokeHost(deps: NativeKaraokeDeps): NativeMixerHost {
   let ctx: AudioContext | null = null
   let vol: GainNode | null = null
+  const ownVolume = (): number => deps.userVolume() * (deps.songLevel?.() ?? 1)
   const Ctor = deps.AudioContextCtor === undefined ? ((globalThis as { AudioContext?: typeof AudioContext }).AudioContext ?? null) : deps.AudioContextCtor
   return {
     currentTime: () => deps.clock.currentTime,
@@ -54,7 +57,7 @@ export function nativeKaraokeHost(deps: NativeKaraokeDeps): NativeMixerHost {
         try {
           ctx = new Ctor({ latencyHint: 'playback' })
           vol = ctx.createGain()
-          vol.gain.value = deps.userVolume()
+          vol.gain.value = ownVolume()
           vol.connect(ctx.destination)
         } catch {
           ctx = null
@@ -77,7 +80,7 @@ export function nativeKaraokeHost(deps: NativeKaraokeDeps): NativeMixerHost {
     },
     onUserVolume() {
       if (!vol) return
-      vol.gain.value = deps.userVolume()
+      vol.gain.value = ownVolume()
       deps.setNativeVolume(0)
     }
   }

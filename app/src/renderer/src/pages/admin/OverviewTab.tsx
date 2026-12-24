@@ -7,6 +7,7 @@ import { useResource } from '../../hooks/useResource'
 import { ErrorState, Spinner } from '../../components/common'
 import { formatBytes, usageFraction } from './format'
 import { JobRow } from './JobRow'
+import { SoundCard } from './SoundCard'
 import { startBackup, startRescan, useJobs } from './useJobs'
 import { Button, Card, ProgressBar, useTick } from './ui'
 import { YoutubeSettings } from './YoutubeSettings'
@@ -133,6 +134,8 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: AdminTab) => voi
           <p className="mt-3 text-[13px] text-fg-muted">{tr('adm.ov.rescanHint')}</p>
         </Card>
       </div>
+
+      <SoundCard />
 
       <YoutubeSettings />
 

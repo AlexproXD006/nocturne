@@ -233,6 +233,8 @@ export const usePlayer = createPlayerStore({
   },
   dropListen: (playId) => playQueue.drop(playId),
   getCrossfade: () => (engineRef?.canCrossfade === false ? 0 : useSettings.getState().crossfade),
+  getLevelling: () => useSettings.getState().levelling,
+  getAutomix: () => engineRef?.canCrossfade === true && useSettings.getState().automix,
   prefetchNative: (trackId) => void platform.offline?.native?.prefetch?.(trackId),
   getAutoplay: () => useSettings.getState().autoplay,
   fetchAutoplay: async (seedId, exclude) => (useSession.getState().server?.capabilities?.radio === false ? [] : api.radio(seedId, exclude, 20)),
@@ -242,6 +244,13 @@ export const usePlayer = createPlayerStore({
   initialMuted: useSettings.getState().muted,
   onVolumeChange: (volume, muted) => volumeSaver.push({ volume, muted }),
   onError: (message) => useUi.getState().toast(message, 'error')
+})
+
+platform.nativePlayer?.setSound(useSettings.getState())
+useSettings.subscribe((s, prev) => {
+  if (s.levelling === prev.levelling && s.automix === prev.automix) return
+  platform.nativePlayer?.setSound(s)
+  usePlayer.getState().relevel()
 })
 
 /** Sleep timer (fullscreen player menu): fades out and pauses; see store/sleepTimer.ts. */

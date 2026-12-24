@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPlayerStore, type PlayerDeps } from '@/store/player'
-import type { StreamInfo } from '@/api/types'
+import type { StreamInfo, Track, TrackSound } from '@/api/types'
 import { ApiError } from '@/api/errors'
 import { currentItem } from '@/player/queue'
 import { serializeSession } from '@/lib/playerSession'
@@ -635,7 +635,7 @@ describe('crossfade', () => {
     c.crossfade.value = 4
     c.engine.events.onTime(197, 200)
     await flush(20)
-    expect(c.engine.crossfadeTo).toHaveBeenCalledWith(c.uid(1), 'https://s/t1.mp3', 4)
+    expect(c.engine.crossfadeTo).toHaveBeenCalledWith(c.uid(1), 'https://s/t1.mp3', 4, {})
     expect(c.cur()).toBe('t1')
     expect(c.s()).toMatchObject({ position: 0, duration: 200, error: null })
   })
@@ -1064,3 +1064,78 @@ describe('session restore (web / desktop)', () => {
   })
 })
 const cur2 = (c: Ctx): string | undefined => currentItem(c.s().queue)?.track.id
+
+describe('levelling and automatic mix', () => {
+  const sound = (over: Partial<TrackSound> = {}): TrackSound => ({ gain: -6, start: 0, end: 198_000, outro: 180_000, bpm: 120, beatIn: 500, beatOut: 197_500, key: '8A', ...over })
+  const album = { id: 'al', title: 'Album' }
+
+  async function mixing(over: Partial<PlayerDeps> = {}, edit: (t: Track, i: number) => Track = (t) => t): Promise<Ctx> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const c = setup({ getAutomix: () => true, getLevelling: () => true, ...over })
+    await c.s().playTracks(tracks(3).map((t, i) => edit({ ...t, album: null, sound: sound() }, i)), 0)
+    c.engine.events.onPlaying()
+    return c
+  }
+  /** Lets time pass in the song and on the clock. */
+  async function at(c: Ctx, seconds: number, wait = 0): Promise<void> {
+    c.engine.currentTime = seconds
+    c.engine.events.onTime(seconds, 200)
+    await vi.advanceTimersByTimeAsync(wait)
+  }
+
+  it('loads every song with its level, the freshest known', async () => {
+    const c = await mixing()
+    expect(c.engine.load.mock.calls.at(-1)![2]).toMatchObject({ gain: -6 })
+    c.resolveStream.mockResolvedValue({ url: 'https://s/x', expiresAt: '2999-01-01T00:00:00Z', sound: sound({ gain: -2 }) })
+    await c.s().next()
+    expect(c.engine.load.mock.calls.at(-1)![2]).toMatchObject({ gain: -2 })
+    c.s().relevel()
+    expect(c.engine.setGain).toHaveBeenLastCalledWith(-2)
+  })
+
+  it('leaves the volume alone when levelling is off', async () => {
+    const c = await mixing({ getLevelling: () => false })
+    expect(c.engine.load.mock.calls.at(-1)![2]!.gain).toBeUndefined()
+    c.s().relevel()
+    expect(c.engine.setGain).toHaveBeenLastCalledWith(0)
+  })
+
+  it('mixes at the exact moment, once', async () => {
+    const c = await mixing()
+    await at(c, 188) // the mix is at 197.5 - 16 beats = 189.5
+    await at(c, 188.25)
+    expect(c.engine.crossfadeTo).not.toHaveBeenCalled()
+    c.engine.currentTime = 189.5
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(c.engine.crossfadeTo).toHaveBeenCalledTimes(1)
+    expect(c.engine.crossfadeTo.mock.calls[0]).toMatchObject([c.uid(1), 'https://s/t1.mp3', 8, { gain: -6, plan: { at: 189.5, startAt: 0.5, rate: 1, beat: 0.5 } }])
+    expect(c.cur()).toBe('t1')
+  })
+
+  it('forgets it when the user moves or pauses before', async () => {
+    const c = await mixing()
+    await at(c, 188)
+    c.engine.currentTime = 30
+    await vi.advanceTimersByTimeAsync(1600)
+    await at(c, 188)
+    c.s().pause()
+    c.engine.currentTime = 189.5
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(c.engine.crossfadeTo).not.toHaveBeenCalled()
+    expect(c.cur()).toBe('t0')
+  })
+
+  it('does not mix an album played in order', async () => {
+    const c = await mixing({}, (t, i) => ({ ...t, album, trackNumber: i + 1, discNumber: 1 }))
+    await at(c, 188)
+    c.engine.currentTime = 189.5
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(c.engine.crossfadeTo).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the crossfade when it is not known how a song sounds', async () => {
+    const c = await mixing({ getCrossfade: () => 4 }, (t, i) => (i === 1 ? { ...t, sound: undefined } : t))
+    await at(c, 197, 10)
+    expect(c.engine.crossfadeTo).toHaveBeenCalledWith(c.uid(1), 'https://s/t1.mp3', 4, {})
+  })
+})

@@ -38,6 +38,7 @@ export interface NocturneNativePlugin {
   refreshAuth(): Promise<{ session?: unknown; ended?: unknown }>
   setLyricsInCar(args: { enabled: boolean }): Promise<void>
   setEq(args: NativeEq): Promise<void>
+  setSound(args: { levelling: boolean; automix: boolean }): Promise<void>
   setAppTheme(args: { theme: string; accent: string }): Promise<void>
   setRemoteControl(args: NativeRemoteControl): Promise<void>
   getSnapshot(): Promise<{ snapshot: NativeSnapshot | null }>
@@ -222,6 +223,7 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
     setLyricsInCar: (enabled) => call((p) => p.setLyricsInCar({ enabled })),
     setAppTheme: (theme) => call((p) => p.setAppTheme({ theme: theme.theme, accent: theme.accent ?? '' })),
     setEq: (eq) => call((p) => p.setEq({ enabled: eq.enabled, preamp: eq.preamp, gains: eq.gains })),
+    setSound: ({ levelling, automix }) => call((p) => p.setSound({ levelling, automix })),
     setRemoteControl: (state) => call((p) => p.setRemoteControl(state)),
     async getSnapshot() {
       try {

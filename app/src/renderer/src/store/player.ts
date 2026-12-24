@@ -1,6 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
-import type { StreamInfo, Track } from '../api/types'
+import type { StreamInfo, Track, TrackSound } from '../api/types'
 import { describeError } from '../api/errors'
+import { planMix, type MixPlan } from '../player/automix'
 import * as Q from '../player/queue'
 import { newPlayId, PERSIST_EVERY_S } from '../lib/playQueue'
 import type { NativePlayer, NativePlayerEvent, NativeQueueItem, NativeSnapshot } from '../platform/nativePlayerTypes'
@@ -10,10 +11,12 @@ import { queueFromSaved, serializeSession, type SavedSession } from '../lib/play
 
 /** The subset of AudioEngine the store relies on (lets tests use a fake). */
 export interface PlaybackEngine {
-  load(key: string, url: string, opts?: { autoplay?: boolean; startAt?: number }): void
+  load(key: string, url: string, opts?: { autoplay?: boolean; startAt?: number; gain?: number }): void
   preload(key: string, url: string): void
   hasPreloaded(key: string): boolean
-  crossfadeTo(key: string, url: string, seconds: number): void
+  crossfadeTo(key: string, url: string, seconds: number, opts?: { gain?: number; plan?: MixPlan }): void
+  /** Level (dB) of the song that is sounding; the native player does its own. */
+  setGain?(gainDb: number): void
   play(): Promise<void>
   pause(): Promise<void>
   seek(seconds: number): void
@@ -74,6 +77,10 @@ export interface PlayerState {
   /** Empties the Autoplay section of the queue. */
   clearAutoplay(): void
   stop(): void
+  /** The "same volume" setting changed. */
+  relevel(): void
+  /** Decibels that level the song that is sounding (0 with levelling off). */
+  levelDb(): number
   /** Intent to play (hover / press): resolve the stream and start buffering its first bytes. Best effort. */
   warm(trackId: string): void
   /** The connection is back: carries on with what it cut off, unless that was too long ago. */
@@ -109,6 +116,10 @@ export interface PlayerDeps {
   /** The listen ended without counting as a play: forget its persisted entry. */
   dropListen?(playId: string): void
   getCrossfade(): number
+  /** "Same volume for every song" setting. */
+  getLevelling?(): boolean
+  /** "Automatic mix" setting; it takes over from the crossfade when it's known how both songs sound. */
+  getAutomix?(): boolean
   /** Android: warm a track natively (first bytes into the Media3 cache) when the user shows intent to play it. */
   prefetchNative?(trackId: string): void
   /**
@@ -138,6 +149,10 @@ export interface PlayerDeps {
 
 const PRELOAD_WINDOW = 45
 const URL_SAFETY_MS = 60_000
+/** The start of a mix is timed from this long before it. */
+const MIX_AHEAD_S = 1.5
+/** Later than this it is no longer in time. */
+const MIX_LATE_S = 0.4
 const RESTART_THRESHOLD = 3
 /** Ids sent as `exclude` to the radio endpoint (most recent queue entries). */
 const AUTOPLAY_EXCLUDE = 100
@@ -157,7 +172,10 @@ export function toNativeItems(q: Q.QueueState): NativeQueueItem[] {
     artist: artistNames(it.track.artists),
     album: it.track.album?.title ?? '',
     artworkUrl: pickImage(it.track.artwork, 512) ?? '',
-    duration: it.track.duration
+    duration: it.track.duration,
+    ...(it.track.sound && {
+      mix: { sound: it.track.sound, albumId: it.track.album?.id, trackNumber: it.track.trackNumber, discNumber: it.track.discNumber }
+    })
   }))
 }
 
@@ -192,6 +210,8 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
   const now = deps.now ?? Date.now
   const streams = new Map<string, { url: string; expiresAt: number }>()
   const retried = new Set<string>()
+  /** How songs sound, fresher than what the queue remembers. */
+  const sounds = new Map<string, TrackSound>()
   let failures = 0
   /** The current cut has already been told to the user. */
   let announced = false
@@ -204,11 +224,15 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     const cached = streams.get(trackId)
     if (!force && cached && cached.expiresAt - URL_SAFETY_MS > now()) return cached.url
     const info = force ? await deps.resolveStream(trackId, true) : await deps.resolveStream(trackId)
+    if (info.sound) sounds.set(trackId, info.sound)
     const parsed = Date.parse(info.expiresAt)
     streams.set(trackId, { url: info.url, expiresAt: Number.isFinite(parsed) ? parsed : now() + 5 * 60_000 })
     if (streams.size > 64) streams.delete(streams.keys().next().value as string)
     return info.url
   }
+
+  const soundOf = (track: Track): TrackSound | undefined => sounds.get(track.id) ?? track.sound
+  const gainOf = (track: Track): number | undefined => (deps.getLevelling?.() ? soundOf(track)?.gain : undefined)
 
   /** The listen being left did not count (or already went out): its persisted entry is not needed. */
   function forgetListen(): void {
@@ -278,12 +302,43 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     }
   }
 
-  let crossfading = false
+  /** The mix into the next song, or null when it isn't wanted or possible. */
+  function automixPlan(): MixPlan | null {
+    const { queue } = store.getState()
+    const from = Q.currentItem(queue)?.track
+    const to = Q.peekNext(queue)?.track
+    if (!from || !to || !deps.getAutomix?.()) return null
+    // An album played in order already flows as its author wanted.
+    const { album, trackNumber, discNumber } = from
+    if (album && album.id === to.album?.id && trackNumber && to.trackNumber === trackNumber + 1 && discNumber === to.discNumber) return null
+    return planMix(soundOf(from), soundOf(to))
+  }
+
+  let mixTimer: ReturnType<typeof setTimeout> | null = null
+  /** Starts the mix at its exact moment: the time updates are too far apart for it. */
+  function scheduleMix(plan: MixPlan, c: number, d: number): void {
+    if (mixTimer || c < plan.at - MIX_AHEAD_S || c > plan.at + MIX_LATE_S) return
+    const uid = Q.currentItem(store.getState().queue)?.uid
+    mixTimer = setTimeout(() => {
+      mixTimer = null
+      // Skipped, paused or moved in the meantime.
+      if (Q.currentItem(store.getState().queue)?.uid !== uid || Math.abs(engine.currentTime - plan.at) > MIX_LATE_S) return
+      void crossfade(plan.seconds, d, plan)
+    }, Math.max(0, plan.at - engine.currentTime) * 1000)
+  }
+
   async function maybeCrossfade(c: number, d: number): Promise<void> {
+    const plan = automixPlan()
+    if (plan) return scheduleMix(plan, c, d)
     const fade = deps.getCrossfade()
+    if (fade > 0 && d - c <= fade) await crossfade(fade, d)
+  }
+
+  let crossfading = false
+  async function crossfade(fade: number, d: number, plan?: MixPlan): Promise<void> {
     const { queue, status } = store.getState()
-    if (fade <= 0 || crossfading || engine.isTransitioning || status !== 'playing' || store.getState().sleepAfterTrack) return
-    if (queue.repeat === 'one' || d <= fade * 2 || d - c > fade) return
+    if (crossfading || engine.isTransitioning || status !== 'playing' || store.getState().sleepAfterTrack) return
+    if (queue.repeat === 'one' || d <= fade * 2) return
     const nextQ = Q.advance(queue, true)
     const item = nextQ && Q.currentItem(nextQ)
     if (!nextQ || !item) return
@@ -292,7 +347,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       const url = await resolveUrl(item.track.id)
       reportIfListened()
       store.setState({ queue: nextQ, position: 0, duration: item.track.duration, error: null })
-      engine.crossfadeTo(item.uid, url, fade)
+      engine.crossfadeTo(item.uid, url, fade, { gain: gainOf(item.track), plan })
     } catch (err) {
       deps.onError?.(describeError(err))
     } finally {
@@ -440,7 +495,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       if (Q.currentItem(store.getState().queue)?.uid !== item.uid) return
       // Paused while we were asking: load it, but stay paused.
       const autoplay = opts.autoplay !== false && store.getState().status !== 'paused'
-      engine.load(item.uid, url, { autoplay, startAt: opts.startAt })
+      engine.load(item.uid, url, { autoplay, startAt: opts.startAt, gain: gainOf(item.track) })
       if (!autoplay) store.setState({ status: 'paused', interrupted: null })
       void ensureAutoplay()
     } catch (err) {
@@ -700,6 +755,15 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       retried.clear()
       failures = 0
       set({ queue: { ...Q.emptyQueue, repeat: get().queue.repeat, shuffle: get().queue.shuffle }, status: 'idle', position: 0, duration: 0, error: null, sleepAfterTrack: false, interrupted: null })
+    },
+
+    relevel() {
+      engine.setGain?.(get().levelDb())
+    },
+
+    levelDb() {
+      const item = Q.currentItem(get().queue)
+      return (item && gainOf(item.track)) ?? 0
     },
 
     resumeInterrupted() {

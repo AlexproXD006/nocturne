@@ -29,7 +29,8 @@ function createMixer(mode: 'mixer' | 'karaoke'): MixerHandle | null {
       isPlaying: () => usePlayer.getState().status === 'playing',
       setNativeVolume: (v) => native.setVolume(v),
       setNativeKaraoke: (on) => native.setKaraoke?.(on),
-      userVolume: volume
+      userVolume: volume,
+      songLevel: () => 10 ** (usePlayer.getState().levelDb() / 20)
     })
     // The service reports its position in steps: wider margins, so the karaoke track is never chased.
     const mixer = new StemMixer(host, { deadbandS: 0.06, hardDriftS: 0.45, maxRateDelta: 0.008, seekCooldownMs: 4000 })

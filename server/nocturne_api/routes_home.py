@@ -22,7 +22,7 @@ from .auth import require_user, optional_user
 from .mapping import albums_to_wire, artist_to_wire, playlist_to_wire, tracks_to_wire, user_to_wire
 from .db import connect
 from .ids import artist_entity, ensure_many
-from . import catalog, clips, config, lyrics_publish, pulse, registration, search_index, settings_store, stems
+from . import catalog, clips, config, lyrics_publish, pulse, registration, search_index, settings_store, sound, stems
 
 import database as nova_db
 
@@ -58,6 +58,7 @@ async def server_info():
             "openSubsonic": True,
             "trackPulse": pulse.available(),
             "trackClips": clips.available(),
+            "sound": config.SOUND_ANALYSIS and sound.available(),
             "stemsMix": stems.available(),
             "stemsKaraoke": stems.available() and stems.karaoke_available(),
             "stemsGpu": stems.available() and stems.gpu_available(),

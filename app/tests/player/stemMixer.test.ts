@@ -3,7 +3,7 @@ import { StemMixer, type MixerHost } from '@/player/stemMixer'
 import { FakeAudio, FakeAudioContext } from '../helpers/fake-audio'
 
 class MixAudio extends FakeAudio {
-  playbackRate = 1
+  override playbackRate = 1
   override duration = 200
   override readyState = 4
 }

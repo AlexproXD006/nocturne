@@ -29,7 +29,7 @@ from ..db import connect
 from ..mapping import avatar_images, track_to_wire, user_to_wire
 from ..auth import create_account, get_account_by_id
 from ..passwords import hash_password, MIN_PASSWORD_LEN
-from .. import backups, catalog, catalog_sync, cleanup, config, spotify
+from .. import backups, catalog, catalog_sync, cleanup, config, sound, spotify
 from ..routes_spotify import rate_limited_error
 
 import database as nova_db
@@ -456,6 +456,17 @@ def catalog_status(account: dict = Depends(require_admin)):
 def refresh_catalog(account: dict = Depends(require_admin)):
     catalog_sync.refresh()
     return catalog_sync.status()
+
+
+@router.get("/sound")
+def sound_status(account: dict = Depends(require_admin)):
+    return sound.status()
+
+
+@router.post("/sound/refresh", status_code=202)
+def refresh_sound(account: dict = Depends(require_admin)):
+    sound.refresh()
+    return sound.status()
 
 
 # ---------------------------------------------------------------------------

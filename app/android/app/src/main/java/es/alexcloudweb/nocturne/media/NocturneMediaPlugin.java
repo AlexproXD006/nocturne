@@ -21,7 +21,9 @@ import es.alexcloudweb.nocturne.widget.WidgetUpdater;
 import androidx.media3.common.MediaItem;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
@@ -84,17 +86,20 @@ public class NocturneMediaPlugin extends Plugin {
         final long startMs = (long) (call.getDouble("startAt", 0.0) * 1000);
         final boolean reset = Boolean.TRUE.equals(call.getBoolean("reset", false));
         final List<MediaItem> items = new ArrayList<>();
+        final Map<String, SongFacts> facts = new HashMap<>();
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o != null && !o.optString("uid", "").isEmpty() && !o.optString("trackId", "").isEmpty()) {
                     items.add(NocturneMediaService.itemFromJs(o));
+                    SongFacts f = SongFacts.fromMix(o.optJSONObject("mix"));
+                    if (f != null) facts.put(o.optString("trackId", ""), f);
                 }
             }
         }
         if (!items.isEmpty()) {
             EventHub.runOnMain(this::ensureConnected);
-            EventHub.withService(s -> s.cmdSetQueue(items, index, play, startMs, reset));
+            EventHub.withService(s -> s.cmdSetQueue(items, facts, index, play, startMs, reset));
         }
         call.resolve();
     }
@@ -215,6 +220,15 @@ public class NocturneMediaPlugin extends Plugin {
         // Persisted first: a service that is not running (or restarts later) reads it on creation.
         EqPrefs.save(getContext(), state);
         if (EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetEq(state));
+        call.resolve();
+    }
+
+    /** "Same volume for every song" and "Automatic mix". */
+    @PluginMethod
+    public void setSound(PluginCall call) {
+        final SoundPrefs prefs = new SoundPrefs(!Boolean.FALSE.equals(call.getBoolean("levelling", true)), Boolean.TRUE.equals(call.getBoolean("automix", false)));
+        SoundPrefs.save(getContext(), prefs);
+        if (EventHub.serviceAlive()) EventHub.withService(s -> s.cmdSetSound(prefs));
         call.resolve();
     }
 

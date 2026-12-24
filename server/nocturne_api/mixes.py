@@ -8,6 +8,8 @@
     autoplay scorer (autoplay.score_track).
   * "Redescubre": tracks never played nor liked, the closest to what the user listens to.
   * "Hace tiempo que no suenan": liked or played tracks not played for 60+ days.
+  * "Con energía" and "Tranquilo": the liveliest and the calmest songs (sound.py) of what the user listens to,
+    in an order that goes from each tempo and key to the nearest.
   * "Lo más escuchado este mes": the user's most played tracks of the last 30 days.
 
 Users with little history get a library-wide popular/recent mix instead. Mixes
@@ -29,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import catalog, config, lifecycle
+from . import catalog, config, lifecycle, sound
 from .autoplay import SESSION_WINDOW, _parse, artist_names, artist_set, primary_artist, score_track
 
 logger = logging.getLogger("nocturne.mixes")
@@ -44,6 +46,9 @@ PLAY_DAYS = 90
 REDISCOVER_DAYS = 60
 UNPLAYED_ID = "unplayed"
 UNPLAYED_PER_ARTIST = 2  # raised only when the mix would otherwise be short
+MOOD_SHARE = 0.25        # of the library: its liveliest and its calmest quarter
+MOOD_TARGET = 40
+MOOD_PER_ARTIST = 3
 MONTH_DAYS = 30
 TTL = timedelta(hours=24)
 REBUILD_RETRY = timedelta(minutes=10)
@@ -164,6 +169,8 @@ def build_daily(cluster: list[str], by_artist: dict[str, list[dict]], pool: list
 
     # Related, less played: score against the cluster's hottest tracks.
     seeds = sorted((t for t in own if heat(t) > 0), key=lambda t: (-heat(t), t["id"]))[:3] or own[:1]
+    heard = sound.current()
+    sounds = {s["id"]: heard.affinity(s["id"]) for s in seeds}
     scored = []
     for c in pool:
         if c["id"] in taken or c["id"] in used:
@@ -171,7 +178,8 @@ def build_daily(cluster: list[str], by_artist: dict[str, list[dict]], pool: list
         sc = 0.0
         for s in seeds:
             sc = max(sc, score_track(s, c, playlist_co=playlist_co.get(c["id"], 0), play_co=play_co.get(c["id"], 0),
-                                     liked=c["id"] in liked, recent_plays=recent.get(c["id"], 0)))
+                                     liked=c["id"] in liked, recent_plays=recent.get(c["id"], 0),
+                                     sounds=sounds[s["id"]].get(c["id"], 0.0)))
         # Prefer tracks the user has played little (own-artist unplayed tracks are welcome).
         sc -= min(plays.get(c["id"], 0), 5) * 0.4
         if c["id"] in own_ids:
@@ -266,6 +274,45 @@ def build_unplayed(rows: list[dict], *, plays: Counter, played: set[str], liked:
             pool = rest
             cap += 1
     return _spaced(chosen)
+
+
+def smooth_order(rows: list[dict], heard: sound.Library) -> list[dict]:
+    """The same songs, each followed by the one that mixes best with it: tempo, key and energy."""
+    left = list(rows)
+    out = [left.pop(0)] if left else []
+
+    def step(a: dict, b: dict) -> float:
+        cost = abs((heard.energy(a["id"]) or 0) - (heard.energy(b["id"]) or 0)) + sound.distance(
+            heard.wire.get(a["id"]) or {}, heard.wire.get(b["id"]) or {})
+        return cost + (2 if primary_artist(a) == primary_artist(b) else 0)
+    while left:
+        i = min(range(len(left)), key=lambda n: step(out[-1], left[n]))
+        out.append(left.pop(i))
+    return out
+
+
+def build_mood(rows: list[dict], *, lively: bool, plays: Counter, liked: set[str], heard: sound.Library,
+               rng: random.Random) -> list[dict]:
+    """The liveliest (or the calmest) songs, by affinity with the recent listening (`plays`) and the likes."""
+    by_id = {r["id"]: r for r in rows}
+    artists: Counter = Counter()
+    for tid, n in (plays + Counter({t: 2 for t in liked})).items():
+        for a in artist_set(by_id[tid]):
+            artists[a] += n
+
+    def affinity(t: dict) -> float:
+        own = math.log1p(plays[t["id"]]) + (1 if t["id"] in liked else 0)
+        return own + max((math.log1p(artists[a]) for a in artist_set(t)), default=0) + rng.random() * 0.8
+
+    fits = [t for t in sorted(rows, key=lambda r: r["id"]) if (e := heard.energy(t["id"])) is not None
+            and (e >= heard.energy_at(1 - MOOD_SHARE) if lively else e <= heard.energy_at(MOOD_SHARE))]
+    chosen: list[dict] = []
+    per: Counter = Counter()
+    for _, t in sorted(((affinity(t), t) for t in fits), key=lambda x: -x[0]):
+        if per[primary_artist(t)] < MOOD_PER_ARTIST and len(chosen) < MOOD_TARGET:
+            per[primary_artist(t)] += 1
+            chosen.append(t)
+    return smooth_order(chosen, heard)
 
 
 # ---------------------------------------------------------------------------
@@ -453,6 +500,13 @@ def generate(account: dict, now: Optional[datetime] = None) -> list[dict]:
     if len(rows) >= MIN_TRACKS:
         mixes.append({"id": UNPLAYED_ID, "title": "Redescubre", "subtitle": subtitle(top_artists_of(rows)),
                       "tracks": rows})
+
+    # ---- Con energía / Tranquilo --------------------------------------------
+    heard = sound.current()
+    for mix_id, title, lively in (("lively", "Con energía", True), ("calm", "Tranquilo", False)):
+        rows = build_mood(all_rows, lively=lively, plays=plays90, liked=liked, heard=heard, rng=rng) if known else []
+        if len(rows) >= MIN_TRACKS:
+            mixes.append({"id": mix_id, "title": title, "subtitle": subtitle(top_artists_of(rows)), "tracks": rows})
 
     # ---- Hace tiempo que no suenan -----------------------------------------
     last: dict[str, datetime] = {}

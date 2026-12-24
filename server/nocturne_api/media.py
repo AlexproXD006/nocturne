@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from .auth import require_user
 from .registration import require_trusted
 from .signing import sign_stream_url, verify_media_url
-from . import config
+from . import config, sound
 
 import database as nova_db
 
@@ -64,7 +64,12 @@ async def stream_info(track_id: str, request: Request, account: dict = Depends(r
     url, expires_at = sign_stream_url(track_id)
     ext = Path(file_path).suffix.lower()
     mime = _AUDIO_TYPES.get(ext, "audio/mpeg")
-    return {"url": url, "expiresAt": expires_at, "mimeType": mime}
+    info = {"url": url, "expiresAt": expires_at, "mimeType": mime}
+    # Also here: the song may come from a queue saved before it was listened to.
+    heard = sound.current().wire.get(track_id)
+    if heard:
+        info["sound"] = heard
+    return info
 
 
 @router.get("/media/stream/{track_id}")

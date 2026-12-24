@@ -9,7 +9,7 @@ import os
 import re
 from typing import Optional
 
-from . import catalog, config
+from . import catalog, config, sound
 from .ids import Entity, _normalise, ensure_artist, ensure_many, artist_entity, album_entity, artist_id
 from .signing import sign_art_urls
 
@@ -101,6 +101,9 @@ def track_to_wire(row, liked: bool = False, cat: Optional[catalog.Catalog] = Non
                         ("explicit", song.explicit), ("genres", list(song.genres) or None)):
         if value is not None:
             wire[name] = value
+    heard = sound.current().wire.get(track_id)
+    if heard:
+        wire["sound"] = heard
     return wire
 
 

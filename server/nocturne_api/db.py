@@ -739,6 +739,16 @@ _MIGRATIONS: list[tuple[int, str]] = [
             changed_by TEXT
         );
     """),
+    # 29: how every song sounds (nocturne_api/sound.py)
+    (29, """
+        CREATE TABLE IF NOT EXISTS v1_sound (
+            track_id TEXT PRIMARY KEY,
+            basis    TEXT NOT NULL,        -- the file and the version of the analysis; a change listens again
+            sound    TEXT,                 -- JSON of sound_worker.listen
+            error    TEXT,                 -- why there is none
+            heard_at TEXT NOT NULL
+        );
+    """),
 ]
 
 def migrate(path: str | None = None) -> None:
