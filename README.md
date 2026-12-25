@@ -175,7 +175,8 @@ Apps that speak Subsonic / OpenSubsonic (Amperfy on iPhone, Symfonium on Android
 desktop…) can use the library with each person's own account. In the app, give it your server address
 (`NOCTURNE_PUBLIC_URL`; the API lives under `/rest`), your username and an **app password** created in
 Nocturne under *Settings › Other apps*. The account password does not work there; an app password can
-also be used as an API key, and can be revoked at any time.
+also be used as an API key, and can be revoked at any time. For accounts allowed to use YouTube, the search
+of those apps also shows its songs: adding one to a playlist, or starring it, saves it in the library first.
 
 ## Building the apps
 
@@ -280,7 +281,9 @@ HTTPS, pon el contenedor detrás de un proxy inverso y ajusta `NOCTURNE_PUBLIC_U
 iPhone, Symfonium en Android, Feishin en el ordenador…) pueden usar la biblioteca con la cuenta de cada
 persona. Pon en la app la dirección de tu servidor (`NOCTURNE_PUBLIC_URL`), tu usuario y una
 **contraseña de aplicación** creada en Nocturne, en *Ajustes › Otras apps*: la contraseña de la cuenta
-no vale ahí, y cada una se puede revocar cuando quieras.
+no vale ahí, y cada una se puede revocar cuando quieras. Si la cuenta tiene permiso para usar YouTube, el
+buscador de esas apps enseña también sus canciones: al añadir una a una lista, o marcarla como favorita, se
+guarda antes en la biblioteca.
 
 **Aviso legal:** yt-dlp usa YouTube como fuente de audio, lo que puede violar sus Términos de
 Servicio; descargar contenido con derechos de autor sin permiso puede ser ilegal en tu país. Úsalo solo

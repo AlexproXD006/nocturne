@@ -810,7 +810,7 @@ async def proxy_range(video_id: str, fmt: str, r: Any, start: int, end: int,
 
 def is_apple(ua: str) -> bool:
     ua = ua or ""
-    return bool(re.search(r"iPhone|iPad|iPod|Macintosh", ua)) and "Chrome" not in ua and "Chromium" not in ua
+    return bool(re.search(r"iPhone|iPad|iPod|Macintosh|CFNetwork", ua)) and "Chrome" not in ua and "Chromium" not in ua
 
 
 def choose_fmt(requested: Optional[str], ua: str) -> str:

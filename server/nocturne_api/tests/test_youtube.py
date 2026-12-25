@@ -272,6 +272,7 @@ def test_cache_lru_eviction(tmp_path, monkeypatch):
 def test_apple_ua_detection():
     assert yt.is_apple("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit Safari")
     assert not yt.is_apple("Mozilla/5.0 (Linux; Android 14) Chrome/120")
+    assert yt.is_apple("Amperfy/2.2 CFNetwork/1568 Darwin/24.0.0")  # native apps of iPhone
     assert yt.choose_fmt(None, "") == "m4a" and yt.choose_fmt("opus", "") == "opus"
 
 

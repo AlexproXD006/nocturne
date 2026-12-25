@@ -96,7 +96,7 @@ jobs:
           case "$GITHUB_REF" in refs/tags/v*) ;; *) tag="v${version}" ;; esac
           # Keep previously published versions when the live source is reachable.
           curl -fsSL --max-time 20 -o "$RUNNER_TEMP/existing.json" https://nocturne.alexcloudweb.es/altstore.json || rm -f "$RUNNER_TEMP/existing.json"
-          args=(--version "$version" --tag "$tag" --repo "$GITHUB_REPOSITORY" --ipa "dist-ios/Nocturne-${version}-unsigned.ipa" --out dist-ios/altstore.json)
+          args=(--version "$version" --tag "$tag" --repo "$GITHUB_REPOSITORY" --ipa "dist-ios/Nocturne-${version}-unsigned.ipa" --build "$GITHUB_RUN_NUMBER" --out dist-ios/altstore.json)
           [ -f "$RUNNER_TEMP/existing.json" ] && args+=(--existing "$RUNNER_TEMP/existing.json")
           node scripts/altstore-source.mjs "${args[@]}"
           cat dist-ios/altstore.json | head -c 1500

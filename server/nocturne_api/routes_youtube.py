@@ -277,16 +277,20 @@ async def save_job(job_id: str, account: dict = Depends(require_user)):
 
 # ── Resolve (track wire) ─────────────────────────────────────────────────────
 
+def count_play(account: dict, vid: str) -> None:
+    """One "play" per user and video every 6 h (queue refreshes of the signed URL are free)."""
+    if yt.usage_count(account["id"], f"v:{vid}", 6 * 3600) == 0:
+        yt.usage_hit(account["id"], "play", config.YT_PLAYS_PER_DAY, 86400)
+        with connect() as conn:
+            conn.execute("INSERT INTO v1_yt_usage(user_id,kind,at) VALUES(?,?,?)", (account["id"], f"v:{vid}", int(time.time())))
+
+
 async def item_wire(video_id: str, request: Request, fmt: Optional[str], account: dict) -> dict:
     _check_allowed(account)
     vid = _vid(video_id)
     f = yt.choose_fmt(fmt, request.headers.get("user-agent", ""))
     try:
-        # one "play" per user+video per 6 h (queue refreshes of the signed URL are free)
-        if yt.usage_count(account["id"], f"v:{vid}", 6 * 3600) == 0:
-            yt.usage_hit(account["id"], "play", config.YT_PLAYS_PER_DAY, 86400)
-            with connect() as conn:
-                conn.execute("INSERT INTO v1_yt_usage(user_id,kind,at) VALUES(?,?,?)", (account["id"], f"v:{vid}", int(time.time())))
+        count_play(account, vid)
         meta = yt.meta_for(vid)
         if not meta or not meta.get("durationMs"):
             meta = (await yt.resolve(vid, f)).meta
@@ -429,12 +433,17 @@ async def get_item(video_id: str, request: Request, fmt: Optional[str] = None, a
 @router.api_route("/youtube/{video_id}/stream", methods=["GET", "HEAD"])
 async def stream(video_id: str, request: Request, u: str = Query(...), sig: str = Query(...),
                  exp: str = Query(...), fmt: Optional[str] = None):
-    from .media import _iter_file, parse_byte_range
     vid = _vid(video_id)
     if not verify_youtube_stream(vid, u, sig, exp):
         raise _err(403, "forbidden", "Invalid or expired stream URL.")
     if not settings_store.can_stream_youtube(get_account_by_id(u)):
         raise _err(403, "youtube_forbidden", "YouTube streaming is not available.")
+    return await audio_response(vid, request, fmt)
+
+
+async def audio_response(vid: str, request: Request, fmt: Optional[str]) -> Response:
+    """The audio of a video, whole or the part that was asked for. Who asks has been checked already."""
+    from .media import _iter_file, parse_byte_range
     f = yt.choose_fmt(fmt, request.headers.get("user-agent", ""))
     head = request.method == "HEAD"
     rng = request.headers.get("range")

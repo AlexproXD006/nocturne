@@ -21,13 +21,15 @@ from fastapi.responses import FileResponse
 
 import database as nova_db
 
-from .. import autoplay, avatars, media, playlists as pl, search_index, smart_playlists as smart
+from .. import (autoplay, avatars, media, playlists as pl, routes_youtube, search_index, smart_playlists as smart,
+                youtube as yt)
 from ..artist_images import get_artist_image
 from ..db import connect
 from ..lyrics_translate import lines_from_payload
 from ..names import fold
 from ..routes_library import record_play, set_liked, _play_time
 from ..routes_playlists import _clean_description, _clean_ids, _clean_name, _load
+from . import online
 from .answer import SubsonicError, render
 from .auth import authenticate
 from .shape import IGNORED_ARTICLES, ROOT_ID, ROOT_NAME, Library
@@ -204,9 +206,14 @@ def get_album(call: Call) -> dict:
     return {"album": {**lib.album_id3(album), "song": lib.songs(album.songs)}}
 
 
-def get_song(call: Call) -> dict:
-    lib = call.library()
+async def get_song(call: Call) -> dict:
     track_id = call.required("id")
+    if video := online.video_of(track_id):
+        saved = await online.owned(video)
+        if not saved:
+            return {"song": await online.song(call.account, video)}
+        track_id = saved
+    lib = await run_in_threadpool(call.library)
     _track(lib, track_id)
     return {"song": lib.song(track_id)}
 
@@ -402,18 +409,29 @@ def _search(call: Call, lib: Library) -> tuple[list, list, list]:
     return page(artists, "artist"), page(albums, "album"), page(songs, "song")
 
 
-def search2(call: Call) -> dict:
-    lib = call.library()
-    artists, albums, songs = _search(call, lib)
+async def _songs_found(call: Call, lib: Library, ids: list[str]) -> list[dict]:
+    """The songs of the library and, behind them on the first page, those of YouTube."""
+    songs = await run_in_threadpool(lib.songs, ids)
+    if call.number("songOffset", 0):
+        return songs
+    room = call.number("songCount", 20) - len(songs)
+    return songs + await online.find(call.account, lib, call.required("query"), songs, room)
+
+
+async def search2(call: Call) -> dict:
+    lib = await run_in_threadpool(call.library)
+    artists, albums, songs = await run_in_threadpool(_search, call, lib)
     return {"searchResult2": {"artist": [{"id": a.id, "name": a.name} for a in artists],
-                              "album": [lib.album_dir(a) for a in albums], "song": lib.songs(songs)}}
+                              "album": [lib.album_dir(a) for a in albums],
+                              "song": await _songs_found(call, lib, songs)}}
 
 
-def search3(call: Call) -> dict:
-    lib = call.library()
-    artists, albums, songs = _search(call, lib)
+async def search3(call: Call) -> dict:
+    lib = await run_in_threadpool(call.library)
+    artists, albums, songs = await run_in_threadpool(_search, call, lib)
     return {"searchResult3": {"artist": [lib.artist_id3(a) for a in artists],
-                              "album": [lib.album_id3(a) for a in albums], "song": lib.songs(songs)}}
+                              "album": [lib.album_id3(a) for a in albums],
+                              "song": await _songs_found(call, lib, songs)}}
 
 
 # ── playlists ───────────────────────────────────────────────────────────────
@@ -491,7 +509,7 @@ def get_playlist(call: Call) -> dict:
     return _playlist_answer(call, playlist_id)
 
 
-def create_playlist(call: Call) -> dict:
+def _create_playlist(call: Call) -> dict:
     songs = _clean_ids(call.all("songId"), required=False, field="songId")
     playlist_id = call.get("playlistId")
     name = call.get("name")
@@ -506,7 +524,37 @@ def create_playlist(call: Call) -> dict:
     return _playlist_answer(call, playlist_id)
 
 
-def update_playlist(call: Call) -> dict:
+async def create_playlist(call: Call) -> dict:
+    ids = call.all("songId")
+    if not any(map(online.video_of, ids)):
+        return await run_in_threadpool(_create_playlist, call)
+    playlist_id = call.get("playlistId")
+    new = playlist_id is None
+    if new:  # it has to exist before the songs, for those that arrive late
+        call.params["songId"] = []
+        playlist_id = (await run_in_threadpool(_create_playlist, call))["playlist"]["id"]
+        call.params["playlistId"] = [playlist_id]
+    else:
+        await run_in_threadpool(lambda: _load(playlist_id, call.account, edit=True))
+    try:
+        call.params["songId"] = await online.own(call.account, ids, online.add_late(playlist_id))
+    except Exception:
+        if new:
+            await run_in_threadpool(pl.delete, playlist_id)
+        raise
+    return await run_in_threadpool(_create_playlist, call)
+
+
+async def update_playlist(call: Call) -> dict:
+    ids = call.all("songIdToAdd")
+    if any(map(online.video_of, ids)):
+        playlist_id = call.required("playlistId")
+        await run_in_threadpool(lambda: _load(playlist_id, call.account, edit=True))
+        call.params["songIdToAdd"] = await online.own(call.account, ids, online.add_late(playlist_id))
+    return await run_in_threadpool(_update_playlist, call)
+
+
+def _update_playlist(call: Call) -> dict:
     """`public` is ignored: nothing is published from here."""
     playlist_id = call.required("playlistId")
     _load(playlist_id, call.account, edit=True)
@@ -547,11 +595,27 @@ def _audio(call: Call) -> tuple[dict, Response]:
     return row, media.audio_file_response(row, call.request.headers.get("range"))
 
 
-def stream(call: Call) -> Response:
-    return _audio(call)[1]
+async def _online_audio(call: Call) -> Optional[Response]:
+    """The audio of a song of YouTube that is not in the library; one that is gets played from there."""
+    video = online.video_of(call.required("id"))
+    if not video:
+        return None
+    saved = await online.owned(video)
+    if not saved:
+        return await online.audio(call.account, video, call.request)
+    call.params["id"] = [saved]
+    return None
 
 
-def download(call: Call) -> Response:
+async def stream(call: Call) -> Response:
+    return await _online_audio(call) or (await run_in_threadpool(_audio, call))[1]
+
+
+async def download(call: Call) -> Response:
+    return await _online_audio(call) or await run_in_threadpool(_download, call)
+
+
+def _download(call: Call) -> Response:
     row, response = _audio(call)
     lib = call.library()
     filename = lib.song(row["id"])["path"].rsplit("/", 1)[-1]
@@ -574,6 +638,8 @@ def _cover_of(call: Call, lib: Library, wanted: str) -> Optional[str]:
 async def get_cover_art(call: Call) -> Response:
     wanted, _, version = call.required("id").partition("~")
     size = call.number("size", 0)
+    if video := online.video_of(wanted):
+        return await online.cover(call.account, video, size, call.request)
     cover = await run_in_threadpool(lambda: _cover_of(call, call.library(), wanted))
     response = await media.art_response(cover, size, call.request)
     if not version:  # this id stays the same when the cover changes
@@ -611,19 +677,25 @@ async def get_lyrics(call: Call) -> dict:
 
 async def get_lyrics_by_song_id(call: Call) -> dict:
     track_id = call.required("id")
-    lib = await run_in_threadpool(call.library)
-    await run_in_threadpool(_track, lib, track_id)
-    lines = await _lyrics(track_id)
+    video = online.video_of(track_id)
+    if video and (saved := await online.owned(video)):
+        track_id, video = saved, None
+    if video:
+        song = await online.song(call.account, video)
+        lines, offset = lines_from_payload(await routes_youtube.lyrics_for(video, call.account)), 0
+    else:
+        lib = await run_in_threadpool(call.library)
+        await run_in_threadpool(_track, lib, track_id)
+        lines, offset, song = await _lyrics(track_id), media._lyrics_offset(track_id), lib.song(track_id)
     if not lines:
         return {"lyricsList": {"structuredLyrics": []}}
-    song = lib.song(track_id)
     synced = all(line["start"] is not None for line in lines)
     return {"lyricsList": {"structuredLyrics": [{
         "displayArtist": song["displayArtist"],
         "displayTitle": song["title"],
         "lang": "und",
         "synced": synced,
-        "offset": -media._lyrics_offset(track_id),  # ours delays when positive, theirs brings forward
+        "offset": -offset,  # ours delays when positive, theirs brings forward
         "line": [{"start": round(line["start"] * 1000) if synced else None, "value": line["text"]}
                  for line in lines],
     }]}}
@@ -637,10 +709,14 @@ def scrobble(call: Call) -> dict:
         raise SubsonicError(10, "Required parameter is missing: id.")
     if (call.get("submission") or "").lower() == "false":
         return {}
+    times = call.all("time")
+    if any(map(online.video_of, ids)):  # a song of YouTube counts once it is in the library
+        saved = [yt.library_track_for(v) if (v := online.video_of(i)) else i for i in ids]
+        times = [t for i, t in zip(saved, times) if i]
+        ids = [i for i in saved if i]
     rows = nova_db.get_tracks_by_ids(ids)
     if any(t not in rows for t in ids):
         raise _not_found("Song")
-    times = call.all("time")
     plays = []
     for i, track_id in enumerate(ids):
         played_at, play_id = None, None
@@ -671,11 +747,17 @@ def _star(call: Call, liked: bool) -> dict:
     return {}
 
 
-def star(call: Call) -> dict:
-    return _star(call, True)
+async def star(call: Call) -> dict:
+    ids = call.all("id")
+    ready = await online.own(call.account, ids, lambda track_id: set_liked(call.account["id"], track_id, True))
+    if ids and not ready:  # all of them are still being saved
+        return {}
+    call.params["id"] = ready
+    return await run_in_threadpool(_star, call, True)
 
 
 def unstar(call: Call) -> dict:
+    call.params["id"] = [(yt.library_track_for(v) or i) if (v := online.video_of(i)) else i for i in call.all("id")]
     return _star(call, False)
 
 

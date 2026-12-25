@@ -2,6 +2,19 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.4.0 — 2026-12-25
+
+**YouTube en Amperfy** · android, windows, linux, ios
+
+### Novedades
+
+- Amperfy y otras apps compatibles: el buscador enseña también las canciones de YouTube, y al añadir una a una lista se guarda antes en la biblioteca
+
+### Correcciones
+
+- App de escritorio: si la salida de sonido se queda colgada, la música sigue sola en vez de quedarse cargando
+- iPhone: corregido el número de versión que comprueba AltStore al instalar
+
 ## 1.3.1 — 2026-12-24
 
 **Reloj y pantalla al día** · android, windows, linux, ios

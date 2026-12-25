@@ -59,6 +59,10 @@ function mediaErrorMessage(el: HTMLAudioElement): string {
   }
 }
 
+/** How long an output may take to wake up, and to show that it is sounding. */
+const WAKE_MS = 1500
+const STALL_MS = 3000
+
 function evenCurve(from: number, to: number): Float32Array {
   return Float32Array.from({ length: 33 }, (_, i) => {
     const angle = (i / 32) * (Math.PI / 2)
@@ -86,6 +90,8 @@ export class AudioEngine {
   private mainBus: GainNode | null = null
   /** Where the stem mixer comes in: at the level of the song it replaces. */
   private mixerBus: GainNode | null = null
+  /** The context that has been seen to sound: if it stops answering, its output is broken. */
+  private sounded: AudioContext | null = null
   private mainMuted = false
   private analyser: AnalyserNode | null = null
   private eqGraph: EqGraph | null = null
@@ -381,6 +387,7 @@ export class AudioEngine {
     this.ctx = null
     this.master = null
     this.mainBus = null
+    this.mixerBus = null
     this.analyser = null
     this.eqGraph = null
   }
@@ -550,10 +557,46 @@ export class AudioEngine {
     if (deck.el.playbackRate !== 1) deck.el.playbackRate = 1
   }
 
+  /** False when the output does not start: the promise of a context whose device is gone may never settle. */
+  private async wakeOutput(ctx: AudioContext): Promise<boolean> {
+    if (ctx.state !== 'suspended') return true
+    return Promise.race([
+      ctx.resume().then(
+        () => true,
+        () => false
+      ),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), WAKE_MS))
+    ])
+  }
+
+  /** An output can also die while it says it is running: then its clock stands still, and the song with it. */
+  private watchOutput(ctx: AudioContext, deck: Deck, token: number): void {
+    const from = ctx.currentTime
+    setTimeout(() => {
+      if (ctx !== this.ctx) return
+      if (ctx.currentTime !== from) this.sounded = ctx
+      else if (this.sounded === ctx && token === this.playToken && !deck.el.paused) this.renewOutput()
+    }, STALL_MS)
+  }
+
+  /** The computer slept or its headphones changed and the output never came back: a new one, from where the song was. */
+  private renewOutput(): void {
+    const { key, url, el, level } = this.deck()
+    const startAt = el.currentTime
+    this.closeGraph()
+    this.rebuild(true)
+    if (key && url) this.load(key, url, { autoplay: true, startAt, gain: 20 * Math.log10(level) })
+  }
+
   private async startPlayback(deck: Deck, token: number): Promise<void> {
     try {
       if (this.direct) this.joinGraph() // never waits: iOS leaves the promise pending while locked
-      else if (this.ctx?.state === 'suspended') await this.ctx.resume()
+      else if (this.ctx && !(await this.wakeOutput(this.ctx))) {
+        if (token !== this.playToken) return
+        if (this.sounded === this.ctx) return this.renewOutput()
+      }
+      if (token !== this.playToken) return
+      if (this.ctx && !this.direct) this.watchOutput(this.ctx, deck, token)
       if (!this.bare) void this.setFade(deck, 0, 0)
       await deck.el.play()
       if (token !== this.playToken) return

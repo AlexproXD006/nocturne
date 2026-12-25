@@ -739,6 +739,81 @@ describe('reactive mode (Web Audio)', () => {
     expect(ctx().resume).toHaveBeenCalledOnce()
   })
 
+  describe('a sound output that never comes back (the computer slept, the headphones changed)', () => {
+    /** A song that has been heard for a while. */
+    async function heard(): Promise<Setup> {
+      const s = setup({ reactive: true })
+      s.engine.load('k', 'u', { gain: -6 })
+      await settle()
+      s.ctx().currentTime = 9
+      await settle(3000)
+      return s
+    }
+
+    it('is replaced when it does not wake up, and the song goes on where it was', async () => {
+      const { engine, ctx, active } = await heard()
+      const dead = ctx()
+      active().currentTime = 42
+      await Promise.all([engine.pause(), settle()])
+      dead.state = 'suspended'
+      dead.resume.mockReturnValue(new Promise(() => undefined))
+      void engine.play()
+      await settle(1000)
+      expect(ctx()).toBe(dead)
+      await settle(1000)
+      expect(ctx()).not.toBe(dead)
+      expect(dead.close).toHaveBeenCalledOnce()
+      expect(engine.currentKey).toBe('k')
+      expect(active().src).toBe('u')
+      active().emit('loadedmetadata')
+      expect(active().currentTime).toBe(42)
+      expect(active().paused).toBe(false)
+      expect(engine['deck']().level).toBeCloseTo(10 ** (-6 / 20))
+    })
+
+    it('is replaced when it says it runs but its clock stands still, once', async () => {
+      const { engine, ctx } = await heard()
+      const dead = ctx()
+      engine.load('k2', 'u2')
+      await settle(4000)
+      expect(ctx()).not.toBe(dead)
+      expect(engine.currentKey).toBe('k2')
+      // The new one does not sound either (no output at all): no endless loop.
+      await settle(20_000)
+      expect(FakeAudioContext.instances).toHaveLength(2)
+    })
+
+    it('does not touch a paused song, nor undo a newer choice', async () => {
+      const { engine, ctx } = await heard()
+      const c = ctx()
+      engine.load('k2', 'u2')
+      await settle()
+      await Promise.all([engine.pause(), settle()])
+      await settle(4000)
+      expect(ctx()).toBe(c)
+      c.state = 'suspended'
+      c.resume.mockReturnValue(new Promise(() => undefined))
+      void engine.play()
+      await settle(500)
+      engine.load('k3', 'u3', { autoplay: false })
+      await settle(4000)
+      expect(ctx()).toBe(c)
+      expect(engine.currentKey).toBe('k3')
+    })
+
+    it('a browser that has not allowed sound yet is asked, not replaced', async () => {
+      const { engine, ctx, active } = setup({ reactive: true })
+      engine.load('k', 'u', { autoplay: false })
+      const c = ctx()
+      c.state = 'suspended'
+      c.resume.mockReturnValue(new Promise(() => undefined))
+      void engine.play()
+      await settle(2000)
+      expect(ctx()).toBe(c)
+      expect(active().paused).toBe(false)
+    })
+  })
+
   it('sets the element volume to 1 and uses the master gain for loudness', () => {
     const { engine, els, ctx } = setup({ reactive: true })
     engine.load('k', 'u', { autoplay: false })
