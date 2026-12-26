@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const svc = vi.hoisted(() => ({
   platform: {
@@ -22,6 +22,8 @@ vi.mock('@/services', () => ({
 
 import { targetPlatform, useUpdates } from '@/store/updates'
 
+let clock = 1_900_000_000_000
+
 beforeEach(() => {
   svc.platform.kind = 'desktop'
   svc.platform.hostedOrigin = null
@@ -30,7 +32,11 @@ beforeEach(() => {
   svc.platform.openExternal.mockClear()
   svc.platform.selfUpdate = null
   useUpdates.setState({ available: false, latest: null, downloadUrl: null, checking: false, checked: false, phase: 'idle', progress: null })
+  // Far from the last answer of the test before.
+  clock += 24 * 3_600_000
+  vi.spyOn(Date, 'now').mockImplementation(() => clock)
 })
+afterEach(() => vi.restoreAllMocks())
 
 describe('targetPlatform', () => {
   it('maps the build to its feed', () => {
@@ -95,6 +101,28 @@ describe('useUpdates.check', () => {
     svc.checkUpdate.mockClear()
     await useUpdates.getState().check()
     expect(svc.checkUpdate).not.toHaveBeenCalled()
+  })
+
+  it('autoCheck asks again after some hours, but not during an update; a failed check does not count', async () => {
+    const check = async (): Promise<void> => {
+      useUpdates.getState().autoCheck()
+      await vi.waitFor(() => expect(useUpdates.getState().checking).toBe(false))
+    }
+    svc.checkUpdate.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ version: '99.0.0', url: '/dl' })
+    await check()
+    expect(useUpdates.getState().available).toBe(false)
+    await check()
+    expect(useUpdates.getState().available).toBe(true)
+    clock += 3 * 3_600_000
+    await check()
+    expect(svc.checkUpdate).toHaveBeenCalledTimes(2)
+    clock += 2 * 3_600_000
+    useUpdates.setState({ phase: 'ready' })
+    await check()
+    expect(svc.checkUpdate).toHaveBeenCalledTimes(2)
+    useUpdates.setState({ phase: 'idle' })
+    await check()
+    expect(svc.checkUpdate).toHaveBeenCalledTimes(3)
   })
 
   it('autoCheck runs once', async () => {

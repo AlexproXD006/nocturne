@@ -31,8 +31,8 @@ def lib(tmp_path, monkeypatch):
     cover = music / "cover.jpg"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", str(cover)], check=True)
     rows = {
-        "trkmp3": {"id": "trkmp3", "title": "Uno", "artist": "Pavelito", "album": "A", "file_path": str(mp3), "cover_path": None},
-        "trkopus": {"id": "trkopus", "title": "Preso", "artist": "Pavelito, Otro", "album": "Disco", "file_path": str(opus),
+        "trkmp3": {"id": "trkmp3", "title": "Uno", "artist": "Cantante", "album": "A", "file_path": str(mp3), "cover_path": None},
+        "trkopus": {"id": "trkopus", "title": "Preso", "artist": "Cantante, Otro", "album": "Disco", "file_path": str(opus),
                     "cover_path": str(cover)},
         "trkout": {"id": "trkout", "title": "x", "artist": "y", "file_path": str(tmp_path / "outside.mp3")},
     }
@@ -51,17 +51,17 @@ async def test_mp3_source_is_served_byte_for_byte(client, user_token, lib):
     r = await client.get("/tracks/trkmp3/download", headers=H(user_token))
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["filename"] == "Pavelito - Uno.mp3" and body["format"] == "mp3" and body["converted"] is False
+    assert body["filename"] == "Cantante - Uno.mp3" and body["format"] == "mp3" and body["converted"] is False
     f = await client.get(_path(body["url"]))
     assert f.status_code == 200
     assert f.content == (lib / "a.mp3").read_bytes()
-    assert "attachment" in f.headers["content-disposition"] and "Pavelito%20-%20Uno.mp3" in f.headers["content-disposition"]
+    assert "attachment" in f.headers["content-disposition"] and "Cantante%20-%20Uno.mp3" in f.headers["content-disposition"]
     assert not (lib / ".exports").exists()
 
 
 async def test_opus_is_converted_once_with_tags_and_cover(client, user_token, lib):
     body = (await client.get("/tracks/trkopus/download", headers=H(user_token))).json()
-    assert body["filename"] == "Pavelito - Preso.mp3" and body["converted"] is True
+    assert body["filename"] == "Cantante - Preso.mp3" and body["converted"] is True
     f = await client.get(_path(body["url"]))
     assert f.status_code == 200 and f.headers["content-type"] == "audio/mpeg"
     out = lib / ".exports" / "trkopus.mp3"
@@ -92,7 +92,7 @@ async def test_auth_signature_and_bad_ids(client, user_token, lib):
 
 def test_filename_sanitised():
     assert rd.filename_for({"title": 'A/B:C*"?', "artist": "X|Y, Z"}, ".mp3") == "X_Y - A_B_C___.mp3"
-    assert rd.filename_for({"title": "Pavelito - Preso", "artist": "Pavelito"}, ".mp3") == "Pavelito - Preso.mp3"
+    assert rd.filename_for({"title": "Cantante - Preso", "artist": "Cantante"}, ".mp3") == "Cantante - Preso.mp3"
 
 
 def test_exports_lru_eviction(tmp_path, monkeypatch):

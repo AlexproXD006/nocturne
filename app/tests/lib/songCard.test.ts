@@ -55,7 +55,7 @@ describe('drawSongCard', () => {
     const { canvas, texts } = fakeCanvas()
     drawSongCard(canvas, 'story', { title: 'Song', artist: 'Band', album: 'LP' }, null)
     expect([canvas.width, canvas.height]).toEqual([1080, 1920])
-    expect(texts).toEqual(expect.arrayContaining(['Song', 'Band', 'LP', '♪ Nocturne', '♪']))
+    expect(texts).toEqual(expect.arrayContaining(['Song', 'Band', 'LP', 'Nocturne', '♪']))
   })
   it('survives a cover that cannot be drawn (falls back to the placeholder)', () => {
     const { canvas, ctx, texts } = fakeCanvas()

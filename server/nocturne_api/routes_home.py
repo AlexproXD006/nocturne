@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import sys
 from itertools import islice
 # NOVA backend modules (database, downloader, ...) live in <server root>/backend.
@@ -53,6 +54,7 @@ async def server_info():
             "lyricsTranslation": True,
             "stems": stems.available(),
             "trackDownload": True,
+            "trackSnippets": shutil.which("ffmpeg") is not None,
             "youtubeVideo": True,
             "playlistSharing": True,
             "openSubsonic": True,

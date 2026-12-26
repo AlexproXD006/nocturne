@@ -33,9 +33,13 @@ export function UpdateBanner(): ReactNode {
   // Set when the user tapped the "update available" system notification: show even if dismissed.
   const revealed = useUpdateReveal((s) => s.version)
 
-  // Check once after sign-in, on native builds only.
+  // After sign-in and from time to time, on native builds only. autoCheck knows when it is due: a short interval
+  // also catches a computer that wakes up.
   useEffect(() => {
-    if (status === 'signedIn' && !platform.hostedOrigin && platform.kind !== 'web') autoCheck()
+    if (status !== 'signedIn' || platform.hostedOrigin || platform.kind === 'web') return
+    autoCheck()
+    const timer = setInterval(autoCheck, 15 * 60_000)
+    return () => clearInterval(timer)
   }, [status, autoCheck])
 
   if (platform.hostedOrigin || platform.kind === 'web') return null

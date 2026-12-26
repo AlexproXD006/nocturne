@@ -37,6 +37,7 @@ import { parseUpdateNotice } from './update-notice'
 import { release as osRelease } from 'node:os'
 import { spawn } from 'node:child_process'
 import { NSIS_UPDATE_ARGS, downloadVerified, parseUpdateRequest, selfUpdateSupported } from './self-update'
+import { assertSignedUpdate } from './update-signature'
 import { applyBackdrop, buildWindowOptions } from './window-options'
 import { loadBackdrop, parseBackdropRequest, saveBackdrop } from './backdrop-pref'
 
@@ -315,7 +316,7 @@ function registerIpc(): void {
     await shell.openExternal(url)
   })
   handle(IPC.notifyUpdate, (_e, info: unknown) => showUpdateNotification(info))
-  // In-app update (Windows installer build): download + SHA-256 check, then run the installer silently.
+  // In-app update (Windows installer build): signature, download + SHA-256 check, then run the installer silently.
   let updateFile: string | null = null
   let updateBusy = false
   const canSelfUpdate = (): boolean => selfUpdateSupported(process.platform, app.isPackaged, process.env)
@@ -327,6 +328,7 @@ function registerIpc(): void {
     if (updateBusy) throw new Error('Busy')
     updateBusy = true
     try {
+      await assertSignedUpdate((u) => net.fetch(u), req, app.getVersion())
       updateFile = await downloadVerified((u) => net.fetch(u), req, join(app.getPath('temp'), 'nocturne-update'), (received, total) => {
         if (!e.sender.isDestroyed()) e.sender.send(IPC.updateProgress, { received, total })
       })

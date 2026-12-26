@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 /**
  * In-app desktop update: download the installer from the update feed's link into a temp folder, check it
- * against the SHA-256 the feed published, then run it. Pure Node (fetch injected) so it is unit tested.
+ * against the SHA-256 the feed published (which update-signature.ts has checked before), then run it. Pure Node (fetch injected) so it is unit tested.
  */
 export interface UpdateRequest {
   url: string

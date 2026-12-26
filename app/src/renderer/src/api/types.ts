@@ -272,6 +272,8 @@ export interface ServerInfo {
     stems?: boolean
     /** GET /v1/tracks/{id}/download: save the whole song (MP3 or original file) to the device. */
     trackDownload?: boolean
+    /** POST /v1/tracks/{id}/snippets: a few seconds of a song as MP3, or under a video drawn by the app. */
+    trackSnippets?: boolean
     /** The server separates on a GPU (fast); false = CPU fallback (slow). */
     stemsGpu?: boolean
     /** Server has the faster vocals + instrumental separation (`?mode=karaoke`). */
@@ -1144,6 +1146,23 @@ export interface StemsInfo {
 }
 
 /** GET /v1/tracks/{id}/download: a signed link to the whole song as an attachment. */
+export interface SnippetRequest {
+  format: 'mp3' | 'mp4'
+  /** Seconds. */
+  start: number
+  seconds: number
+  fps?: number
+  codec?: 'h264' | 'vp8'
+}
+
+export interface TrackSnippet {
+  /** Signed link to the file, served as an attachment. Works for an hour. */
+  url: string
+  filename: string
+  mimeType: string
+  sizeBytes: number
+}
+
 export interface TrackDownloadInfo {
   url: string
   filename: string

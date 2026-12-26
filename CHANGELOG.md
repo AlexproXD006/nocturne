@@ -2,6 +2,17 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 1.5.0 — 2026-12-26
+
+**Comparte la letra en vídeo** · android, windows, linux, ios
+
+### Novedades
+
+- Compartir letra: además de la imagen, un vídeo vertical con la letra animada, la portada, los artistas y la música de esas líneas
+- Compartir letra: solo el audio de las líneas elegidas, en MP3 y con su portada
+- Logo nuevo: la luna holográfica, en los iconos de todas las apps, la web y las tarjetas que compartes
+- App de escritorio: busca versiones nuevas cada pocas horas, y en Windows solo instala las que llevan la firma de Nocturne
+
 ## 1.4.0 — 2026-12-25
 
 **YouTube en Amperfy** · android, windows, linux, ios

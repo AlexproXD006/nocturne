@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Flag, ImagePlus, Languages, MoreVertical, Mic2, Pencil, Share2, Timer, X } from 'lucide-react'
+import { Flag, Languages, MoreVertical, Mic2, Pencil, Share2, Timer, X } from 'lucide-react'
 import type { Track } from '../api/types'
 import { useLyrics } from '../hooks/useLyrics'
 import { useLyricsOffset } from '../hooks/useLyricsOffset'
@@ -21,6 +21,7 @@ import { prefersReducedMotion, useSettings } from '../store/settings'
 import { pickImage } from '../lib/url'
 import { ExternalLink, Spinner, cx } from './common'
 import { LyricCard } from './LyricCard'
+import { lyricClip } from '../lib/lyricClip'
 import { useLanguage, useT } from '../i18n'
 
 /** Maximum number of lyric lines that can go on a shared image. */
@@ -81,7 +82,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   const dom = useRef({ line: -1, k: -2, bk: -2 })
   const userScrollUntil = useRef(0)
 
-  // --- "Share lyrics as image" selection mode ---------------------------------
+  // --- "Share lyrics" selection mode ---------------------------------
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<number[]>([])
   const [cardOpen, setCardOpen] = useState(false)
@@ -90,6 +91,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   selectingRef.current = selecting
   const moreMenu = useMenu()
   const [reportOpen, setReportOpen] = useState(false)
+  const snippets = useSession((s) => s.server?.capabilities?.trackSnippets === true)
   const reportCap = useSession((s) => s.server?.capabilities?.lyricsReports === true)
   const translateCap = useSession((s) => s.server?.capabilities?.lyricsTranslation === true)
   const translateOn = useTranslatePref((s) => s.on) && translateCap
@@ -260,8 +262,12 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
 
   const shareTitle = track?.title ?? ''
   const shareArtist = track?.artists.map((a) => a.name).join(', ') ?? ''
-  const shareCover = pickImage(track?.artwork, 256)
+  const shareCover = pickImage(track?.artwork, 512)
   const shareLines = selected.map((i) => lines[i]?.text ?? '').filter(Boolean)
+  const shareSong = useMemo(
+    () => (snippets && cardOpen && track ? { trackId: track.id, clip: synced ? lyricClip(synced, selected, offsetMs, duration) : null } : undefined),
+    [snippets, cardOpen, track, synced, selected, offsetMs, duration]
+  )
 
   if (!enabled) return <LyricsMessage big={big}>{tr('lyr.off')}</LyricsMessage>
   if (!track) return <LyricsMessage big={big}>{tr('lyr.idle')}</LyricsMessage>
@@ -591,13 +597,13 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
             onClick={() => setCardOpen(true)}
             className="no-drag pointer-events-auto inline-flex items-center gap-2 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-ink-950 shadow-lg shadow-black/40 transition-transform active:scale-95"
           >
-            <ImagePlus className="h-4 w-4" /> {tr('lyr.create')}
+            <Share2 className="h-4 w-4" /> {tr('lyr.create')}
           </button>
         </div>
       )}
 
       {cardOpen && shareLines.length >= 1 && (
-        <LyricCard title={shareTitle} artist={shareArtist} coverUrl={shareCover} lines={shareLines} onClose={() => setCardOpen(false)} />
+        <LyricCard title={shareTitle} artist={shareArtist} coverUrl={shareCover} lines={shareLines} song={shareSong} onClose={() => setCardOpen(false)} />
       )}
     </div>
   )

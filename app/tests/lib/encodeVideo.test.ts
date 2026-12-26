@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { canEncodeVideo, encodeVideo, ivf } from '@/lib/encodeVideo'
+
+const state = { supported: ['avc1.640028'], fail: false, config: null as VideoEncoderConfig | null, stamps: [] as number[], open: 0, closed: 0 }
+
+class FakeFrame {
+  timestamp: number
+  constructor(_c: unknown, init: { timestamp: number }) {
+    this.timestamp = init.timestamp
+    state.open++
+  }
+  close(): void {
+    state.open--
+  }
+}
+class FakeEncoder {
+  static isConfigSupported = async (c: VideoEncoderConfig) => ({ supported: state.supported.includes(c.codec) })
+  state = 'unconfigured'
+  encodeQueueSize = 0
+  constructor(private init: { output: (c: unknown) => void; error: (e: Error) => void }) {}
+  configure(c: VideoEncoderConfig): void {
+    state.config = c
+    this.state = 'configured'
+  }
+  encode(f: FakeFrame): void {
+    state.stamps.push(f.timestamp)
+    if (state.fail && state.stamps.length === 3) this.init.error(new Error('gone'))
+    else this.init.output({ byteLength: 2, copyTo: (b: Uint8Array) => b.set([7, state.stamps.length]) })
+  }
+  async flush(): Promise<void> {}
+  close(): void {
+    this.state = 'closed'
+    state.closed++
+  }
+}
+
+const opts = { width: 108, height: 192, fps: 10, seconds: 1 }
+beforeEach(() => {
+  Object.assign(state, { supported: ['avc1.640028'], fail: false, config: null, stamps: [], open: 0, closed: 0 })
+  vi.stubGlobal('VideoEncoder', FakeEncoder)
+  vi.stubGlobal('VideoFrame', FakeFrame)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('encodeVideo', () => {
+  it('draws every frame at its time and joins the H.264 as it comes', async () => {
+    const times: number[] = []
+    const progress = vi.fn()
+    const r = await encodeVideo({ ...opts, draw: (_c, t) => times.push(t), onProgress: progress })
+    expect(times).toHaveLength(10)
+    expect(times[9]).toBeCloseTo(0.9)
+    expect(state.stamps[1]).toBe(100_000)
+    expect(r.codec).toBe('h264')
+    expect(r.blob.size).toBe(20)
+    expect(state.config).toMatchObject({ avc: { format: 'annexb' }, width: 108 })
+    expect(progress).toHaveBeenLastCalledWith(1)
+    expect([state.open, state.closed]).toEqual([0, 1])
+  })
+
+  it('makes VP8 in IVF when there is no H.264, and says so when there is nothing', async () => {
+    state.supported = ['vp8']
+    const r = await encodeVideo({ ...opts, draw: () => undefined })
+    expect(r.codec).toBe('vp8')
+    expect(r.blob.size).toBe(32 + 10 * (12 + 2))
+    state.supported = []
+    await expect(encodeVideo({ ...opts, draw: () => undefined })).rejects.toThrow('No video encoder')
+  })
+
+  it('stops when it is cancelled and when the encoder breaks, and always closes it', async () => {
+    const ctl = new AbortController()
+    await expect(encodeVideo({ ...opts, signal: ctl.signal, draw: (_c, t) => t > 0.2 && ctl.abort() })).rejects.toThrow()
+    expect(state.stamps.length).toBeLessThan(6)
+    state.stamps = []
+    state.fail = true
+    await expect(encodeVideo({ ...opts, draw: () => undefined })).rejects.toThrow('gone')
+    expect([state.open, state.closed]).toEqual([0, 2])
+  })
+
+  it('knows when the device cannot', () => {
+    expect(canEncodeVideo()).toBe(true)
+    vi.stubGlobal('VideoEncoder', undefined)
+    expect(canEncodeVideo()).toBe(false)
+  })
+})
+
+describe('ivf', () => {
+  it('writes the header and the size and number of each frame', () => {
+    const [head, f0, , f1] = ivf([new Uint8Array(3), new Uint8Array(5)], 1080, 1920, 30)
+    const v = new DataView(head!.buffer)
+    expect(new TextDecoder().decode(head!.slice(0, 4)) + new TextDecoder().decode(head!.slice(8, 12))).toBe('DKIFVP80')
+    expect([v.getUint16(12, true), v.getUint16(14, true), v.getUint32(16, true), v.getUint32(24, true)]).toEqual([1080, 1920, 30, 2])
+    expect([new DataView(f0!.buffer).getUint32(0, true), new DataView(f1!.buffer).getUint32(0, true), new DataView(f1!.buffer).getUint32(4, true)]).toEqual([3, 5, 1])
+  })
+})

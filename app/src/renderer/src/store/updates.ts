@@ -24,7 +24,7 @@ interface UpdatesState {
   checked: boolean
   /** Query the update feed for this build target. Never runs on web. Fails silently. */
   check(): Promise<void>
-  /** Run check() once (after login/startup); a no-op if already checked or in flight. */
+  /** check() after login/startup, and again every few hours; a no-op in between, or while an update is under way. */
   autoCheck(): void
   /**
    * In-app update: 'idle' → 'downloading' (progress 0..1, null = unknown size) → 'ready' (installer handed over or
@@ -62,6 +62,11 @@ export function targetPlatform(installed: string = installedVersion()): string |
 
 export { compareVersions, isNewerVersion, isPrerelease } from '../lib/version'
 
+/** An app that stays open for days hears about new versions too. */
+const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
+/** When the feed last answered. A check that failed (offline) counts for nothing. */
+let lastAnswer = -Infinity
+
 export const useUpdates = create<UpdatesState>((set, get) => ({
   available: false,
   latest: null,
@@ -91,6 +96,7 @@ export const useUpdates = create<UpdatesState>((set, get) => ({
       const downloadUrl = platform.kind === 'ios'
         ? iosUpdateUrl(isPrerelease(installedVersion()))
         : serverUrl && latest.url ? buildUrl(serverUrl, latest.url) : null
+      lastAnswer = Date.now()
       set({ latest, available, downloadUrl, checking: false, checked: true })
     } catch {
       // Offline / 404 / feed unavailable: stay quiet.
@@ -99,8 +105,8 @@ export const useUpdates = create<UpdatesState>((set, get) => ({
   },
 
   autoCheck() {
-    const { checking, checked } = get()
-    if (checking || checked) return
+    const { checking, phase } = get()
+    if (checking || (phase !== 'idle' && phase !== 'error') || Date.now() - lastAnswer < CHECK_EVERY_MS) return
     void get().check()
   },
 

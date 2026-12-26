@@ -37,13 +37,19 @@ function isCancel(err: unknown): boolean {
   return e?.name === 'AbortError' || /cancel/i.test(e?.message ?? '')
 }
 
+/** A multiple of 3, so that every piece is whole in base64. */
+const PIECE = 3 * 1024 * 1024
+
 /** Capacitor Filesystem + Share. Plugins are loaded lazily and never returned from a Promise directly. */
 export function capacitorSaveOrShare(): SaveOrShareImage {
   return async (blob, filename, opts) => {
     const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')])
     const path = `cards/${filename}`
-    const data = await blobToBase64(blob)
-    const written = await Filesystem.writeFile({ path, data, directory: Directory.Cache, recursive: true })
+    // In pieces: a video in one string is too much for the bridge of some phones.
+    const written = await Filesystem.writeFile({ path, data: await blobToBase64(blob.slice(0, PIECE)), directory: Directory.Cache, recursive: true })
+    for (let at = PIECE; at < blob.size; at += PIECE) {
+      await Filesystem.appendFile({ path, data: await blobToBase64(blob.slice(at, at + PIECE)), directory: Directory.Cache })
+    }
     try {
       await Share.share({
         title: opts.title,
@@ -74,7 +80,7 @@ export function desktopSaveOrShare(bridge: NocturneBridge): SaveOrShareImage {
 export function webSaveOrShare(): SaveOrShareImage {
   return async (blob, filename, opts) => {
     if (opts.intent === 'share' && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      const file = new File([blob], filename, { type: 'image/png' })
+      const file = new File([blob], filename, { type: blob.type || 'image/png' })
       const data: ShareData = { files: [file], title: opts.title, text: opts.text }
       if (typeof navigator.canShare === 'function' && navigator.canShare(data)) {
         try {

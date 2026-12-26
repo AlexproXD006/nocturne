@@ -10,6 +10,8 @@ import {
   loadCardImage,
   schemeFor
 } from '../lib/lyricCard'
+import type { LyricClip } from '../lib/lyricClip'
+import { LyricClipPanel, type ClipKind } from './LyricClipPanel'
 import { useOverlay } from '../hooks/useOverlay'
 import { exportCard } from '../lib/cardExport'
 import { storyColorsOf } from '../lib/cardColors'
@@ -17,12 +19,17 @@ import { InstagramStoryButton } from './InstagramStoryButton'
 import type { ImageIntent } from '../platform'
 import { useT } from '../i18n'
 
+type Kind = 'image' | ClipKind
+const KINDS: Kind[] = ['image', 'video', 'audio']
+
 export interface LyricCardProps {
   title: string
   artist: string
   /** Selected lyric lines, in reading order (1–10). */
   lines: string[]
   coverUrl?: string
+  /** Offers the same lines as a video and as audio too. `clip` is null when the lyrics have no times. */
+  song?: { trackId: string; clip: LyricClip | null }
   onClose: () => void
 }
 
@@ -32,12 +39,13 @@ export interface LyricCardProps {
  * the export source. Album art is loaded with CORS and drawn best-effort — if it
  * can't be used the card falls back to gradient-only so export always works.
  */
-export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCardProps): ReactNode {
+export function LyricCard({ title, artist, lines, coverUrl, song, onClose }: LyricCardProps): ReactNode {
   const tr = useT()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const coverRef = useRef<HTMLImageElement | null>(null)
   const [coverVersion, setCoverVersion] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [kind, setKind] = useState<Kind>('image')
   const [closing, setClosing] = useState(false)
   const toast = useUi((s) => s.toast)
   const reduced = prefersReducedMotion(useSettings((s) => s.motion))
@@ -79,7 +87,7 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
     return () => {
       alive = false
     }
-  }, [title, artist, lines, coverVersion])
+  }, [title, artist, lines, coverVersion, kind])
 
   // Esc closes; also keep global player shortcuts from firing behind the dialog.
   useEffect(() => {
@@ -146,6 +154,27 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
           </button>
         </div>
 
+        {song && (
+          <div role="radiogroup" aria-label={tr('clip.kind')} className="g-seg mx-5 mt-3 flex gap-1 rounded-full bg-white/8 p-1">
+            {KINDS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={kind === k}
+                onClick={() => setKind(k)}
+                className={cx('flex-1 rounded-full px-3 py-2 text-sm font-semibold', kind === k ? 'bg-white/15 text-fg' : 'text-fg-muted')}
+              >
+                {tr(`clip.${k}`)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {song && kind !== 'image' ? (
+          <LyricClipPanel key={kind} kind={kind} trackId={song.trackId} title={title} artist={artist} clip={song.clip} coverUrl={coverUrl} />
+        ) : (
+        <>
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-4">
           <canvas
             ref={canvasRef}
@@ -187,6 +216,8 @@ export function LyricCard({ title, artist, lines, coverUrl, onClose }: LyricCard
             disabled={busy}
           />
         </div>
+        </>
+        )}
       </div>
     </div>,
     document.body

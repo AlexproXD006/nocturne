@@ -230,7 +230,7 @@ nocturne/
 | `npm run test:scripts` | Tests for the Android patch script |
 | `npm run verify` | Typecheck, coverage, both builds |
 | `npm run dist:win` / `dist:linux` | Build installers into `release/` |
-| `npm run icons` | Regenerate `build/icon.png`, `build/icon.ico` from the SVG logo |
+| `npm run icons` | Regenerate the desktop and web icons from `resources/icon` |
 | `npm run validate:builder` | Validate `electron-builder.yml` against the installed schema |
 | `npm run android:add` | Create the Android project (first time only) |
 | `npm run android:sync` | Web build, `cap sync`, patch the Android project |

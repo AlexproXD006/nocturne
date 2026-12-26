@@ -4,6 +4,7 @@
  * lyricCard.ts: drawing is synchronous given pre-loaded images, which may be null (initial/placeholder
  * is drawn instead), so a CORS-failing image never taints the canvas.
  */
+import { drawBrand } from './brandMark'
 import type { RecapData } from './stats'
 import { formatBigMinutes } from './stats'
 import { t } from '../i18n'
@@ -135,9 +136,7 @@ export function drawRecapCard(
   ctx.textAlign = 'left'
 
   // Header: wordmark + heading.
-  ctx.fillStyle = `rgb(${r},${g},${b})`
-  ctx.font = `700 40px ${FONT}`
-  ctx.fillText('♪ Nocturne', PAD, 132)
+  drawBrand(ctx, PAD, 119, 40, `rgb(${r},${g},${b})`)
   ctx.fillStyle = 'rgba(255,255,255,0.62)'
   ctx.font = `600 34px ${FONT}`
   ctx.textAlign = 'right'

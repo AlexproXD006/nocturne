@@ -1,3 +1,4 @@
+import { drawBrand } from './brandMark'
 import { paintCardBackground } from './lyricCard'
 
 /**
@@ -192,8 +193,6 @@ export function drawSongCard(
   }
 
   // Subtle Nocturne mark.
-  ctx.font = `600 ${L.markSize}px ${FONT_STACK}`
-  ctx.fillStyle = 'rgba(255,255,255,0.45)'
-  ctx.fillText('♪ Nocturne', L.textX, L.markY)
+  drawBrand(ctx, L.textX, L.markY + L.markSize / 2, L.markSize, 'rgba(255,255,255,0.7)')
 }
 

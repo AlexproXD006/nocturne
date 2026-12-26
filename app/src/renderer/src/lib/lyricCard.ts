@@ -9,6 +9,7 @@
  * the canvas is never tainted and export keeps working.
  */
 
+import { drawBrand, loadBrandMark } from './brandMark'
 import { cardColorAt, cardScheme, type CardScheme } from './cardColors'
 
 /** One portrait format (4:5): it fills a feed post and sits well as a story sticker. */
@@ -214,9 +215,7 @@ export function drawLyricCard(
   // --- Footer wordmark ----------------------------------------------------
   const footerSize = 32
   const footerTop = h - PAD - footerSize
-  ctx.font = `600 ${footerSize}px ${FONT_STACK}`
-  ctx.fillStyle = 'rgba(255,255,255,0.85)'
-  ctx.fillText('♪ Nocturne', PAD, footerTop)
+  drawBrand(ctx, PAD, footerTop + footerSize / 2, footerSize, 'rgba(255,255,255,0.9)')
 
   // --- Lyrics (auto-fit, vertically centered in the middle band) ----------
   const areaTop = headerBottom + 76
@@ -235,23 +234,6 @@ export function drawLyricCard(
   }
 }
 
-/**
- * Loads the album art with CORS. Resolves null (never rejects) when the image
- * fails or the server has not enabled CORS, so callers fall back to no cover.
- */
-export function loadCardImage(url: string | undefined): Promise<HTMLImageElement | null> {
-  if (!url) return Promise.resolve(null)
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.decoding = 'async'
-    img.referrerPolicy = 'no-referrer'
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = url
-  })
-}
-
 /** Promisified toBlob that resolves null on taint/SecurityError instead of throwing. */
 export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => {
@@ -263,8 +245,9 @@ export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null>
   })
 }
 
-/** Ensures the Inter weights used by the card are loaded before drawing. */
+/** Ensures the Inter weights and the logo used by the cards are loaded before drawing. */
 export async function ensureCardFonts(): Promise<void> {
+  await loadBrandMark()
   try {
     await (document.fonts.ready as Promise<unknown>)
     await Promise.all([
@@ -276,3 +259,5 @@ export async function ensureCardFonts(): Promise<void> {
     // Font loading is best-effort; the system fallback is fine.
   }
 }
+
+export { loadCardImage } from './cardImage'

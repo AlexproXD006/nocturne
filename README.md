@@ -25,7 +25,8 @@ duration of the song that is playing.
   queue with drag-to-reorder, shuffle and repeat.
 - **Search** across songs, albums, artists and playlists.
 - **Lyrics**: line- and word-synced lyrics (LRCLIB, server-side lyrics, admin-uploaded TTML/LRC),
-  plus **lyric cards**: share a few lines as an image in post or Instagram **story** format.
+  plus **lyric sharing**: a few lines as an image, as a vertical **video** with the lines moving to the song,
+  or as an MP3 of just those seconds, with its cover.
 - **Themes**: Dark, **OLED** (true black), **Adaptive** (follows the artwork colors), Dim,
   Midnight, Dracula, Nord, Tokyo Night, Catppuccin, Rosé Pine, Gruvbox, with accent colors and
   fullscreen audio-reactive visualizers.
@@ -33,7 +34,8 @@ duration of the song that is playing.
   any of them from any other.
 - **Apps**: hosted web app served by the server itself, **Android** (Capacitor) and
   **Windows/Linux** (Electron) apps with media keys, lock-screen and notification controls.
-- **In-app updates** with **stable** and **beta** channels (fed by your server).
+- **In-app updates** with **stable** and **beta** channels (fed by your server). On Windows the app only
+  installs releases signed by the project.
 - **Admin panel** (users with the `admin` role): add music from Spotify or YouTube, upload files,
   import playlists, edit the library and lyrics, manage users and backups, follow background jobs.
 - **Secure by default**: short-lived JWT access tokens + rotating refresh tokens (HttpOnly cookie on
@@ -258,8 +260,8 @@ Nocturne is not affiliated with Spotify, YouTube, LRCLIB or any streaming servic
 ## Español
 
 **Nocturne** es un servidor de música autoalojado con apps limpias y sin anuncios: web, Android y
-Windows/Linux. Biblioteca, búsqueda, letras sincronizadas (y tarjetas de letras para compartir en
-Instagram), temas (incluidos OLED y Adaptativo), **Nocturne Connect** para controlar la reproducción
+Windows/Linux. Biblioteca, búsqueda, letras sincronizadas (y para compartir unas líneas como
+imagen, vídeo o audio), temas (incluidos OLED y Adaptativo), **Nocturne Connect** para controlar la reproducción
 entre tus dispositivos, actualizaciones dentro de la app con canales estable y beta, y panel de
 administración para añadir música (Spotify/YouTube o subida de archivos), usuarios y copias de seguridad.
 

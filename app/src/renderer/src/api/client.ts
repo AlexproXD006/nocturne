@@ -4,7 +4,9 @@ import { buildUrl } from '../lib/url'
 import type { SessionEnd } from '../store/session'
 import type { NativeAuth } from '../platform/nativePlayerTypes'
 import type {
+  SnippetRequest,
   TrackDownloadInfo,
+  TrackSnippet,
   EqPresetInput,
   EqPresetWire,
   EqStateWire,
@@ -766,6 +768,11 @@ export class ApiClient {
   /** Languages the server can translate lyrics into (capability lyricsTranslationTargets). */
   lyricsTranslationLanguages(signal?: AbortSignal): Promise<LyricsTranslationLanguages> {
     return this.request('GET', '/v1/lyrics/translation/languages', { signal })
+  }
+
+  /** A few seconds of a song: alone, or under `picture` (raw video). Capability trackSnippets. */
+  trackSnippet(trackId: string, query: SnippetRequest, picture?: Blob, signal?: AbortSignal): Promise<TrackSnippet> {
+    return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/snippets`, { query: { ...query }, body: picture, signal, timeoutMs: 300_000 })
   }
 
   /** Signed link to save the whole song on this device (capability trackDownload). */

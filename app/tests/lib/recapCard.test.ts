@@ -68,7 +68,7 @@ describe('drawRecapCard', () => {
     expect(f.texts).toContain('1,234')
     expect(f.texts).toContain('minutes listened')
     expect(f.texts).toContain('Nov 16 – 22, 2026')
-    expect(f.texts).toContain('♪ Nocturne')
+    expect(f.texts).toContain('Nocturne')
     expect(f.texts).toContain('TOP ARTISTS')
     expect(f.texts).toContain('TOP TRACK')
     expect(f.texts).toContain('Song')

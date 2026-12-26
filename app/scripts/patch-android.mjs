@@ -780,9 +780,9 @@ export async function patchProject({ androidDir = join(ROOT, 'android'), check =
   )
 
   // Launcher icons, rasterized from resources/icon/*.svg (same icon.svg as the desktop icons).
-  const { renderPng } = await import('./make-icons.mjs')
+  const { readIcon, renderPng } = await import('./make-icons.mjs')
   const svgs = {}
-  for (const [kind, name] of Object.entries(ICON_SOURCES)) svgs[kind] = await readFile(join(ROOT, 'resources/icon', name), 'utf8')
+  for (const [kind, name] of Object.entries(ICON_SOURCES)) svgs[kind] = await readIcon(name)
   const roundSource = roundSvg(renderPng(svgs.background, 1024), renderPng(svgs.foreground, 1024))
   const sources = { ...svgs, round: roundSource }
   for (const { path, size, kind } of iconPlan()) {

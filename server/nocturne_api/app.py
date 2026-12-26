@@ -50,6 +50,7 @@ from .avatars import router as avatars_router
 from .shared_playlists import mount_shared, router as shared_playlists_router
 from .routes_stems import router as stems_router
 from .routes_download import router as download_router
+from .routes_snippets import router as snippets_router
 from .routes_youtube import router as youtube_router
 from .app_passwords import router as app_passwords_router
 from . import subsonic
@@ -178,6 +179,7 @@ v1_app.include_router(avatars_router)
 v1_app.include_router(clips_router)
 v1_app.include_router(stems_router)
 v1_app.include_router(download_router)
+v1_app.include_router(snippets_router)
 v1_app.include_router(youtube_router)
 v1_app.include_router(app_passwords_router)
 
