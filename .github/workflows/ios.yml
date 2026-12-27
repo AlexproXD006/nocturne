@@ -7,6 +7,7 @@ name: ios
 
 on:
   push:
+    branches: [prueba-ios]
     tags: ['v*']
   workflow_dispatch:
 
@@ -54,6 +55,8 @@ jobs:
           version=$(node -p "require('./package.json').version")
           # CFBundleShortVersionString cannot carry a pre-release suffix (1.1.0-beta.1 -> 1.1.0).
           marketing=${version%%-*}
+          # A test build stays below the release that follows, so that one still counts as an update.
+          case "$version" in *-*) marketing=1.9.9 ;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/build"
           set +e
