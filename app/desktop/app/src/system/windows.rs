@@ -1,4 +1,4 @@
-use nocturne_core::secrets::Vault;
+use nocturne_core::{links::SCHEME, secrets::Vault};
 use std::{io, path::Path, process::Command, ptr, slice, sync::Mutex};
 use tauri::{
     WebviewWindow,
@@ -13,7 +13,7 @@ use windows::{
         Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData},
         Storage::EnhancedStorage::PKEY_AppUserModel_ID,
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, StructuredStorage::PROPVARIANT},
-        System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW},
+        System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW},
         UI::{
             Shell::{
                 PropertiesSystem::{GPS_READWRITE, IPropertyStore, SHGetPropertyStoreFromParsingName},
@@ -38,11 +38,46 @@ pub fn prepare() {
     std::panic::set_hook(Box::new(|info| note(&info.to_string())));
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(APP_ID);
-        let name = wide("Nocturne");
-        let bytes = size_of_val(name.as_slice()) as u32;
-        let key = w!(r"Software\Classes\AppUserModelId\es.alexcloudweb.nocturne");
-        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, key, w!("DisplayName"), REG_SZ.0, Some(name.as_ptr().cast()), bytes);
     }
+    set_text(r"Software\Classes\AppUserModelId\es.alexcloudweb.nocturne", "DisplayName", "Nocturne");
+}
+
+/// Writes a text in the registry of this user. An empty name is the key's own value.
+fn set_text(key: &str, name: &str, text: &str) {
+    let text = wide(text);
+    let bytes = size_of_val(text.as_slice()) as u32;
+    // SAFETY: `text` lives through the call, which reads `bytes` bytes of it.
+    let _ = unsafe {
+        RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), REG_SZ.0, Some(text.as_ptr().cast()), bytes)
+    };
+}
+
+fn text_of(key: &str) -> Option<String> {
+    // More than any command line of ours takes; what does not fit is not ours either.
+    let mut text = [0u16; 1024];
+    let mut bytes = size_of_val(&text) as u32;
+    // SAFETY: Windows writes `bytes` bytes at most, and ends the text with a zero.
+    let done = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), None, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut bytes))
+    };
+    done.is_ok().then(|| String::from_utf16_lossy(&text[..(bytes as usize / 2).saturating_sub(1)]))
+}
+
+/// Has Windows open `nocturne://` links with this program. The installer does the same; this is for the portable one, and
+/// for when the program has been moved.
+pub fn register_links() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe = exe.display();
+    let command = format!("\"{exe}\" \"%1\"");
+    let key = format!(r"Software\Classes\{SCHEME}");
+    let open = format!(r"{key}\shell\open\command");
+    if text_of(&open).is_some_and(|now| now.eq_ignore_ascii_case(&command)) {
+        return;
+    }
+    set_text(&key, "", "URL:Nocturne");
+    set_text(&key, "URL Protocol", "");
+    set_text(&format!(r"{key}\DefaultIcon"), "", &format!("{exe},0"));
+    set_text(&open, "", &command);
 }
 
 /// Puts the app's id on a shortcut, so that the taskbar takes the window and the pinned icon for the same thing.

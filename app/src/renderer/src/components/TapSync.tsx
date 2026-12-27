@@ -337,7 +337,7 @@ function TapSyncScreen({ req, onClose }: { req: TapSyncRequest; onClose: () => v
 
       {phase === 'resume' && draft && (
         <Centered>
-          <h2 className="text-2xl font-extrabold tracking-tight">{tr('sync.resumeTitle')}</h2>
+          <h2 className="title-section">{tr('sync.resumeTitle')}</h2>
           <p className="mt-2 text-fg-muted">
             {tr('sync.resumeBody', { done: draft.phase === 'tune' ? draft.lines.length : draft.cursor, total: draft.lines.length })}
           </p>
@@ -360,7 +360,7 @@ function TapSyncScreen({ req, onClose }: { req: TapSyncRequest; onClose: () => v
 
       {phase === 'intro' && (
         <Centered>
-          <h2 className="text-2xl font-extrabold tracking-tight">{tr('sync.introTitle')}</h2>
+          <h2 className="title-section">{tr('sync.introTitle')}</h2>
           <p className="mt-2 max-w-md text-fg-muted">{tr('sync.introBody')}</p>
           <p className="mt-2 text-sm text-fg-subtle tabular-nums">{tr('sync.progress', { n: 1, total })}</p>
           <label className="mt-6 flex items-center gap-3 text-sm text-fg-muted">
@@ -376,7 +376,7 @@ function TapSyncScreen({ req, onClose }: { req: TapSyncRequest; onClose: () => v
               onKeyDown={(e: KeyboardEvent) => {
                 if (e.key === 'Enter') startFresh()
               }}
-              className="w-24 rounded-xl border border-line bg-ink-900 px-3 py-2 text-center text-[15px] tabular-nums outline-none focus:border-accent/70"
+              className="input !w-24 text-center tabular-nums"
             />
           </label>
           {startBad && (
@@ -450,7 +450,7 @@ function TapSyncScreen({ req, onClose }: { req: TapSyncRequest; onClose: () => v
             <div className="space-y-3 border-t border-white/10 px-3 py-3 sm:px-5">
               {publishCap && (
                 <label className="flex items-start gap-3 text-sm">
-                  <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} className="mt-1 h-5 w-5 accent-[var(--color-accent)]" />
+                  <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} className="check mt-1" />
                   <span>
                     <span className="font-semibold">{tr('sync.publish')}</span>
                     <span className="mt-0.5 block text-[13px] text-fg-muted">{tr('sync.publishNote')}</span>
@@ -633,7 +633,7 @@ function TuneView({
                 rows.current[i] = el
               }}
               data-active={i === active || undefined}
-              className={cx('flex flex-col gap-1 rounded-xl px-2 py-1.5 sm:flex-row sm:items-center sm:gap-3', i === active ? 'bg-accent/15 ring-1 ring-accent/50' : 'hover:bg-white/[0.04]')}
+              className={cx('flex flex-col gap-1 rounded-[14px] px-2 py-1.5 sm:flex-row sm:items-center sm:gap-3', i === active ? 'bg-accent/15 ring-1 ring-accent/50' : 'hover:bg-white/[0.04]')}
             >
               <div className="order-2 flex shrink-0 items-center gap-1.5 sm:order-1">
                 <Step label={tr('sync.earlier', { n: i + 1 })} onClick={() => setLines((ls) => nudgeLine(ls, i, -FINE_STEP_MS))}>
@@ -654,7 +654,7 @@ function TuneView({
                 aria-label={tr('sync.preview', { n: i + 1 })}
                 title={base.estimated ? tr('sync.estimated') : undefined}
                 onClick={() => onPreview((l.time ?? 0) - 1000)}
-                className={cx('no-drag order-1 min-h-10 min-w-0 flex-1 rounded-lg px-2 text-left text-[15px] sm:order-2', i === active ? 'font-semibold text-fg' : 'text-fg/80 hover:text-fg')}
+                className={cx('no-drag order-1 min-h-10 min-w-0 flex-1 rounded-[14px] px-2 text-left text-[15px] sm:order-2', i === active ? 'font-semibold text-fg' : 'text-fg/80 hover:text-fg')}
               >
                 {l.text || <span className="text-fg/35">♪</span>}
               </button>

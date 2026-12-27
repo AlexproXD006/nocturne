@@ -64,7 +64,7 @@ export function Menu({ x, y, items, onClose, above = false }: { x: number; y: nu
       role="menu"
       onClick={(e) => e.stopPropagation()} // React takes it to whoever opened the menu: a song would play
       style={{ left: pos.left, top: pos.top }}
-      className="fade-up g-pop g-menu hide-scrollbar fixed z-[100] max-h-[calc(100dvh-16px)] w-max max-w-[min(20rem,calc(100vw-16px))] min-w-52 overflow-y-auto rounded-xl border border-line bg-ink-800/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl"
+      className="fade-up g-pop g-menu hide-scrollbar fixed z-[100] max-h-[calc(100dvh-16px)] w-max max-w-[min(20rem,calc(100vw-16px))] min-w-52 overflow-y-auto border border-line p-1.5"
     >
       {items.map((it) => (
         <button
@@ -75,7 +75,7 @@ export function Menu({ x, y, items, onClose, above = false }: { x: number; y: nu
             onClose()
             it.onSelect()
           }}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-fg/90 hover:bg-white/8 focus:bg-white/8 focus:outline-none disabled:opacity-40"
+          className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-[15px] text-fg/90 hover:bg-white/8 focus:bg-white/8 focus-visible:-outline-offset-2! md:min-h-10 md:text-sm disabled:opacity-40"
         >
           <span className="text-fg-muted [&>svg]:h-4 [&>svg]:w-4">{it.icon}</span>
           {it.label}

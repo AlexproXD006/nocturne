@@ -16,6 +16,7 @@ import {
 } from '../store/spotify'
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { plural } from '../lib/format'
+import { resources } from '../lib/resource'
 import { formatDate as fmtDate } from '../i18n/format'
 import { useT } from '../i18n'
 import { Button, Chip, Field, InlineError, ProgressBar, inputClass, type ChipTone } from '../pages/admin/ui'
@@ -34,7 +35,11 @@ export function useSpotifyImportEnabled(): boolean {
 /** App-wide Spotify store; toasts when an import the app watched finishes. */
 export const useSpotify = createSpotifyStore({
   api,
-  onFinished: (imp) => useUi.getState().toast(describeFinished(imp), imp.status === 'failed' ? 'error' : 'info')
+  onFinished: (imp) => {
+    // Its songs are now in my library.
+    resources.invalidate('library:')
+    useUi.getState().toast(describeFinished(imp), imp.status === 'failed' ? 'error' : 'info')
+  }
 })
 
 /**
@@ -87,7 +92,7 @@ function PauseNotice({ until }: { until: Date }): ReactNode {
         ? tr('sp.pauseTomorrow', { time })
         : tr('sp.pauseDate', { date: fmtDate(until, { day: 'numeric', month: 'long' }), time })
   return (
-    <p role="status" className="flex items-start gap-2 rounded-xl bg-[#f5a524]/10 p-3 text-xs text-[#ffc15e]">
+    <p role="status" className="flex items-start gap-2 rounded-[14px] bg-[#f5a524]/10 p-3 text-xs text-[#ffc15e]">
       <AlertTriangle className="mt-px h-4 w-4 shrink-0" aria-hidden />
       <span className="min-w-0">{tr('sp.paused', { when })}</span>
     </p>
@@ -156,7 +161,7 @@ function ConnectPanel({ compact = false }: { compact?: boolean }): ReactNode {
   return (
     <div className="space-y-4">
       {!compact && (
-        <div className="flex items-start gap-3 rounded-xl bg-white/[0.04] p-4">
+        <div className="flex items-start gap-3 rounded-[14px] bg-white/[0.04] p-4">
           <AudioLines className={cx('mt-0.5 h-6 w-6 shrink-0', SPOTIFY_TINT)} aria-hidden />
           <div className="min-w-0 text-sm text-fg-muted">
             <p className="font-semibold text-fg">{tr('sp.connectTitle')}</p>
@@ -205,7 +210,7 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
       aria-checked={checked}
       aria-describedby={hintId}
       onClick={() => onChange(!checked)}
-      className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl px-1 text-left"
+      className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-[14px] px-1 text-left"
     >
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold">{label}</span>
@@ -304,7 +309,7 @@ function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: Spot
       <div className="space-y-4">
         {pausedUntil && <PauseNotice until={pausedUntil} />}
         {expiry && (expiry.expired || expiry.soon) && (
-          <p className="flex items-start gap-2 rounded-xl bg-[#f5a524]/10 p-3 text-xs text-[#ffc15e]">
+          <p className="flex items-start gap-2 rounded-[14px] bg-[#f5a524]/10 p-3 text-xs text-[#ffc15e]">
             <AlertTriangle className="mt-px h-4 w-4 shrink-0" aria-hidden />
             <span className="min-w-0">
               {expiry.expired
@@ -354,7 +359,7 @@ function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: Spot
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tr('sp.search')}
               autoComplete="off"
-              className={cx(inputClass, 'pl-10')}
+              className={cx(inputClass, '!pl-10')}
             />
           </div>
           {loading && !playlists && (
@@ -390,11 +395,11 @@ function PlaylistPicker({ onStarted, onClose, status }: { onStarted?: (imp: Spot
                       setError(null)
                     }}
                     className={cx(
-                      'flex min-h-14 w-full min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left disabled:opacity-50',
+                      'flex min-h-14 w-full min-w-0 items-center gap-3 rounded-[14px] px-2 py-1.5 text-left disabled:opacity-50',
                       on ? 'bg-accent-soft' : 'hover:bg-white/[0.06] focus-visible:bg-white/[0.06]'
                     )}
                   >
-                    <Artwork images={imagesOf(p.image)} size={44} className="h-11 w-11 shrink-0" rounded="rounded-md" />
+                    <Artwork images={imagesOf(p.image)} size={44} className="h-11 w-11 shrink-0" rounded="rounded-[10px]" />
                     <span className="min-w-0 flex-1">
                       <span className={cx('block truncate text-sm font-medium', on && 'text-accent')}>{p.name}</span>
                       <span className="block truncate text-xs text-fg-muted">
@@ -555,8 +560,8 @@ function LinkImport({ onStarted, onClose }: { onStarted?: (imp: SpotifyImport) =
           )}
           {shown?.error && <InlineError message={shown.error} />}
           {found && (
-            <div className="flex items-center gap-3 rounded-xl bg-white/[0.05] p-2.5">
-              <Artwork images={imagesOf(found.image)} size={56} className="h-14 w-14 shrink-0" rounded="rounded-lg" />
+            <div className="flex items-center gap-3 rounded-[14px] bg-white/[0.05] p-2.5">
+              <Artwork images={imagesOf(found.image)} size={56} className="h-14 w-14 shrink-0" rounded="rounded-[10px]" />
               <div className="min-w-0">
                 <p className="truncate font-semibold">{found.name}</p>
                 <p className="truncate text-sm text-fg-muted">
@@ -633,8 +638,10 @@ export function ImportSpotifyTile({ onClick }: { onClick: () => void }): ReactNo
       onClick={onClick}
       className="group w-full min-w-0 rounded-[var(--radius-card)] p-2.5 text-left transition-colors duration-200 hover:bg-white/[0.045] focus-visible:bg-white/[0.045]"
     >
-      <span className="mb-3 flex aspect-square w-full items-center justify-center rounded-lg border-2 border-dashed border-line bg-white/[0.03] transition-colors group-hover:border-accent/60">
-        <AudioLines className={cx('h-10 w-10', SPOTIFY_TINT)} strokeWidth={1.6} aria-hidden />
+      <span className="mb-3 flex aspect-square w-full items-center justify-center rounded-[14px] bg-white/[0.06] transition-colors group-hover:bg-white/[0.11]">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.11]">
+          <AudioLines className={cx('h-7 w-7', SPOTIFY_TINT)} strokeWidth={1.6} aria-hidden />
+        </span>
       </span>
       <span className="block truncate text-[15px] font-semibold">{tr('sp.import')}</span>
       <span className="mt-0.5 block truncate text-[13px] text-fg-muted">{tr('sp.bring')}</span>
@@ -676,9 +683,9 @@ function ImportRow({ imp }: { imp: SpotifyImport }): ReactNode {
   ].filter(Boolean)
 
   return (
-    <li className="min-w-0 rounded-xl bg-white/[0.035] p-3">
+    <li className="min-w-0 rounded-[14px] bg-white/[0.035] p-3">
       <div className="flex min-w-0 items-start gap-3">
-        <Artwork images={imagesOf(imp.spotifyPlaylist?.image)} size={48} className="h-12 w-12 shrink-0" rounded="rounded-md" />
+        <Artwork images={imagesOf(imp.spotifyPlaylist?.image)} size={48} className="h-12 w-12 shrink-0" rounded="rounded-[10px]" />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <p className="min-w-0 truncate text-[15px] font-semibold">{name}</p>
@@ -725,7 +732,7 @@ function ImportRow({ imp }: { imp: SpotifyImport }): ReactNode {
         </div>
       )}
       {failures.length > 0 && showFailures && (
-        <ul id={failuresId} aria-label={tr('sp.failuresLabel', { name })} className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-lg bg-ink-900/60 p-2">
+        <ul id={failuresId} aria-label={tr('sp.failuresLabel', { name })} className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-[14px] bg-ink-900/60 p-2">
           {failures.map((f, i) => (
             <li key={`${f.title}-${i}`} className="min-w-0 px-1 py-1 text-xs">
               <span className="block truncate font-medium text-fg">{f.title}</span>
@@ -774,14 +781,14 @@ export function SpotifyImports(): ReactNode {
   const summary = active > 0 ? tr('sp.running', { n: active }) : plural(imports.length, 'common.recentImport')
 
   return (
-    <section aria-labelledby={headingId} className={cx('mb-6 min-w-0 rounded-2xl bg-white/[0.035] p-3 sm:p-4', !reduced && 'fade-up')}>
+    <section aria-labelledby={headingId} className={cx('mb-6 min-w-0 rounded-[18px] bg-white/[0.055] p-3 sm:p-4', !reduced && 'fade-up')}>
       <h2 id={headingId} className="m-0">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setExplicitOpen(!open)}
-          className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-lg text-left"
+          className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-[14px] text-left"
         >
           <AudioLines className={cx('h-5 w-5 shrink-0', SPOTIFY_TINT)} aria-hidden />
           <span className="min-w-0 flex-1">

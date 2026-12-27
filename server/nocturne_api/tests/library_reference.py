@@ -259,6 +259,8 @@ def playlist_detail(account, playlist_id):
         "artwork": _artwork(summary["covers"]),
         "trackCount": summary["count"],
         "editable": pl.can_edit(account, meta),
+        "manageable": pl.can_manage(account, meta),   # new in 2.1, like the role
+        "role": "owner" if owner and owner == account["id"] else "viewer",
     }
     desc = (meta or {}).get("description")
     if desc:
@@ -273,6 +275,7 @@ def playlist_detail(account, playlist_id):
     liked = _liked_set(account["id"])
     if pl.owner_of(meta) == account["id"]:
         obj["onProfile"] = False   # new in 2.0: this playlist is not on the owner's profile
+        obj["open"] = False        # new in 2.1: nor open to every account
     tracks = nova_db.get_playlist_tracks(playlist_id)
     added = {e: at for e, _, at in pl.playlist_entries_full(playlist_id)}
     obj["tracks"] = [dict(track_to_wire(t, liked=t["id"] in liked), entryId=t["entry_id"],

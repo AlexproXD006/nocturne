@@ -29,9 +29,10 @@ beforeEach(() => {
 
 describe('admin retry status', () => {
   it('shows last / next run and the counters', async () => {
-    h.api.adminLyricsRetryStatus.mockResolvedValue({ lastRun: '2026-12-12T20:00:00Z', nextRun: null, checked: 42, found: 5 })
+    h.api.adminLyricsRetryStatus.mockResolvedValue({ lastRun: { startedAt: '2026-12-12T20:00:00Z', finishedAt: '2026-12-12T20:05:00Z', checked: 42, found: 5 }, nextRunAt: null })
     render(<LyricsTab />)
     const line = await screen.findByTestId('lyrics-retry-status')
+    expect(line).toHaveTextContent('2026')
     expect(line).toHaveTextContent('42 checked, 5 found')
     expect(line).toHaveTextContent('next not scheduled')
     expect(line).not.toHaveTextContent('never')

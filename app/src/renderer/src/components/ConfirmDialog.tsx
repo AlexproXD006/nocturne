@@ -65,7 +65,7 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="h-10 rounded-full bg-white/[0.08] px-5 text-sm font-semibold hover:bg-white/[0.14] disabled:opacity-50"
+            className="btn btn-quiet"
           >
             {cancelLabel ?? t('common.cancel')}
           </button>
@@ -73,9 +73,7 @@ export function ConfirmDialog({
             type="submit"
             form={`${inputId}-form`}
             disabled={!ready || busy}
-            className={`inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-bold transition active:scale-[0.98] disabled:opacity-40 ${
-              danger ? 'bg-[#e5484d] text-white hover:brightness-110' : 'bg-accent text-ink-950 hover:brightness-110'
-            }`}
+            className={`btn ${danger ? 'bg-[#e5484d] text-white hover:brightness-110' : 'btn-main'}`}
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
             {confirmLabel ?? t('ui.confirm')}
@@ -98,7 +96,7 @@ export function ConfirmDialog({
               autoCapitalize="characters"
               spellCheck={false}
               disabled={busy}
-              className="w-full rounded-xl border border-line bg-ink-900 px-4 py-2.5 font-mono text-sm tracking-wider outline-none placeholder:text-fg-subtle focus:border-accent/70"
+              className="input font-mono tracking-wider"
               placeholder={requireText}
             />
           </div>

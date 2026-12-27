@@ -24,7 +24,7 @@ from typing import Callable, Optional
 import cover_art
 import database as nova_db
 
-from . import backups, catalog, lifecycle
+from . import backups, catalog, lifecycle, ownership
 from . import spotify_catalog as sc
 from .db import connect
 from .ids import artist_id
@@ -592,9 +592,11 @@ def _plan_merge(lib: sqlite3.Connection, rows: list[dict], keep: str) -> dict:
                 "youtube": [r[0] for r in conn.execute("SELECT video_id FROM v1_yt_map WHERE track_id=?", (d,))],
             })
             likers.update(x[0] for x in likes)
+        scope = ownership.plan_merge(conn, keep, drop)
     old = by_id[keep].get("last_played")
     new = max((r["last_played"] for r in rows if r.get("last_played")), default=None)
-    return {"id": _new_id("cc_"), "keep": keep, "removed": removed, "old_last_played": old, "new_last_played": new}
+    return {"id": _new_id("cc_"), "keep": keep, "removed": removed, "old_last_played": old, "new_last_played": new,
+            "scope": scope}
 
 
 def _merge(rows: list[dict], keep: str, batch: str, by: str) -> None:
@@ -641,6 +643,7 @@ def _merge_accounts(journal: dict) -> None:
                              [(keep, user, old, at) for user, at in d["likes_moved"]])
             conn.executemany("DELETE FROM v1_likes WHERE user_id=? AND track_id=? AND liked_at=?",
                              [(user, old, at) for user, at in d["likes_dropped"]])
+        ownership.merge(conn, keep, journal["scope"])
 
 
 # ---------------------------------------------------------------------------
@@ -733,6 +736,8 @@ def _unmerge_accounts(journal: dict) -> None:
                              [(old, user, keep, at) for user, at in d["likes_moved"]])
             conn.executemany("INSERT OR IGNORE INTO v1_likes(user_id, track_id, liked_at) VALUES (?,?,?)",
                              [(user, old, at) for user, at in d["likes_dropped"]])
+        if "scope" in journal:  # not in the changes made before 2.1
+            ownership.unmerge(conn, keep, journal["scope"])
 
 
 def _set_undone(change_id: str) -> None:

@@ -20,7 +20,7 @@ describe('JobRow', () => {
     ['restore', 'Restore'],
     ['cleanup', 'Library clean-up'],
     ['stems', 'Vocal and instrument separation'],
-    ['youtube_save', 'Saved from YouTube'],
+    ['youtube_save', 'Saved from STREAM'],
     ['from_a_newer_server', 'Task']
   ])('shows a %s task', (kind, label) => {
     render(<JobRow job={row(kind)} now={Date.parse('2026-12-24T01:00:00Z')} />)

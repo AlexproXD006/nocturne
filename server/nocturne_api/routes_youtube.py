@@ -18,12 +18,13 @@ import secrets
 import time
 from datetime import datetime, timezone
 from typing import Optional
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import config, settings_store, youtube as yt
+from . import config, ownership, settings_store, youtube as yt
 from .auth import get_account_by_id, require_user
 from .db import connect
 from .ids import artist_id
@@ -50,9 +51,9 @@ def _yt_err(e: yt.YoutubeError) -> HTTPException:
 
 def _check_allowed(account: dict) -> None:
     if not settings_store.youtube_enabled():
-        raise _err(403, "youtube_disabled", "YouTube streaming is disabled on this server.")
+        raise _err(403, "youtube_disabled", "STREAM streaming is disabled on this server.")
     if not settings_store.can_stream_youtube(account):
-        raise _err(403, "youtube_forbidden", "You are not allowed to stream from YouTube.")
+        raise _err(403, "youtube_forbidden", "You are not allowed to stream from STREAM.")
 
 
 async def require_youtube(account: dict = Depends(require_user)) -> dict:
@@ -106,8 +107,9 @@ async def search(request: Request, q: str = Query(..., min_length=1, max_length=
     except yt.YoutubeError as e:
         raise _yt_err(e)
     lib = await asyncio.to_thread(yt.find_in_library, results)
+    hidden = ownership.hidden_from(account["id"])
     for r in results:
-        r["inLibrary"] = lib.get(r["id"])
+        r["inLibrary"] = None if lib.get(r["id"]) in hidden else lib.get(r["id"])
         r["artwork"] = _artwork(r["id"])
     # Pre-resolve the likely picks (not the ones already in the library: those play from disk).
     yt.warm([r["id"] for r in results if not r.get("inLibrary")], yt.choose_fmt(None, request.headers.get("user-agent", "")))
@@ -184,10 +186,35 @@ def _apply_clean_title(track_id: str, artist: str, title: str) -> None:
         logger.info("clean title not applied: %s", type(e).__name__)
 
 
-async def run_save(job_id: str, vid: str, meta: dict, playlist_id: Optional[str], timeout: float = 900) -> None:
+# video id -> held while it is downloaded, so that two people who save the same one share the file.
+_saving: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+async def run_save(job_id: str, vid: str, meta: dict, playlist_id: Optional[str], user_id: str, timeout: float = 900) -> None:
+    lock = _saving.setdefault(vid, asyncio.Lock())
+    async with lock:
+        with ownership.adding_as(user_id, "youtube"):
+            await _save(job_id, vid, meta, playlist_id, user_id, timeout)
+
+
+async def _finish_save(job_id: str, track_id: str, playlist_id: Optional[str], user_id: str) -> None:
+    await asyncio.to_thread(ownership.hold, user_id, [track_id], "youtube")
+    if playlist_id:
+        from . import playlists as pl
+        # Asked again: meanwhile it may be gone, or no longer theirs to fill.
+        account = get_account_by_id(user_id)
+        if account and pl.nova_db.get_playlist(playlist_id) and pl.can_edit(account, pl.get_meta(playlist_id)):
+            await asyncio.to_thread(pl.append_tracks, playlist_id, [track_id], by=user_id)
+    _job_update(job_id, status="done", progress=1.0, track_ids=json.dumps([track_id]),
+                finished_at=datetime.now(timezone.utc).isoformat())
+
+
+async def _save(job_id: str, vid: str, meta: dict, playlist_id: Optional[str], user_id: str, timeout: float) -> None:
     from . import spotify_import as si
     _job_update(job_id, status="running", progress=0.02)
     try:
+        if done := await asyncio.to_thread(yt.library_track_for, vid):  # somebody else's save, while this one waited
+            return await _finish_save(job_id, done, playlist_id, user_id)
         dm = si.get_download_manager()
         nova_jid = await dm.download_youtube(f"https://www.youtube.com/watch?v={vid}", meta.get("title", ""), meta.get("artist", ""))
         deadline = time.time() + timeout
@@ -209,11 +236,7 @@ async def run_save(job_id: str, vid: str, meta: dict, playlist_id: Optional[str]
         matched = await spotify_enrich(tid, meta.get("artist", ""), meta.get("title", ""), dur_s)
         if not matched:
             await asyncio.to_thread(_apply_clean_title, tid, meta.get("artist", ""), meta.get("title", ""))
-        if playlist_id:
-            import database as nova_db
-            await asyncio.to_thread(nova_db.add_track_to_playlist, playlist_id, tid)
-        _job_update(job_id, status="done", progress=1.0, track_ids=json.dumps([tid]),
-                    finished_at=datetime.now(timezone.utc).isoformat())
+        await _finish_save(job_id, tid, playlist_id, user_id)
     except Exception as e:
         logger.warning("youtube save %s failed: %s", vid, e)
         _job_update(job_id, status="failed", error=str(e)[:300], finished_at=datetime.now(timezone.utc).isoformat())
@@ -239,17 +262,17 @@ async def save(video_id: str, body: Optional[SaveBody] = None, account: dict = D
     now = datetime.now(timezone.utc).isoformat()
     job_id = "job_" + secrets.token_hex(10)
     if existing:
+        await asyncio.to_thread(ownership.hold, account["id"], [existing], "youtube")
         if playlist_id:
-            import database as nova_db
-            await asyncio.to_thread(nova_db.add_track_to_playlist, playlist_id, existing)
+            await asyncio.to_thread(pl.append_tracks, playlist_id, [existing], by=account["id"])
         yt.map_video(vid, existing)
         status, tids, fin = "done", [existing], now
     else:
-        # one active save per video
+        # one active save per video and account
         with connect() as conn:
             act = conn.execute(
-                "SELECT * FROM v1_jobs WHERE kind='youtube_save' AND source=? AND status IN ('queued','running') LIMIT 1",
-                (vid,)).fetchone()
+                "SELECT * FROM v1_jobs WHERE kind='youtube_save' AND source=? AND created_by=? AND status IN ('queued','running') LIMIT 1",
+                (vid, account["id"])).fetchone()
         if act and not playlist_id:
             return {"job": _job_wire(act), "inLibrary": None}
         status, tids, fin = "queued", [], None
@@ -261,7 +284,7 @@ async def save(video_id: str, body: Optional[SaveBody] = None, account: dict = D
              status, 1.0 if existing else 0.0, now, fin, account["id"], json.dumps(tids)))
         row = conn.execute("SELECT * FROM v1_jobs WHERE id=?", (job_id,)).fetchone()
     if not existing:
-        asyncio.get_running_loop().create_task(run_save(job_id, vid, meta, playlist_id))
+        asyncio.get_running_loop().create_task(run_save(job_id, vid, meta, playlist_id, account["id"]))
     return {"job": _job_wire(row), "inLibrary": existing}
 
 
@@ -399,7 +422,7 @@ async def video_stream(video_id: str, height: int, request: Request, u: str = Qu
     if not verify_youtube_video(vid, height, u, sig, exp):
         raise _err(403, "forbidden", "Invalid or expired video URL.")
     if not settings_store.can_stream_youtube(get_account_by_id(u)):
-        raise _err(403, "youtube_forbidden", "YouTube streaming is not available.")
+        raise _err(403, "youtube_forbidden", "STREAM streaming is not available.")
     rng = request.headers.get("range")
     base = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", **_CORS}
     try:
@@ -441,7 +464,7 @@ async def stream(video_id: str, request: Request, u: str = Query(...), sig: str 
     if not verify_youtube_stream(vid, u, sig, exp):
         raise _err(403, "forbidden", "Invalid or expired stream URL.")
     if not settings_store.can_stream_youtube(get_account_by_id(u)):
-        raise _err(403, "youtube_forbidden", "YouTube streaming is not available.")
+        raise _err(403, "youtube_forbidden", "STREAM streaming is not available.")
     return await audio_response(vid, request, fmt)
 
 

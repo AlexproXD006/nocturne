@@ -1,8 +1,12 @@
-/** A public playlist's page opens the web player as /app/?lista=<token>. */
-const TOKEN = /^[A-Za-z0-9_-]{16,64}$/
+import type { AppLinkKind } from './appLinks'
 
-/** `amigo` is the link of somebody who wants to be asked: /app/?amigo=<token>. */
-export type SharedKind = 'lista' | 'amigo'
+const TOKEN = /^[A-Za-z0-9_-]{8,64}$/
+
+/**
+ * What the web player is opened with: /app/?lista=<token> from a public playlist's page, /app/?amigo=<token> from
+ * somebody who wants to be asked, /app/?juntos=<code> to listen together.
+ */
+export type SharedKind = AppLinkKind
 
 /** The token in a location's query string, or null. */
 export function sharedTokenOf(search: string, kind: SharedKind = 'lista'): string | null {

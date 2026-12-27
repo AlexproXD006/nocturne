@@ -2,8 +2,8 @@ import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from '
 import { Loader2 } from 'lucide-react'
 import { cx } from '../../components/common'
 
-export const inputClass =
-  'w-full rounded-xl border border-line bg-ink-900 py-2.5 pr-4 pl-4 text-[15px] outline-none transition placeholder:text-fg-subtle focus:border-accent/70 focus:bg-ink-800 disabled:opacity-50'
+/** `.input` is not in a layer of Tailwind: to move its padding, `!pl-11`. */
+export const inputClass = 'input'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
@@ -33,7 +33,7 @@ export function Button({
       className={cx(
         'no-drag inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-full font-semibold whitespace-nowrap transition active:scale-[0.97]',
         'disabled:pointer-events-none disabled:opacity-40 [&>svg]:h-4 [&>svg]:w-4',
-        size === 'sm' ? 'h-8 px-3.5 text-[13px] max-md:h-9' : 'h-10 px-5 text-sm max-sm:px-4',
+        size === 'sm' ? 'h-9 px-3.5 text-[13px] md:h-8' : 'h-11 px-5 text-sm max-sm:px-4 md:h-10',
         VARIANTS[variant],
         className
       )}
@@ -59,7 +59,7 @@ export function Card({
   id?: string
 }): ReactNode {
   return (
-    <section aria-labelledby={title && id ? id : undefined} className={cx('g-card fade-up rounded-2xl bg-ink-850 p-4 sm:p-5', className)}>
+    <section aria-labelledby={title && id ? id : undefined} className={cx('g-card fade-up bg-ink-850 p-4 sm:p-5', className)}>
       {(title || action) && (
         <div className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {title && (
@@ -136,8 +136,8 @@ export function Segmented<T extends string>({
           aria-checked={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors [&>svg]:h-4 [&>svg]:w-4',
-            value === o.id ? 'bg-fg text-ink-950' : 'text-fg-muted hover:text-fg'
+            'inline-flex items-center gap-2 min-h-9 rounded-full px-3.5 text-sm font-medium transition-colors [&>svg]:h-4 [&>svg]:w-4',
+            value === o.id ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'
           )}
         >
           {o.icon}

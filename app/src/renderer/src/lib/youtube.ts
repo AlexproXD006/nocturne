@@ -6,6 +6,7 @@ import { useUi } from '../store/ui'
 import { t } from '../i18n'
 import { isStreamed, youtubeVideoId } from './streamed'
 import { describeError } from '../api/errors'
+import { resources } from './resource'
 
 export { isStreamed, youtubeVideoId }
 
@@ -86,6 +87,8 @@ export async function saveToLibrary(track: Track, opts: { playlistId?: string; p
       return null
     }
     patch((s) => ({ saved: { ...s.saved, [vid]: id } }))
+    // Home, the library and the search do not have it yet.
+    resources.invalidate('')
     toast(opts.playlistName ? t('yt.savedTo', { title: track.title, name: opts.playlistName }) : t('yt.saved', { title: track.title }))
     return id
   } catch (err) {

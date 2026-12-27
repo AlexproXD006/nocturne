@@ -125,7 +125,7 @@ export function UploadZone({ maxBytes }: { maxBytes: number | undefined }): Reac
         onDrop={onDrop}
         data-testid="upload-dropzone"
         className={cx(
-          'flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-4 py-8 text-center transition-colors',
+          'flex flex-col items-center gap-2 rounded-[18px] border-2 border-dashed px-4 py-8 text-center transition-colors',
           dragging ? 'border-accent bg-accent-soft' : 'border-white/12 bg-white/[0.02]'
         )}
       >
@@ -167,7 +167,7 @@ export function UploadZone({ maxBytes }: { maxBytes: number | undefined }): Reac
           </div>
           <ul className="space-y-2">
             {items.map((i) => (
-              <li key={i.id} className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3">
+              <li key={i.id} className="flex items-center gap-3 rounded-[14px] bg-white/[0.06] p-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-fg-muted" aria-hidden>
                   {i.status === 'done' ? <Check className="h-4 w-4 text-[#5fd698]" /> : <FileAudio className="h-4 w-4" />}
                 </span>

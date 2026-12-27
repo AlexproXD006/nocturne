@@ -4,7 +4,8 @@ export interface Rgb {
   b: number
 }
 
-export const FALLBACK_ACCENT: Rgb = { r: 255, g: 122, b: 92 }
+/** The blue of the moon: before a cover is known, or when there is none. */
+export const FALLBACK_ACCENT: Rgb = { r: 143, g: 178, b: 255 }
 
 function rgbToHsl({ r, g, b }: Rgb): [number, number, number] {
   const rn = r / 255, gn = g / 255, bn = b / 255

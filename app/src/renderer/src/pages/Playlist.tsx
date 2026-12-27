@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bookmark, Check, ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Pencil, Save, Share2, SlidersHorizontal, Trash2, UserRound, X } from 'lucide-react'
+import { Bookmark, Check, ChevronDown, ChevronUp, ListMusic, ListPlus, LogOut, MoreHorizontal, Pencil, Save, Share2, SlidersHorizontal, Trash2, UsersRound, X } from 'lucide-react'
 import { api, collectionWithOffline, useConnectivity, useSession } from '../services'
 import { useResource } from '../hooks/useResource'
 import type { PlaylistDetail, PlaylistTrack } from '../api/types'
@@ -8,23 +8,25 @@ import { resources } from '../lib/resource'
 import { useNav } from '../store/nav'
 import { useUi } from '../store/ui'
 import { refreshFriends, useSocial } from '../hooks/useFriends'
-import { addTracks, createPlaylist, invalidatePlaylists, moveItem, playlistKey, usePlaylistUi } from '../store/playlists'
+import { addTracks, canManage, createPlaylist, invalidatePlaylists, moveItem, ownsPlaylist, playlistKey, usePlaylistUi } from '../store/playlists'
 import { mapLimit } from '../lib/bulk'
 import { Artwork, EmptyState, ErrorState, IconButton, cx } from '../components/common'
 import { TrackList } from '../components/TrackList'
-import { Menu, useMenu } from '../components/Menu'
+import { Menu, useMenu, type MenuItem } from '../components/Menu'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { AddToPlaylistButton, PlaylistFormDialog, usePlaylistsEnabled } from '../components/Playlists'
 import { DownloadButton } from '../components/DownloadButton'
-import { SharePlaylistDialog } from '../components/SharePlaylistDialog'
+import { PlaylistEditorsDialog, PlaylistPeople, useEditorsEnabled } from '../components/PlaylistEditors'
+import { SeenBy, SharePlaylistDialog, useAudiences } from '../components/SharePlaylistDialog'
 import { SmartPlaylistDialog } from '../components/SmartPlaylistEditor'
 import { useSmartPlaylistsEnabled } from '../hooks/useSmartPlaylistsEnabled'
 import { describeRules } from '../lib/smartRules'
 import { artistNames, formatTotal, plural } from '../lib/format'
 import { HeroHeader, Page, PlayButtons } from './Page'
+import { useOpenPlaylistsEnabled } from './OpenPlaylists'
 import { SortSelect } from '../components/SortSelect'
 import { PageSkeleton } from './Album'
-import { getLanguage, useT, type MessageKey } from '../i18n'
+import { getLanguage, useT } from '../i18n'
 import { PLAYLIST_SORTS, savedSort, saveSort, sortedOrder, type PlaylistSort } from '../lib/playlistSort'
 
 /**
@@ -89,11 +91,11 @@ function PlaylistEditList({
     <>
       <ol ref={listRef} aria-label={tr('pp.editList')} className="-mx-3">
         {tracks.map((t, i) => (
-          <li key={keys[i]} data-key={keys[i]} className="flex min-h-14 items-center gap-2 rounded-lg px-3 py-1 hover:bg-white/[0.04]">
+          <li key={keys[i]} data-key={keys[i]} className="flex min-h-14 items-center gap-2 rounded-[14px] px-3 py-1 hover:bg-white/[0.04]">
             <span className="w-6 shrink-0 text-center text-sm text-fg-muted tabular-nums">{i + 1}</span>
-            <Artwork images={t.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-md" />
+            <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-[10px]" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{t.title}</p>
+              <p className="truncate text-[15px] font-semibold">{t.title}</p>
               <p className="truncate text-[13px] text-fg-muted">{artistNames(t.artists)}</p>
             </div>
             <button
@@ -148,7 +150,15 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
   const context = useMemo(() => ({ type: 'playlist' as const, id, name: pl?.name ?? '' }), [id, pl?.name])
   const enabled = usePlaylistsEnabled()
   const canEdit = enabled && pl?.editable === true
-  const canShare = useSession((s) => s.server?.capabilities?.playlistSharing === true) && canEdit
+  // Whoever is let in to change the songs does not rename, delete or share it.
+  const manage = enabled && pl !== undefined && !pl.smart && canManage(pl)
+  const userId = useSession((s) => s.session?.user.id)
+  const limited = useSession((s) => s.session?.user.limited === true)
+  const mine = pl !== undefined && ownsPlaylist(pl, userId)
+  const audiences = useAudiences(pl)
+  const canShare = manage && audiences.length > 0
+  const editorsOn = useEditorsEnabled()
+  const openOn = useOpenPlaylistsEnabled()
   const social = useSocial()
   const smartEnabled = useSmartPlaylistsEnabled()
   const smart = smartEnabled && pl?.smart === true
@@ -158,7 +168,7 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
   const replace = useNav((s) => s.replace)
   const go = useNav((s) => s.go)
   const { menu, open, close } = useMenu()
-  const [dialog, setDialog] = useState<'details' | 'delete' | 'share' | 'rules' | null>(null)
+  const [dialog, setDialog] = useState<'details' | 'delete' | 'share' | 'rules' | 'editors' | 'leave' | null>(null)
   const [editing, setEditing] = useState(false)
   const opSeq = useRef(0)
   const optionsRef = useRef<HTMLSpanElement>(null)
@@ -279,22 +289,20 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
     }
   }, [pl, go, tr])
 
-  /** Changes one thing about the list that only shows on its button, and puts it back if the server says no. */
-  const flip = async (field: 'followed' | 'onProfile', on: boolean, save: () => Promise<unknown>, said: MessageKey): Promise<void> => {
-    const put = (v: boolean): void => resources.mutate<PlaylistDetail>(key, (p) => ({ ...p, [field]: v }))
+  /** Keeps it in my library or lets it go; it only shows on its button, which goes back if the server says no. */
+  const follow = async (on: boolean): Promise<void> => {
+    const put = (v: boolean): void => resources.mutate<PlaylistDetail>(key, (p) => ({ ...p, followed: v }))
     put(on)
     try {
-      await save()
+      await api.followPlaylist(id, on)
       invalidatePlaylists()
       refreshFriends()
-      useUi.getState().toast(tr(said))
+      useUi.getState().toast(tr(on ? 'pp.followed' : 'pp.unfollowed'), 'info', { action: { label: tr('tl.undo'), run: () => void follow(!on) } })
     } catch (err) {
       put(!on)
       useUi.getState().toast(describeError(err), 'error')
     }
   }
-  const follow = (on: boolean): Promise<void> => flip('followed', on, () => api.followPlaylist(id, on), on ? 'pp.followed' : 'pp.unfollowed')
-  const publish = (on: boolean): Promise<void> => flip('onProfile', on, () => api.publishPlaylist(id, on), on ? 'pp.nowOnProfile' : 'pp.nowOffProfile')
 
   const [sort, setSort] = useState<PlaylistSort>(() => savedSort(id))
   const order = useMemo(() => sortedOrder(pl?.tracks ?? [], sort, getLanguage()), [pl?.tracks, sort])
@@ -362,8 +370,22 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
           {total > 0 && <span className="text-fg-muted">, {formatTotal(total)}</span>}
         </span>
       </p>
+      <PlaylistPeople playlist={pl} onOpen={() => setDialog('editors')} />
+      {mine && canShare && <SeenBy playlist={pl} audiences={audiences} onOpen={() => setDialog('share')} />}
     </div>
   )
+
+  const options: MenuItem[] = [{ label: tr('bk.addAllOther'), icon: <ListPlus />, onSelect: () => usePlaylistUi.getState().openPicker(pl.tracks, pl.name) }]
+  if (canShare) options.push({ label: tr('seen.title'), icon: <Share2 />, onSelect: () => setDialog('share') })
+  // A limited account may take people out, but the server lets it add nobody.
+  if (editorsOn && manage && mine && (!limited || pl.editors)) options.push({ label: tr('ed.title'), icon: <UsersRound />, onSelect: () => setDialog('editors') })
+  if (manage) {
+    options.push(
+      { label: tr('pp.editDetails'), icon: <Pencil />, onSelect: () => setDialog('details') },
+      { label: tr('pp.delete'), icon: <Trash2 />, onSelect: () => setDialog('delete') }
+    )
+  }
+  if (pl.role === 'editor' && userId) options.push({ label: tr('ed.leave'), icon: <LogOut />, onSelect: () => setDialog('leave') })
 
   return (
     <Page>
@@ -373,11 +395,11 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
         <AddToPlaylistButton tracks={pl.tracks} label={pl.name} size="lg" className={canEdit ? 'max-sm:hidden' : undefined} />
         <DownloadButton tracks={pl.tracks} collection={{ kind: 'playlist', id, name: pl.name }} />
         {canShare && (
-          <IconButton label={tr('sp.title')} size="lg" active={pl.public === true} onClick={() => setDialog('share')}>
+          <IconButton label={tr('seen.title')} size="lg" active={pl.public === true || pl.open === true || pl.onProfile === true} onClick={() => setDialog('share')}>
             <Share2 className="h-5 w-5" />
           </IconButton>
         )}
-        {social && pl.followed !== undefined && (
+        {(social || openOn) && pl.followed !== undefined && (
           <IconButton label={tr(pl.followed ? 'pp.unfollow' : 'pp.follow')} size="lg" active={pl.followed} onClick={() => void follow(!pl.followed)}>
             <Bookmark className="h-5 w-5" fill={pl.followed ? 'currentColor' : 'none'} />
           </IconButton>
@@ -439,6 +461,7 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
             )
           }
           sortedBy={sort === 'title' ? 'title' : undefined}
+          addedBy={editorsOn}
           onRemove={canEdit ? removeShown : undefined}
           onMove={canEdit && sort === 'custom' ? move : undefined}
           onRemoveMany={canEdit ? removeManyShown : undefined}
@@ -453,23 +476,36 @@ export function PlaylistPage({ id }: { id: string }): ReactNode {
           items={canEditRules ? [
             { label: tr('smart.saveCopy'), icon: <Save />, disabled: !enabled || pl.tracks.length === 0, onSelect: () => void saveCopy() },
             { label: tr('common.delete'), icon: <Trash2 />, onSelect: () => setDialog('delete') }
-          ] : [
-            { label: tr('bk.addAllOther'), icon: <ListPlus />, onSelect: () => usePlaylistUi.getState().openPicker(pl.tracks, pl.name) },
-            ...(social && pl.onProfile !== undefined
-              ? [{ label: tr(pl.onProfile ? 'pp.offProfile' : 'pp.onProfile'), icon: <UserRound />, onSelect: () => void publish(!pl.onProfile) }]
-              : []),
-            { label: tr('pp.editDetails'), icon: <Pencil />, onSelect: () => setDialog('details') },
-            { label: tr('pp.delete'), icon: <Trash2 />, onSelect: () => setDialog('delete') }
-          ]}
+          ] : options}
         />
       )}
       {dialog === 'share' && (
         <SharePlaylistDialog
           playlist={pl}
+          audiences={audiences}
           onClose={() => setDialog(null)}
-          onChange={(p) => {
-            resources.mutate<PlaylistDetail>(key, (d) => ({ ...d, public: p.public, shareUrl: p.shareUrl }))
+          onChange={(seen) => {
+            resources.mutate<PlaylistDetail>(key, (d) => ({ ...d, ...seen }))
             invalidatePlaylists()
+            refreshFriends()
+          }}
+        />
+      )}
+      {dialog === 'editors' && <PlaylistEditorsDialog playlist={pl} onClose={() => setDialog(null)} />}
+      {dialog === 'leave' && userId && (
+        <ConfirmDialog
+          title={tr('ed.leaveQ', { name: pl.name })}
+          message={tr('ed.leaveMsg')}
+          confirmLabel={tr('ed.leaveYes')}
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await api.removePlaylistEditor(id, userId)
+            invalidatePlaylists()
+            // The stored copy must not offer what I can no longer do.
+            resources.mutate<PlaylistDetail>(key, (p) => ({ ...p, role: 'viewer', editable: false }))
+            resources.invalidate(key)
+            useUi.getState().toast(tr('ed.left', { name: pl.name }))
+            replace({ name: 'library', tab: 'playlists' })
           }}
         />
       )}

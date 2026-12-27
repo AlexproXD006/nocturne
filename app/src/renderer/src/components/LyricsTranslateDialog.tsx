@@ -39,7 +39,7 @@ export function LyricsTranslateDialog({
         aria-pressed={current === value}
         onClick={() => onPick(value)}
         className={cx(
-          'flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10',
+          'flex w-full items-center justify-between rounded-[14px] px-3 py-2 text-left text-sm hover:bg-white/10',
           current === value ? 'font-semibold text-fg' : 'text-fg-muted'
         )}
       >

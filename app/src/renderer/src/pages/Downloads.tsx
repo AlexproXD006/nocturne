@@ -25,7 +25,7 @@ function StorageBar(): ReactNode {
   const auto = limit > 0 ? 0 : Math.min(100 - dl, (usage.autoBytes / denominator) * 100)
   const warn = limit > 0 && usage.pinnedBytes >= limit * 0.9
   return (
-    <section className="g-card mb-6 rounded-2xl bg-white/[0.035] p-4" aria-label={t('dl.storage')}>
+    <section className="g-card mb-6 bg-white/[0.055] p-4" aria-label={t('dl.storage')}>
       <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
         <h2 className="font-semibold">{t('dl.storage')}</h2>
         <span className="text-fg-muted tabular-nums">
@@ -52,7 +52,7 @@ function TransferRow({ track, id }: { track?: Track; id: string }): ReactNode {
   const state = waitingWifi ? t('dl.waitingWifi') : t(`dl.state.${tr.state}` as 'dl.state.queued')
   const act = useOffline.getState()
   return (
-    <li className="flex items-center gap-3 rounded-lg px-1 py-2">
+    <li className="flex items-center gap-3 rounded-[14px] px-1 py-2">
       <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
         <ProgressRing percent={tr.state === 'active' ? tr.percent : tr.state === 'queued' ? 0 : Math.max(0, tr.percent)} />
         <ArrowDownToLine className="h-4 w-4 text-fg-muted" />
@@ -91,10 +91,10 @@ function CollectionRow({ col, onOpen }: { col: DownloadedCollection; onOpen: () 
   const art = tracks[col.trackIds[0] ?? '']?.artwork
   const Icon = col.kind === 'album' ? Disc3 : ListMusic
   return (
-    <li className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-white/[0.05]">
+    <li className="flex items-center gap-3 rounded-[14px] px-2 py-2 hover:bg-white/[0.05]">
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
         <div className="relative h-12 w-12 shrink-0">
-          {art ? <Artwork images={art} size={48} className="h-12 w-12" rounded="rounded-md" /> : <div className="flex h-12 w-12 items-center justify-center rounded-md bg-white/[0.08]"><Icon className="h-5 w-5 text-fg-muted" /></div>}
+          {art ? <Artwork images={art} size={48} className="h-12 w-12" rounded="rounded-[10px]" /> : <div className="flex h-12 w-12 items-center justify-center rounded-[10px] bg-white/[0.08]"><Icon className="h-5 w-5 text-fg-muted" /></div>}
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{col.name}</p>

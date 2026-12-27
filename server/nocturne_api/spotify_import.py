@@ -49,7 +49,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from . import cleanup, config
+from . import cleanup, config, ownership
 from . import playlists as pl
 from . import spotify
 from . import spotify_catalog as sc
@@ -614,7 +614,8 @@ async def _worker_loop() -> None:
         if not import_id:
             return
         try:
-            await run_import(import_id)
+            with ownership.adding_as(_row(import_id)["user_id"], "spotify"):
+                await run_import(import_id)
         except Exception as e:  # never leave an import stuck in a running state
             logger.exception("Spotify import %s crashed", import_id)
             _save(import_id, status="failed", error=f"Error interno: {type(e).__name__}",
@@ -850,6 +851,7 @@ async def run_import(import_id: str) -> None:
         return
     run.matched = sum(len(positions[s]) for s in run.resolved)
     if run.resolved:
+        await asyncio.to_thread(ownership.hold, run.user_id, run.resolved.values(), "spotify")
         await _sync_order(run)
         run.postprocess(list(run.resolved), known=True)
     run.save()
@@ -920,6 +922,7 @@ async def _download_all(run: _Run, dm, unmatched: list[str], known_before: set[s
                 run.fail_sid(s, reason)
         else:
             tid = run.resolved[sid]
+            await asyncio.to_thread(ownership.hold, run.user_id, [tid], "spotify")
             for s in followers:
                 run.resolve(s, tid)
                 _map_put(s, tid, "duplicate")
@@ -965,7 +968,7 @@ async def _wait_throttle() -> None:
         await asyncio.sleep(min(left, 5.0))
 
 
-NOT_FOUND_REASON = "No se encontró la versión de Spotify en YouTube"
+NOT_FOUND_REASON = "No se encontró la versión de Spotify en STREAM"
 MAX_YT_ATTEMPTS = 4
 SEARCH_LIMIT = 15
 
@@ -1002,6 +1005,7 @@ def _discard_new_file(row: Optional[dict], known_before: set[str]) -> None:
         if fp and os.path.isfile(fp):
             os.remove(fp)
         nova_db.delete_track(row["id"])
+        ownership.forget_song(row["id"])
         logger.info("discarded wrong-duration download %s", row["id"])
     except Exception as exc:
         logger.warning("could not discard %s: %s", row.get("id"), type(exc).__name__)

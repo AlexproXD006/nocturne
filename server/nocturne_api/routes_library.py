@@ -9,6 +9,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from .mapping import track_to_wire, tracks_to_wire, album_to_wire, albums_to_wir
 from .ids import artist_entity, ensure_many
 from .db import connect
 from .names import fold
-from . import catalog, sound
+from . import catalog, ownership, sound
 
 from .artist_images import get_artist_image
 
@@ -67,6 +68,8 @@ def set_liked(user_id: str, track_id: str, liked: bool) -> None:
             )
         else:
             conn.execute("DELETE FROM v1_likes WHERE user_id=? AND track_id=?", (user_id, track_id))
+    if liked:
+        ownership.hold(user_id, [track_id])  # the apps look for what is liked in their copy of the library
 
 
 def record_play(user_id: str, track_id: str, played_at: str, seconds: float, play_id: Optional[str]) -> None:
@@ -131,10 +134,12 @@ SongSort = Literal["title", "added", "plays", "energy"]
 
 
 def _ordered_songs(conn, sort: str, user_id: str) -> list[str]:
-    """Every song: the newest first, what this account plays most, or the liveliest. Ties by title."""
-    if sort == "added":
-        return [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY added_at DESC, title COLLATE NOCASE, rowid")]
-    ids = [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY title COLLATE NOCASE, rowid")]
+    """This account's songs: by title, the newest first, what it plays most, or the liveliest. Ties by title."""
+    order = "added_at DESC, title COLLATE NOCASE, rowid" if sort == "added" else "title COLLATE NOCASE, rowid"
+    hidden = ownership.hidden_from(user_id)
+    ids = [r["id"] for r in conn.execute(f"SELECT id FROM tracks ORDER BY {order}") if r["id"] not in hidden]
+    if sort in ("added", "title"):
+        return ids
     if sort == "plays":
         with connect() as own:
             plays = dict(own.execute("SELECT track_id, COUNT(*) FROM v1_plays WHERE user_id=? GROUP BY track_id", (user_id,)).fetchall())
@@ -155,17 +160,11 @@ def list_all_songs(
     liked_set = _liked_set(account["id"])
     conn = nova_db.connect()
     try:
-        if sort != "title":
+        if sort != "title" or genre or ownership.hidden_from(account["id"]):
             ids = _ordered_songs(conn, sort, account["id"])
             if genre:
                 songs, wanted = catalog.current().songs, genre.casefold()
                 ids = [t for t in ids if t in songs and any(g.casefold() == wanted for g in songs[t].genres)]
-            total, rows = len(ids), _rows_of(ids[offset : offset + limit])
-        elif genre:
-            cat = catalog.current()
-            wanted = genre.casefold()
-            ids = [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY title COLLATE NOCASE, rowid")]
-            ids = [t for t in ids if t in cat.songs and any(g.casefold() == wanted for g in cat.songs[t].genres)]
             total, rows = len(ids), _rows_of(ids[offset : offset + limit])
         else:
             total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
@@ -206,7 +205,7 @@ def _genre_artwork(cat: catalog.Catalog, genres: list[str]) -> dict[str, list[di
 
 @router.get("/library/genres")
 def list_genres(account: dict = Depends(require_user)):
-    cat = catalog.current()
+    cat = ownership.library(account["id"])
     ordered = sorted(cat.genres.items(), key=lambda x: (-x[1], fold(x[0]), x[0]))
     artwork = _genre_artwork(cat, [name for name, _ in ordered])
     return {"items": [{"name": name, "trackCount": n, "artwork": artwork[name]} for name, n in ordered]}
@@ -275,7 +274,7 @@ def list_albums(
     kinds = set(type.split(",")) if type else set(_ALBUM_TYPES)
     if sort not in ("added", "title", "artist", "year") or not kinds <= set(_ALBUM_TYPES):
         raise HTTPException(status_code=400, detail={"message": "Unknown sort or type.", "code": "bad_request"})
-    albums = [a for a in catalog.current().albums.values() if (a.type or "album") in kinds]
+    albums = [a for a in ownership.library(account["id"]).albums.values() if (a.type or "album") in kinds]
     page = _paginate(_sorted_albums(albums, sort), offset, limit)
     page["items"] = albums_to_wire(page["items"])
     return page
@@ -284,7 +283,7 @@ def list_albums(
 @router.get("/albums/{album_id}")
 @router.get("/library/albums/{album_id}")
 def get_album(album_id: str, account: dict = Depends(require_user)):
-    album = catalog.current().album(album_id)
+    album = ownership.album(account, album_id)
     if not album:
         raise _not_found("Album")
     rows = _rows_of(album.songs)
@@ -309,7 +308,7 @@ def list_artists(
     limit: int = Query(50, ge=1, le=200),
     account: dict = Depends(require_user),
 ):
-    page = _paginate(_listed_artists(catalog.current()), offset, limit)
+    page = _paginate(_listed_artists(ownership.library(account["id"])), offset, limit)
     ensure_many([artist_entity(a.name) for a in page["items"]])
     page["items"] = [artist_to_wire(a.name, len(a.songs)) for a in page["items"]]
     return page
@@ -323,8 +322,7 @@ def _artist_tracks(artist: catalog.Artist) -> list[dict]:
 @router.get("/artists/{artist_id}")
 @router.get("/library/artists/{artist_id}")
 async def get_artist(artist_id: str, account: dict = Depends(require_user)):
-    cat = catalog.current()
-    artist = cat.artist(artist_id)
+    cat, artist = await run_in_threadpool(ownership.artist, account, artist_id)
     if not artist:
         raise _not_found("Artist")
     ensure_many([artist_entity(artist.name)])
@@ -347,7 +345,7 @@ def list_artist_tracks(
     limit: int = Query(50, ge=1, le=BULK_LIMIT),
     account: dict = Depends(require_user),
 ):
-    artist = catalog.current().artist(artist_id)
+    _, artist = ownership.artist(account, artist_id)
     if not artist:
         raise _not_found("Artist")
     page = _paginate(_artist_tracks(artist), offset, limit)

@@ -76,35 +76,39 @@ export function BackupsTab(): ReactNode {
       ) : (
         <ul className="space-y-2">
           {list.map((b) => (
-            <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.03] p-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-fg-muted" aria-hidden>
-                <Archive className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold tabular-nums">{formatDateTime(b.createdAt) || b.id}</p>
-                <p className="flex flex-wrap items-center gap-2 text-[13px] text-fg-muted tabular-nums">
-                  {formatBytes(b.sizeBytes)}
-                  {b.tracks != null && <span>{tr('albl.trackCount', { count: b.tracks })}</span>}
-                  {b.accounts != null && <span>{tr('bk.accounts', { count: b.accounts })}</span>}
-                  {b.kind ? <Chip>{tr(KIND_LABEL[b.kind])}</Chip> : b.label && <Chip>{b.label}</Chip>}
-                </p>
+            <li key={b.id} className="flex flex-col gap-3 rounded-[14px] bg-white/[0.06] p-3 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 items-center gap-3 sm:flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-fg-muted" aria-hidden>
+                  <Archive className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold tabular-nums">{formatDateTime(b.createdAt) || b.id}</p>
+                  <p className="flex flex-wrap items-center gap-2 text-[13px] text-fg-muted tabular-nums">
+                    {formatBytes(b.sizeBytes)}
+                    {b.tracks != null && <span>{tr('albl.trackCount', { count: b.tracks })}</span>}
+                    {b.accounts != null && <span>{tr('bk.accounts', { count: b.accounts })}</span>}
+                    {b.kind ? <Chip>{tr(KIND_LABEL[b.kind])}</Chip> : b.label && <Chip>{b.label}</Chip>}
+                  </p>
+                </div>
               </div>
-              {b.kind === 'manual' && (
-                <Button variant="danger" className="h-11" icon={<Trash2 />} aria-label={tr('bk.deleteLabel', { date: formatDateTime(b.createdAt) })} onClick={() => setDeleting(b)}>
-                  {tr('bk.delete')}
+              <div className="flex gap-2">
+                {b.kind === 'manual' && (
+                  <Button variant="danger" className="h-11 max-sm:flex-1" icon={<Trash2 />} aria-label={tr('bk.deleteLabel', { date: formatDateTime(b.createdAt) })} onClick={() => setDeleting(b)}>
+                    {tr('bk.delete')}
+                  </Button>
+                )}
+                <Button
+                  className="h-11 max-sm:flex-1"
+                  icon={<History />}
+                  aria-label={tr('bk.restoreLabel', { date: formatDateTime(b.createdAt) })}
+                  onClick={() => {
+                    setChoice('all')
+                    setRestoring(b)
+                  }}
+                >
+                  {tr('bk.restore')}
                 </Button>
-              )}
-              <Button
-                className="h-11"
-                icon={<History />}
-                aria-label={tr('bk.restoreLabel', { date: formatDateTime(b.createdAt) })}
-                onClick={() => {
-                  setChoice('all')
-                  setRestoring(b)
-                }}
-              >
-                {tr('bk.restore')}
-              </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -124,7 +128,7 @@ export function BackupsTab(): ReactNode {
                   <legend className="sr-only">{tr('bk.partLegend')}</legend>
                   {CHOICES.map((c) => (
                     <label key={c.value} className="flex min-h-11 cursor-pointer items-center gap-3 text-fg">
-                      <input type="radio" name="backup-part" checked={choice === c.value} onChange={() => setChoice(c.value)} className="h-4 w-4 accent-[var(--color-accent)]" />
+                      <input type="radio" name="backup-part" checked={choice === c.value} onChange={() => setChoice(c.value)} className="check" />
                       {tr(c.label)}
                     </label>
                   ))}

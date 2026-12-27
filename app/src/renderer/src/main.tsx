@@ -6,11 +6,13 @@ import { platform, useOffline, usePlayer, useSession } from './services'
 import { currentItem } from './player/queue'
 import { useNav } from './store/nav'
 import { useUi } from './store/ui'
+import { useAppLinks } from './store/appLinks'
 import { keepPageInPlace } from './lib/ios'
 import { parseWidgetLink } from './lib/widgetLink'
 import { closeTopOverlay } from './lib/overlays'
 import { targetPlatform, useUpdates } from './store/updates'
 import { installJsErrorHooks } from './platform/diagnostics'
+import { inBrowserTab, listenForDesktopLinks } from './platform/appLinks'
 import { createUpdateNotifications } from './store/updateNotifications'
 import { registerServiceWorker } from './platform/serviceWorker'
 
@@ -36,10 +38,10 @@ async function setupAndroid(): Promise<void> {
       else if (nav.canBack) nav.back()
       else void CapApp.minimizeApp()
     })
-    // Home-screen widget taps: the cover opens the fullscreen player.
+    // Links of ours, and home-screen widget taps: the cover opens the fullscreen player.
     // On a cold start the queue is adopted from native a moment later: wait for a song (max 10 s) first.
     const handleLink = (url: string | null | undefined): void => {
-      if (parseWidgetLink(url) !== 'player') return
+      if (useAppLinks.getState().receive(url) || parseWidgetLink(url) !== 'player') return
       if (currentItem(usePlayer.getState().queue)) {
         useUi.getState().setFullscreen(true)
         return
@@ -67,11 +69,20 @@ async function setupIos(): Promise<void> {
   } catch {
     /* status bar plugin unavailable */
   }
+  try {
+    const { App: CapApp } = await import('@capacitor/app')
+    // The one that opened the app comes this way too, kept until somebody listens; getLaunchUrl would give it twice.
+    await CapApp.addListener('appUrlOpen', (e) => void useAppLinks.getState().receive(e.url))
+  } catch {
+    /* app plugin unavailable */
+  }
 }
 
 if (platform.diagnostics) installJsErrorHooks(platform.diagnostics)
 if (platform.kind === 'android') void setupAndroid()
 else if (platform.kind === 'ios') void setupIos()
+else if (platform.kind === 'web') useAppLinks.getState().takeFromAddress(platform.hostedOrigin !== null && inBrowserTab())
+if (window.nocturne?.links) listenForDesktopLinks(window.nocturne.links, (url) => useAppLinks.getState().receive(url))
 
 // "New version available" system notifications (Android background check + desktop). No-op on web.
 try {

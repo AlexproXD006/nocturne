@@ -78,6 +78,36 @@ export interface Album {
 /** Order of all the songs: by name, newest first, what I play most, or the liveliest (capabilities.songSort). */
 export type SongSort = 'title' | 'added' | 'plays' | 'energy'
 
+/** Where a song came from (capabilities.songScope). */
+export type SongSource = 'youtube' | 'spotify' | 'upload' | 'scan' | 'download'
+
+/** Whose library a song is in, for the account that asks (capabilities.songScope). */
+export interface SongScope {
+  inLibrary: boolean
+  /** In the library of every account, or only in those of whoever added it. */
+  scope: 'everyone' | 'private'
+  /** I added it. */
+  mine: boolean
+  /** Null when it is not known, or it was somebody I am not told about. */
+  addedBy: Person | null
+  addedAt: string | null
+  canShare: boolean
+  canRemove: boolean
+}
+
+/** A song I added. */
+export interface AddedSong {
+  track: Track
+  at: string
+  shared: boolean
+  source: SongSource | null
+}
+
+export interface LibraryPrefs {
+  /** What I add goes to everybody's library. */
+  shareNew: boolean
+}
+
 export type AlbumSort = 'added' | 'title' | 'artist' | 'year'
 
 export interface LibraryGenre {
@@ -118,9 +148,16 @@ export interface Playlist {
   owner?: { id: string; name: string }
   artwork: Image[]
   trackCount?: number
-  /** True when the signed-in user may rename / delete / change the tracks of this playlist. */
+  /** True when the signed-in user may change its songs. */
   editable?: boolean
-  /** Only for playlists the user may edit: anyone with `shareUrl` can see it (capabilities.playlistSharing). */
+  /** May rename, delete and share it. Older servers do not send it: there `editable` means this too (see `canManage`). */
+  manageable?: boolean
+  role?: 'owner' | 'editor' | 'viewer'
+  /** How many friends of its owner fill it too; only when there are any (capabilities.playlistEditors). */
+  editors?: number
+  /** Everybody with an account here can find it (capabilities.openPlaylists). Sent to its owner, and as true to whoever sees one. */
+  open?: boolean
+  /** Only for whoever may manage it: anyone with `shareUrl` can see it (capabilities.playlistSharing). */
   public?: boolean
   shareUrl?: string
   /** Filled by rules (capabilities.smartPlaylists): only its name, description and rules can be changed. */
@@ -132,7 +169,7 @@ export interface Playlist {
   levels?: number[]
   /** Only for its owner: it is on their profile (capabilities.social). */
   onProfile?: boolean
-  /** Only on a friend's playlist that they show: whether it is kept in this library. */
+  /** Only on somebody else's playlist that can be kept in this library: whether it is. */
   followed?: boolean
 }
 
@@ -147,6 +184,57 @@ export interface Friend extends Person {
   /** The song they are listening to, if they show it. */
   now?: Track
 }
+
+/** What the host of a group plays (capabilities.listenTogether). `at`: when it was true, in ms of the server's clock. */
+export interface TogetherState {
+  trackId: string
+  /** Null for a song streamed from YouTube: it is found by its id. */
+  track: Track | null
+  positionMs: number
+  playing: boolean
+  at: number
+}
+
+export interface TogetherRoom {
+  code: string
+  host: Person
+  people: Person[]
+  state: TogetherState | null
+  me: 'host' | 'guest'
+  url: string
+  /** The server's clock when it answered (ms). */
+  now: number
+}
+
+/** A group seen from outside. */
+export interface TogetherInvite {
+  code: string
+  host: Person
+  listeners: number
+}
+
+export interface TogetherOverview {
+  room: TogetherRoom | null
+  invites: TogetherInvite[]
+  now: number
+}
+
+/** `track` null in a report: nothing is on. `session`: this device in Connect. */
+export interface TogetherReport {
+  trackId: string | null
+  positionMs: number
+  playing: boolean
+  at: number
+  session?: string
+}
+
+export type TogetherEvent = { now: number } & (
+  | { type: 'room'; room: TogetherRoom }
+  | { type: 'state'; state: TogetherState | null }
+  | { type: 'suggest'; trackId: string; track: Track | null; person: Person }
+  /** `host`: they ended it. `idle`: they have been away too long. `moved`: this account is there from another device. */
+  | { type: 'end'; reason: string }
+)
 
 export interface FriendsOverview {
   friends: Friend[]
@@ -199,6 +287,20 @@ export interface PlaylistTrack extends Track {
   entryId?: string
   /** ISO 8601: when this song was added to the playlist. */
   addedAt?: string
+  /** Who added it, in a playlist that several people fill. */
+  addedBy?: Person
+}
+
+/** GET /v1/playlists/{id}/editors: whose it is, and who else may change its songs. */
+export interface PlaylistEditors {
+  owner: Person
+  editors: (Person & { addedAt?: string })[]
+}
+
+/** One of the playlists open to everybody here. */
+export interface OpenPlaylist extends Playlist {
+  openedAt: string
+  followed?: boolean
 }
 
 export interface PlaylistDetail extends Playlist {
@@ -345,6 +447,10 @@ export interface ServerInfo {
     /** Friends, profiles and songs sent between them. */
     social?: boolean
     songSort?: boolean
+    /** Each account has its own library: whose a song is in, sharing it with everybody, and the log of who adds each one. */
+    songScope?: boolean
+    /** Several people hear at once what one of them plays. */
+    listenTogether?: boolean
     /** The server separates on a GPU (fast); false = CPU fallback (slow). */
     stemsGpu?: boolean
     /** Server has the faster vocals + instrumental separation (`?mode=karaoke`). */
@@ -385,6 +491,10 @@ export interface ServerInfo {
     youtubeVideo?: boolean
     /** Server implements PUT /v1/playlists/{id}/share and GET /v1/shared/{token} (public playlists). */
     playlistSharing?: boolean
+    /** Playlists open to every account of the server (GET /v1/playlists/open). */
+    openPlaylists?: boolean
+    /** Friends may be let in to change the songs of a playlist (/v1/playlists/{id}/editors). */
+    playlistEditors?: boolean
     /** Public Spotify playlists can be imported by link, without connecting an account (GET /v1/spotify/public). */
     spotifyLinks?: boolean
     /** Server implements GET /v1/tracks/{id}/pulse (beat and bass map for the animations). */
@@ -659,10 +769,8 @@ export interface LyricsTranslationLanguages {
 
 /** GET /v1/admin/lyrics/retry-status */
 export interface LyricsRetryStatus {
-  lastRun: string | null
-  nextRun: string | null
-  checked: number
-  found: number
+  lastRun: { startedAt: string; finishedAt: string | null; checked: number; found: number } | null
+  nextRunAt: string | null
 }
 
 /** One stored version of a track's lyrics (admin history). */
@@ -974,6 +1082,26 @@ export interface AdminTrack extends Track {
   lyricsStatus?: 'synced' | 'plain' | 'instrumental' | 'none'
   /** Where those lyrics come from: stored (admin / user) | lrcFile | auto (LRCLIB, Genius...) | novaLrc. */
   lyricsSource?: 'stored' | 'lrcFile' | 'auto' | 'novaLrc' | null
+}
+
+export type SongLogAction = 'added' | 'joined' | 'shared' | 'unshared' | 'removed'
+
+/** One line of GET /v1/admin/song-log (capabilities.songScope). Title and artist are as they were then. */
+export interface SongLogEntry {
+  id: number
+  at: string
+  action: SongLogAction
+  source: SongSource | null
+  trackId: string
+  title: string
+  artist: string
+  artwork: Image[]
+  /** False: the song is no longer on the server. */
+  exists: boolean
+  /** As it is now. */
+  scope: 'everyone' | 'private' | null
+  /** Null: the account was deleted. */
+  user: Person | null
 }
 
 /** PATCH /v1/admin/tracks/{id}: `changeId` is the clean-up change that undoes the edit; null when nothing changed. */

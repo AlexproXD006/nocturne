@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 
 import database as nova_db
 
-from .. import config, media, routes_youtube, settings_store, youtube as yt
+from .. import config, media, ownership, routes_youtube, settings_store, youtube as yt
 from ..db import connect
 from .answer import SubsonicError
 from .shape import ROOT_ID, Library, _path_part, _refs
@@ -55,7 +55,7 @@ def child(meta: dict) -> dict:
         "parent": ROOT_ID,
         "isDir": False,
         "title": title,
-        "album": "YouTube",
+        "album": "STREAM",
         "artist": artist,
         "coverArt": song_id,
         "size": max(1, duration) * KBPS * 125,  # a guess: Amperfy hides the songs that have no size
@@ -63,7 +63,7 @@ def child(meta: dict) -> dict:
         "suffix": "m4a",
         "duration": duration,
         "bitRate": KBPS,
-        "path": f"YouTube/{_path_part(f'{artist} - {title}' if artist else title)}.m4a",
+        "path": f"STREAM/{_path_part(f'{artist} - {title}' if artist else title)}.m4a",
         "type": "music",
         "mediaType": "song",
         "artists": _refs([artist] if artist else []),
@@ -98,10 +98,11 @@ async def find(account: dict, lib: Library, query: str, songs: list[dict], room:
         return []
     results, owned = task.result()
     shown = {song["id"] for song in songs}
+    hidden = ownership.hidden_from(account["id"])
     out = []
     for result in results[:room]:
         track_id = owned.get(result["id"])
-        if track_id is None:
+        if track_id is None or track_id in hidden:  # somebody else's: it plays from disk all the same
             out.append(child(result))
         elif track_id in lib.rows and track_id not in shown:
             shown.add(track_id)
@@ -158,7 +159,7 @@ async def _save(account: dict, video: str) -> str:
         if job and job["status"] == "done":
             return json.loads(job["track_ids"])[0]
         if not job or job["status"] == "failed":
-            raise SubsonicError(0, "The song could not be downloaded from YouTube.")
+            raise SubsonicError(0, "The song could not be downloaded from STREAM.")
         await asyncio.sleep(0.5)
 
 
@@ -195,11 +196,12 @@ async def own(account: dict, ids: list[str], late: Callable[[str], None]) -> lis
     return out
 
 
-def add_late(playlist_id: str) -> Callable[[str], None]:
+def add_late(account: dict, playlist_id: str) -> Callable[[str], None]:
     from .. import playlists as pl
 
     def add(track_id: str) -> None:
-        if nova_db.get_playlist(playlist_id):
-            pl.append_tracks(playlist_id, [track_id], allow_duplicates=True)
+        # Asked again: meanwhile it may be gone, or no longer theirs to fill.
+        if nova_db.get_playlist(playlist_id) and pl.can_edit(account, pl.get_meta(playlist_id)):
+            pl.append_tracks(playlist_id, [track_id], allow_duplicates=True, by=account["id"])
             pl.touch(playlist_id)
     return add

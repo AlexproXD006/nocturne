@@ -46,31 +46,10 @@
 :root[data-theme='nocturne'] .g-card {
   background: var(--color-ink-850);
   border-color: transparent;
-  border-radius: 18px;
   box-shadow: none;
 }
 :root[data-theme='nocturne'] .g-side {
   background: var(--color-ink-850);
-  border-radius: 20px;
-}
-/* Menus and dialogs do float: one step lighter, a soft shadow and nothing else. */
-:root[data-theme='nocturne'] .g-pop {
-  background: var(--color-ink-800);
-  border-color: transparent;
-  box-shadow: 0 16px 48px -8px rgb(2 4 12 / 0.7);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-:root[data-theme='nocturne'] .g-pop.g-menu {
-  border-radius: 16px;
-}
-:root[data-theme='nocturne'] .g-pop:not(.g-menu) {
-  border-radius: 24px;
-}
-@media (max-width: 639px) {
-  :root[data-theme='nocturne'] .g-pop.g-sheet {
-    border-radius: 24px 24px 0 0;
-  }
 }
 :root[data-theme='nocturne'] .g-scrim {
   background: rgb(4 7 16 / 0.68);
@@ -82,9 +61,6 @@
   background: var(--color-ink-900);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-:root[data-theme='nocturne'] .g-toast {
-  border-radius: 14px;
 }
 :root[data-theme='nocturne'] .skeleton {
   background: linear-gradient(90deg, #121a30, #1b2440, #121a30);
@@ -253,12 +229,13 @@
 .btn-quiet:hover {
   background: color-mix(in srgb, var(--color-white) 18%, transparent);
 }
+/* On the accent goes the ground colour of the theme: in a light one the accent is dark and its letters light. */
 .btn-main {
-  background: rgb(var(--accent-rgb));
-  color: #0a0f1d;
+  background: var(--color-accent);
+  color: var(--color-ink-950);
 }
 .btn-main:hover {
-  background: color-mix(in srgb, rgb(var(--accent-rgb)) 86%, #fff);
+  background: color-mix(in srgb, var(--color-accent) 86%, #fff);
 }
 .btn-light {
   background: #eef1fa;
@@ -373,7 +350,8 @@
 }
 .tl-album,
 .tl-tempo,
-.tl-energy {
+.tl-energy,
+.tl-by {
   display: none;
 }
 @media (min-width: 768px) {
@@ -388,7 +366,8 @@
     .tl-row:has(> .tl-album) {
       grid-template-columns: var(--tl-lead) minmax(0, 1fr) minmax(0, 0.7fr) var(--tl-end);
     }
-    .tl-album {
+    .tl-album,
+    .tl-by {
       display: block;
     }
   }
@@ -423,8 +402,8 @@
   display: flex;
 }
 .tl-row[data-swiping='ready'] > .tl-swipe {
-  background: rgb(var(--accent-rgb));
-  color: #0a0f1d;
+  background: var(--color-accent);
+  color: var(--color-ink-950);
 }
 .tl-row[data-swiping] > :not(.tl-swipe) {
   transform: translateX(var(--swipe, 0));
@@ -823,6 +802,7 @@
   display: none;
 }
 .chip {
+  position: relative;
   display: inline-flex;
   height: 40px;
   flex: none;
@@ -837,14 +817,21 @@
   white-space: nowrap;
   transition: background-color 160ms, color 160ms;
 }
+@media (pointer: coarse) {
+  .chip::after {
+    position: absolute;
+    inset: -2px 0;
+    content: '';
+  }
+}
 .chip:hover {
   background: color-mix(in srgb, var(--color-white) 18%, transparent);
 }
 .chip[aria-selected='true'],
 .chip[aria-pressed='true'],
 .chip[aria-checked='true'] {
-  background: rgb(var(--accent-rgb));
-  color: #0a0f1d;
+  background: var(--color-accent);
+  color: var(--color-ink-950);
 }
 .chip > svg {
   width: 16px;
@@ -909,11 +896,13 @@
   overflow: hidden;
   flex-direction: column;
   --fs-pad: 24px;
+  /* A square, unless the rest would not fit below (380 px with a title of two lines). */
+  --fs-cover: min(100vw, 52svh, 100svh - 380px - env(safe-area-inset-bottom));
 }
 .fs-cover {
   position: relative;
   width: 100%;
-  height: min(100vw, 52svh);
+  height: var(--fs-cover);
   flex: none;
   overflow: hidden;
   touch-action: none;
@@ -928,6 +917,7 @@
 .fs-side {
   position: relative;
   display: flex;
+  min-width: 0;
   min-height: 0;
   flex: 1;
   flex-direction: column;
@@ -957,13 +947,33 @@
 .fs:not(.fs-reading) .fs-top {
   position: absolute;
   /* Over the cover, as dark as its icons need. */
-  inset: calc(min(100vw, 52svh) * -1) 0 auto;
+  inset: calc(var(--fs-cover) * -1) 0 auto;
   height: calc(96px + env(safe-area-inset-top));
   align-items: flex-start;
   padding-top: calc(12px + env(safe-area-inset-top));
   background: linear-gradient(rgb(10 15 29 / 0.6), transparent);
 }
 .fs-reading .fs-cover {
+  display: none;
+}
+/* A video is wide and the room of the cover is square: it goes in the middle of what the header leaves, on the colour
+   of the song, which then needs no shade behind the icons. */
+.fs-watching .fs-cover {
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  padding: calc(56px + env(safe-area-inset-top)) var(--fs-pad) 0;
+}
+/* On a short screen it gets narrower rather than touch the header or the title. */
+.fs-watching .fs-cover > :not(.fixed) {
+  max-width: calc((var(--fs-cover) - 56px - env(safe-area-inset-top)) * 16 / 9);
+  margin-inline: auto;
+}
+.fs-watching:not(.fs-reading) .fs-top {
+  height: auto;
+  background: none;
+}
+.fs-watching.fs-reading .fs-cover {
   display: none;
 }
 .fs-reading .fs-top {
@@ -1022,12 +1032,39 @@
   max-width: none;
   margin-inline: -10px;
 }
+/* From edge to edge, like the other rows of chips. */
 .fs-views {
   display: flex;
   min-width: 0;
   gap: 8px;
+  margin-block: -2px;
+  padding-block: 2px;
   overflow-x: auto;
   scrollbar-width: none;
+}
+/* What lies over the lyrics: opaque, so that a line that goes under it cannot be read through. */
+.lyr-ctl {
+  background: color-mix(in srgb, var(--color-white) 11%, var(--color-ink-800));
+  color: var(--color-fg);
+}
+button.lyr-ctl:hover {
+  background: color-mix(in srgb, var(--color-white) 20%, var(--color-ink-800));
+}
+.fs .lyr-ctl {
+  background: color-mix(in srgb, #f3f5fc 15%, var(--field, #1b2440));
+}
+.fs button.lyr-ctl:hover {
+  background: color-mix(in srgb, #f3f5fc 24%, var(--field, #1b2440));
+}
+.fs-foot > .fs-views {
+  flex: none;
+  margin-inline: calc(var(--fs-pad) * -1);
+  padding-inline: var(--fs-pad);
+}
+/* For the web views that do not know scrollbar-width. */
+.fs-views::-webkit-scrollbar,
+.set-index::-webkit-scrollbar {
+  display: none;
 }
 .fs-chip {
   background: rgb(243 245 252 / 0.13);
@@ -1071,6 +1108,12 @@
     width: 44.5%;
     height: 100%;
     align-items: center;
+  }
+  .fs-watching .fs-cover {
+    padding: 0 0 0 var(--fs-pad);
+  }
+  .fs-watching .fs-cover > :not(.fixed) {
+    max-width: none;
   }
   .fs:not(.fs-reading) .fs-top,
   .fs-top {
@@ -1333,6 +1376,10 @@
     background: color-mix(in srgb, var(--color-white) 7%, transparent);
     color: var(--color-fg);
   }
+  .set-index > button[aria-current] {
+    background: color-mix(in srgb, var(--color-white) 11%, transparent);
+    color: var(--color-fg);
+  }
 }
 
 .search-box {
@@ -1374,9 +1421,243 @@
   }
 }
 
-/* Every card has the corners of the rows of cards. */
+/* ---- One shape, in every theme ------------------------------------------------
+   The colours of a surface are the theme's; its corners are these. Glass and Clear Glass have their own on top. */
+:root {
+  --r-pop: 24px; /* dialogs, popovers, fields of colour */
+  --r-pane: 20px; /* the panes of the window */
+  --r-card: 18px; /* cards, text areas */
+  --r-row: 14px; /* rows, and boxes inside a card or a dialog */
+  --r-cover: 10px; /* covers up to 64 px and the tiles that stand for one */
+}
+.g-panel,
+.app-main {
+  border-radius: var(--r-pane);
+}
+@media (max-width: 767px) {
+  .app-main:not(.g-side) {
+    border-radius: 0;
+  }
+}
 .g-card {
-  border-radius: 20px;
+  border-radius: var(--r-card);
+}
+/* Menus and dialogs do float: one step lighter, a soft shadow and nothing else. */
+.g-pop {
+  border-color: transparent;
+  border-radius: var(--r-pop);
+  background: var(--color-ink-800);
+  box-shadow: 0 16px 48px -8px rgb(0 0 0 / 0.7);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.g-pop.g-menu {
+  border-radius: 16px;
+}
+.g-menu button {
+  border-radius: var(--r-cover);
+}
+@media (max-width: 639px) {
+  .g-pop.g-sheet {
+    border-radius: var(--r-pop) var(--r-pop) 0 0;
+  }
+}
+/* A pill on one line, still round on two. */
+.g-toast {
+  border-radius: 22px;
+}
+/* Adaptive: the menu and the player are panes of the same glass as the page. */
+:root[data-theme='adaptive']:not([data-adaptive-scope='fullscreen']) .g-panel {
+  background-color: var(--adaptive-main-bg);
+}
+:root[data-theme='adaptive']:not([data-adaptive-scope='fullscreen']) .g-chrome {
+  background-color: var(--adaptive-chrome-bg);
+}
+
+/* ---- Fields to write in ------------------------------------------------------- */
+.input {
+  width: 100%;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  outline: none;
+  background: color-mix(in srgb, var(--color-white) 11%, transparent);
+  padding-inline: 18px;
+  color: var(--color-fg);
+  font-size: 16px; /* under 16 an iPhone zooms in */
+  transition: background-color 160ms, box-shadow 160ms;
+}
+.input::placeholder {
+  color: var(--color-fg-subtle);
+}
+.input:focus {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+.input:disabled {
+  opacity: 0.5;
+}
+/* The ring inside is its focus mark: not a second one outside (the themes write theirs with more weight). */
+:root:root .input:focus-visible {
+  outline: none;
+}
+textarea.input {
+  height: auto;
+  min-height: 96px;
+  border-radius: var(--r-card);
+  padding-block: 12px;
+}
+:root:root select.input {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238a93ab' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 14px center;
+  background-repeat: no-repeat;
+  padding-right: 40px;
+}
+@media (min-width: 768px) {
+  .input {
+    font-size: 15px;
+  }
+}
+.check {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  appearance: none;
+  place-items: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-white) 18%, transparent);
+  transition: background-color 160ms;
+}
+.check[type='radio'] {
+  border-radius: 999px;
+}
+.check:disabled {
+  opacity: 0.4;
+}
+.check:checked {
+  background: var(--color-accent);
+}
+.check:checked::after {
+  width: 11px;
+  height: 6px;
+  border: solid var(--color-ink-950);
+  border-width: 0 0 2.5px 2.5px;
+  content: '';
+  transform: translateY(-1.5px) rotate(-45deg);
+}
+.check[type='radio']:checked::after {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink-950);
+  transform: none;
+}
+
+/* ---- Small pieces ------------------------------------------------------------- */
+/* The button of a row: 36 px to see, 44 to touch. */
+.btn-small {
+  position: relative;
+  height: 36px;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+.btn-small.btn-icon {
+  width: 36px;
+  padding: 0;
+}
+.btn-small::after {
+  position: absolute;
+  inset: -4px 0;
+  content: '';
+}
+/* A box inside a card or a dialog. */
+.inset-box {
+  border-radius: var(--r-row);
+  background: color-mix(in srgb, var(--color-white) 6%, transparent);
+  padding: 14px 16px;
+}
+
+/* ---- Devices ------------------------------------------------------------------- */
+.dev-pop {
+  padding: 20px 12px 12px;
+}
+.dev-now,
+.dev-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.dev-now {
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, rgb(var(--accent-rgb)) 20%, var(--color-ink-850));
+  padding: 14px;
+}
+.dev-row {
+  min-height: 60px;
+  border-radius: var(--r-row);
+  padding: 8px 14px;
+}
+.dev-icon {
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-white) 11%, transparent);
+}
+.dev-icon > svg {
+  width: 20px;
+  height: 20px;
+}
+.dev-now .dev-icon {
+  background: var(--color-accent);
+  color: var(--color-ink-950);
+}
+.dev-row[data-off] {
+  color: var(--color-fg-subtle);
+}
+.dev-on {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: #34d399;
+  box-shadow: 0 0 0 3px var(--color-ink-800);
+}
+
+/* ---- Queue --------------------------------------------------------------------- */
+.q-now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: var(--r-card);
+  padding: 12px;
+}
+.fs .q-now {
+  margin-top: 12px;
+  background: rgb(243 245 252 / 0.1);
+}
+.q-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Search in a list: the pill is the field, so the mark of focus goes on it and not on what is inside, in any theme. */
+.tools-search input {
+  border: 0;
+  outline: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+.tools-search:has(input:focus) {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
 /* ---- Small pieces used across the pages --------------------------------------- */

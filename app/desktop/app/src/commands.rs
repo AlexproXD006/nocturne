@@ -28,6 +28,7 @@ pub fn all() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         app_info,
         open_external,
         notify_update,
+        link_take,
         offline_list,
         offline_store,
         offline_abort,
@@ -136,6 +137,11 @@ fn notify_update(info: Value, app: AppHandle) -> bool {
         window::bring_to_front(&app);
         let _ = system::open_link(&url);
     })
+}
+
+#[tauri::command]
+fn link_take(link: State<window::PendingLink>) -> Option<String> {
+    link.take()
 }
 
 #[tauri::command(async)]

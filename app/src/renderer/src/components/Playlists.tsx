@@ -198,8 +198,10 @@ export function NewPlaylistTile({ onClick }: { onClick: () => void }): ReactNode
       onClick={onClick}
       className="group w-full rounded-[var(--radius-card)] p-2.5 text-left transition-colors duration-200 hover:bg-white/[0.045] focus-visible:bg-white/[0.045]"
     >
-      <span className="mb-3 flex aspect-square w-full items-center justify-center rounded-lg border-2 border-dashed border-line bg-white/[0.03] text-fg-muted transition-colors group-hover:border-accent/60 group-hover:text-accent">
-        <Plus className="h-10 w-10" strokeWidth={1.6} aria-hidden />
+      <span className="mb-3 flex aspect-square w-full items-center justify-center rounded-[14px] bg-white/[0.06] text-fg-muted transition-colors group-hover:bg-white/[0.11] group-hover:text-accent">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.11]">
+          <Plus className="h-7 w-7" strokeWidth={1.6} aria-hidden />
+        </span>
       </span>
       <span className="block truncate text-[15px] font-semibold">{tr('plui.new')}</span>
       <span className="mt-0.5 block truncate text-[13px] text-fg-muted">{tr('plui.createOwn')}</span>
@@ -275,7 +277,7 @@ function matches(p: Playlist, q: string): boolean {
   return `${p.name} ${p.description ?? ''}`.toLocaleLowerCase().includes(needle)
 }
 
-/** The picker dialog: search the user's editable playlists, or create a new one with the songs in it. */
+/** The picker dialog: search the playlists whose songs the user may change (friends' ones too), or create a new one with the songs in it. */
 export function AddToPlaylistDialog({ tracks, label, onClose }: { tracks: Track[]; label: string; onClose: () => void }): ReactNode {
   const tr = useT()
   const list = useResource<Playlist[]>(EDITABLE_PLAYLISTS_KEY, (signal) => fetchEditablePlaylists(api, signal))
@@ -351,7 +353,7 @@ export function AddToPlaylistDialog({ tracks, label, onClose }: { tracks: Track[
           onChange={(e) => setQuery(e.target.value)}
           placeholder={tr('plui.search')}
           autoComplete="off"
-          className={cx(inputClass, 'pl-10')}
+          className={cx(inputClass, '!pl-10')}
         />
       </div>
       <InlineError message={error} />
@@ -364,9 +366,9 @@ export function AddToPlaylistDialog({ tracks, label, onClose }: { tracks: Track[
               if (query.trim() && !form.values.name) form.setValues({ name: query.trim().slice(0, PLAYLIST_NAME_MAX), description: '' })
               setStep('create')
             }}
-            className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-white/[0.06] focus-visible:bg-white/[0.06] disabled:opacity-50"
+            className="flex min-h-14 w-full items-center gap-3 rounded-[14px] px-2 py-1.5 text-left hover:bg-white/[0.06] focus-visible:bg-white/[0.06] disabled:opacity-50"
           >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-fg">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-white/[0.08] text-fg">
               <Plus className="h-5 w-5" aria-hidden />
             </span>
             <span className="min-w-0 truncate text-sm font-semibold">{tr('plui.newEllipsis')}</span>
@@ -393,12 +395,16 @@ export function AddToPlaylistDialog({ tracks, label, onClose }: { tracks: Track[
               type="button"
               disabled={busy}
               onClick={() => void pick(p)}
-              className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-white/[0.06] focus-visible:bg-white/[0.06] disabled:opacity-50"
+              className="flex min-h-14 w-full items-center gap-3 rounded-[14px] px-2 py-1.5 text-left hover:bg-white/[0.06] focus-visible:bg-white/[0.06] disabled:opacity-50"
             >
-              <Artwork images={p.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-md" />
+              <Artwork images={p.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-[10px]" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{p.name}</span>
-                {typeof p.trackCount === 'number' && <span className="block truncate text-xs text-fg-muted">{plural(p.trackCount)}</span>}
+                {typeof p.trackCount === 'number' && (
+                  <span className="block truncate text-xs text-fg-muted">
+                    {p.role === 'editor' && p.owner?.name ? `${tr('card.by', { name: p.owner.name })}, ${plural(p.trackCount)}` : plural(p.trackCount)}
+                  </span>
+                )}
               </span>
               {busyId === p.id && <Spinner className="h-4 w-4 shrink-0" />}
             </button>

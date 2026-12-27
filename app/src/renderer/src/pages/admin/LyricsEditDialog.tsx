@@ -248,7 +248,7 @@ export function LyricsEditDialog({
               aria-controls={`${areaId}-panel-${id}`}
               tabIndex={tab === id ? 0 : -1}
               onClick={() => setTab(id)}
-              className={`flex-1 rounded-full px-3 py-1.5 transition-colors ${tab === id ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'}`}
+              className={`flex-1 rounded-full min-h-9 px-2 whitespace-nowrap transition-colors ${tab === id ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'}`}
             >
               {tr(id === 'text' ? 'led.tabText' : id === 'file' ? 'led.tabFile' : 'led.tabOnline')}
             </button>
@@ -258,14 +258,14 @@ export function LyricsEditDialog({
         {tab === 'text' && (
           <div role="tabpanel" id={`${areaId}-panel-text`} aria-labelledby={`${areaId}-tab-text`} className="space-y-3">
             {notice && (
-              <p role="status" data-testid="lyrics-edit-notice" className="rounded-xl bg-accent/10 px-3 py-2 text-[13px] text-fg">
+              <p role="status" data-testid="lyrics-edit-notice" className="rounded-[14px] bg-accent/10 px-3.5 py-2.5 text-[13px] text-fg">
                 {notice}
               </p>
             )}
             {keepTimed ? (
               <p className="text-[13px] text-fg-muted">{tr('led.timedKept')}</p>
             ) : (
-              <div role="radiogroup" aria-label={tr('led.format')} className="inline-flex rounded-full bg-white/[0.08] p-0.5 text-[13px] font-semibold">
+              <div role="radiogroup" aria-label={tr('led.format')} className="flex flex-wrap gap-2">
                 {(['lrc', 'plain'] as const).map((f) => (
                   <button
                     key={f}
@@ -276,7 +276,7 @@ export function LyricsEditDialog({
                       setFormat(f)
                       setAuto(false)
                     }}
-                    className={`rounded-full px-3 py-1 ${effective === f ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'}`}
+                    className="chip"
                   >
                     {f === 'lrc' ? tr('led.synced') : tr('led.plain')}
                   </button>
@@ -284,7 +284,7 @@ export function LyricsEditDialog({
               </div>
             )}
             {loadFailed && (
-              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-ink-900 p-3 text-[13px]">
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-[14px] bg-white/[0.06] p-3 text-[13px]">
                 <p className="min-w-0 flex-1 text-fg">{tr('led.loadFailed')}</p>
                 <Button size="sm" onClick={retryLoad}>
                   {tr('common.retry')}
@@ -303,9 +303,9 @@ export function LyricsEditDialog({
               rows={9}
               spellCheck={false}
               placeholder={tr('led.placeholder')}
-              className={`${inputClass} resize-y font-mono text-[13px] leading-relaxed`}
+              className={`${inputClass} resize-y font-mono !text-[13px] leading-relaxed`}
             />
-            <div aria-label={tr('led.preview')} data-testid="lyrics-edit-preview" className="rounded-xl bg-ink-900 p-3 text-[13px]">
+            <div aria-label={tr('led.preview')} data-testid="lyrics-edit-preview" className="rounded-[14px] bg-white/[0.06] p-3 text-[13px]">
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin text-fg-muted" aria-label={tr('ui.loading')} />
               ) : check.preview.length ? (
@@ -341,7 +341,7 @@ export function LyricsEditDialog({
         )}
 
         {tab === 'file' && (
-          <div role="tabpanel" id={`${areaId}-panel-file`} aria-labelledby={`${areaId}-tab-file`} className="space-y-3 rounded-xl bg-ink-900 p-4">
+          <div role="tabpanel" id={`${areaId}-panel-file`} aria-labelledby={`${areaId}-tab-file`} className="space-y-3 rounded-[14px] bg-white/[0.06] p-4">
             <p className="text-[13px] text-fg-muted">{tr('led.fileHelp')}</p>
             <Button size="sm" icon={<FileUp />} onClick={() => fileRef.current?.click()}>
               {tr('led.chooseLrc')}
@@ -491,13 +491,13 @@ function OnlinePanel({
                   type="button"
                   aria-pressed={i === picked}
                   onClick={() => setPicked(i)}
-                  className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors ${i === picked ? 'bg-accent text-ink-950' : 'bg-white/[0.08] text-fg hover:bg-white/[0.14]'}`}
+                  className="chip"
                 >
                   {SOURCE_NAMES[r.source] ?? r.source} · {countLines(r)}
                 </button>
               ))}
             </div>
-            <div className="rounded-xl bg-ink-900 p-3 text-[13px]" data-testid="lyrics-online-preview">
+            <div className="rounded-[14px] bg-white/[0.06] p-3 text-[13px]" data-testid="lyrics-online-preview">
               <p className="mb-1.5 font-semibold text-fg">
                 {sel.title}
                 {sel.artist ? <span className="font-normal text-fg-muted"> · {sel.artist}</span> : null}

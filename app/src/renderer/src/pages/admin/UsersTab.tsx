@@ -37,7 +37,7 @@ function EmailField({ id, value, onChange }: { id: string; value: string; onChan
 function CheckField({ id, checked, disabled, onChange, label, hint }: { id: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void; label: string; hint?: string }): ReactNode {
   return (
     <div className="flex items-start gap-3">
-      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-accent)] disabled:opacity-40" />
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="check mt-0.5 disabled:opacity-40" />
       <label htmlFor={id} className="text-sm">
         <span className="block font-medium">{label}</span>
         {hint && <span className="block text-xs text-fg-muted">{hint}</span>}
@@ -57,7 +57,7 @@ function PasswordField({ id, value, onChange, label }: { id: string; value: stri
           <input
             id={id}
             type={show ? 'text' : 'password'}
-            className={`${inputClass} pr-11 font-mono`}
+            className={`${inputClass} !pr-11 font-mono`}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             autoComplete="new-password"
@@ -107,7 +107,7 @@ function MustChangeField({ id, checked, onChange }: { id: string; checked: boole
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--color-accent)]"
+        className="check mt-0.5"
       />
       <label htmlFor={id} className="text-sm">
         <span className="block font-medium">{tr('usr.mustChange')}</span>
@@ -335,7 +335,7 @@ export function UsersTab(): ReactNode {
           {list.map((u) => {
             const self = u.id === me
             return (
-              <li key={u.id} className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3">
+              <li key={u.id} className="flex items-center gap-3 rounded-[14px] bg-white/[0.06] p-3">
                 <UserAvatar user={u} size={40} className="h-10 w-10 text-sm" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

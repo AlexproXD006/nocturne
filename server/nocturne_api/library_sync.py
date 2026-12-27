@@ -11,7 +11,7 @@ import time
 
 import database as nova_db
 
-from . import catalog
+from . import catalog, ownership
 from .db import connect
 from .ids import artist_entity, ensure_many
 from .mapping import albums_to_wire, artist_to_wire, tracks_to_wire
@@ -48,6 +48,7 @@ def _tracks(account_id: str) -> list[dict]:
         rows = [dict(r) for r in conn.execute("SELECT * FROM tracks ORDER BY title COLLATE NOCASE, rowid")]
     finally:
         conn.close()
+    rows = ownership.only_mine(account_id, rows)
     tracks = tracks_to_wire(rows)  # `liked` stays false: the truth is the `liked` list
     for row, track in zip(rows, tracks):
         track["addedAt"] = row["added_at"] or ""
@@ -76,7 +77,8 @@ def _artists(cat: catalog.Catalog) -> list[dict]:
 def answer(account_id: str, have: str) -> dict:
     """What this account is missing, given the version it already has."""
     # The version is read before the data: a change that lands meanwhile is downloaded next time.
-    library = _digest(FORMAT, nova_db.library_version(), int(time.time()) // _ART_PERIOD)
+    library = _digest(FORMAT, nova_db.library_version(), int(time.time()) // _ART_PERIOD,
+                      *filter(None, [ownership.digest(account_id)]))
     likes, liked = _likes(account_id)
     body: dict = {"version": f"{library}~{likes}"}
 
@@ -85,14 +87,14 @@ def answer(account_id: str, have: str) -> dict:
         total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
     finally:
         conn.close()
-    if total > MAX_TRACKS:
+    if total - len(ownership.hidden_from(account_id)) > MAX_TRACKS:
         body["tooBig"] = True
         return body
 
     parts = have.split("~")
     had_library, had_likes = parts if len(parts) == 2 else ("", "")
     if had_library != library:
-        cat = catalog.current()
+        cat = ownership.library(account_id)
         body.update(tracks=_tracks(account_id), albums=_albums(cat), artists=_artists(cat))
     if had_likes != likes:
         body["liked"] = liked

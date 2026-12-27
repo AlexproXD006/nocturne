@@ -50,7 +50,7 @@ export function LyricsHistoryDialog({ track, onClose, onReverted }: { track: { i
         {!versions && !error && <Spinner />}
         {versions?.length === 0 && <p className="text-sm text-fg-muted">{tr('lhist.empty')}</p>}
         {versions?.map((v) => (
-          <div key={v.id} className="flex items-center gap-3 rounded-xl bg-white/[0.05] px-3 py-2">
+          <div key={v.id} className="flex items-center gap-3 rounded-[14px] bg-white/[0.05] px-3 py-2">
             <div className="min-w-0 flex-1 text-sm">
               <p className="font-semibold">
                 {formatDateTime(v.at)}

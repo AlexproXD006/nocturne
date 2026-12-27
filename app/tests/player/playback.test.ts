@@ -116,3 +116,26 @@ describe('playback router', () => {
     expect(player.playTracks).not.toHaveBeenCalled()
   })
 })
+
+describe('listening together', () => {
+  it('leaves where the song is and what comes next to the host, not pause nor volume', () => {
+    const { player, connect } = setup(false)
+    const state = Object.assign(player, { seek: vi.fn(), previous: vi.fn(), setShuffle: vi.fn(), cycleRepeat: vi.fn() })
+    const led = vi.fn(() => true)
+    const pb = createPlayback({ player: { getState: () => state as never }, connect: { getState: () => connect as never }, led })
+    pb.next(); pb.previous(); pb.seek(3); pb.setShuffle(true); pb.cycleRepeat()
+    for (const fn of [state.next, state.previous, state.seek, state.setShuffle, state.cycleRepeat]) expect(fn).not.toHaveBeenCalled()
+    expect(led).toHaveBeenCalledTimes(5)
+    pb.toggle(); pb.setVolume(0.2)
+    expect(state.toggle).toHaveBeenCalledOnce()
+    expect(state.setVolume).toHaveBeenCalledWith(0.2)
+  })
+
+  it('does not get in the way of another device being controlled', () => {
+    const { connect, player } = setup(true)
+    const led = vi.fn(() => true)
+    createPlayback({ player: { getState: () => player as never }, connect: { getState: () => connect as never }, led }).next()
+    expect(led).not.toHaveBeenCalled()
+    expect(connect.remoteCommand).toHaveBeenCalledWith('next')
+  })
+})

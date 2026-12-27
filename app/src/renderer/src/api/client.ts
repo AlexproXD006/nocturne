@@ -5,6 +5,11 @@ import type { SessionEnd } from '../store/session'
 import type { NativeAuth } from '../platform/nativePlayerTypes'
 import type {
   ActivityItem,
+  AddedSong,
+  LibraryPrefs,
+  SongLogAction,
+  SongLogEntry,
+  SongScope,
   FriendsOverview,
   Person,
   Profile,
@@ -30,6 +35,8 @@ import type {
   Page,
   Playlist,
   PlaylistDetail,
+  PlaylistEditors,
+  OpenPlaylist,
   AddToPlaylistResult,
   AddToPlaylistOptions,
   PlaylistTrack,
@@ -96,6 +103,10 @@ import type {
   TrackClip,
   TrackPulse,
   TrackVideo,
+  TogetherInvite,
+  TogetherOverview,
+  TogetherReport,
+  TogetherRoom,
   Track,
   User
 } from './types'
@@ -581,6 +592,38 @@ export class ApiClient {
     return this.request('GET', `/v1/library/tracks/${encodeURIComponent(id)}`, { signal })
   }
 
+  /** Whose library a song is in and what I may do about it (capabilities.songScope, like the ones below). */
+  songScope(id: string, signal?: AbortSignal): Promise<SongScope> {
+    return this.request('GET', `/v1/library/songs/${encodeURIComponent(id)}/scope`, { signal })
+  }
+
+  /** Puts a song in everybody's library, or back only in those of the accounts that have it. */
+  setSongShared(id: string, shared: boolean): Promise<SongScope> {
+    return this.request('PUT', `/v1/library/songs/${encodeURIComponent(id)}/scope`, { body: { shared } })
+  }
+
+  addSongToLibrary(id: string): Promise<void> {
+    return this.request('PUT', `/v1/library/songs/${encodeURIComponent(id)}`)
+  }
+
+  /** Takes it out of my library, and its like. The file stays. */
+  removeSongFromLibrary(id: string): Promise<void> {
+    return this.request('DELETE', `/v1/library/songs/${encodeURIComponent(id)}`)
+  }
+
+  /** What I added, newest first. */
+  addedSongs(offset = 0, limit = 50, signal?: AbortSignal): Promise<Page<AddedSong>> {
+    return this.request('GET', '/v1/library/added', { signal, query: { offset, limit } })
+  }
+
+  libraryPrefs(signal?: AbortSignal): Promise<LibraryPrefs> {
+    return this.request('GET', '/v1/me/library', { signal })
+  }
+
+  saveLibraryPrefs(input: LibraryPrefs): Promise<LibraryPrefs> {
+    return this.request('PATCH', '/v1/me/library', { body: input })
+  }
+
   /** Up-to-date data of up to 500 library songs, in the order asked; the ones that are gone are left out. */
   lookupTracks(trackIds: string[], signal?: AbortSignal): Promise<{ items: Track[] }> {
     return this.request('POST', '/v1/library/tracks/lookup', { body: { trackIds }, signal })
@@ -814,6 +857,31 @@ export class ApiClient {
     return this.request('PUT', `/v1/playlists/${encodeURIComponent(id)}/follow`, { body: { on } })
   }
 
+  /** Lets every account of this server find a playlist (capabilities.openPlaylists), or no longer. */
+  setPlaylistOpen(id: string, on: boolean): Promise<Playlist> {
+    return this.request('PUT', `/v1/playlists/${encodeURIComponent(id)}/open`, { body: { on } })
+  }
+
+  /** The playlists open to everybody here, the latest first; mine are among them. */
+  openPlaylists(offset = 0, limit = 50, signal?: AbortSignal): Promise<Page<OpenPlaylist>> {
+    return this.request('GET', '/v1/playlists/open', { query: { offset, limit }, signal })
+  }
+
+  /** Who may change the songs of a playlist (capabilities.playlistEditors); only they and its owner may ask. */
+  playlistEditors(id: string, signal?: AbortSignal): Promise<PlaylistEditors> {
+    return this.request('GET', `/v1/playlists/${encodeURIComponent(id)}/editors`, { signal })
+  }
+
+  /** Lets a friend change the songs of my playlist. */
+  addPlaylistEditor(id: string, userId: string): Promise<void> {
+    return this.request('PUT', `/v1/playlists/${encodeURIComponent(id)}/editors/${encodeURIComponent(userId)}`)
+  }
+
+  /** Takes somebody out of my playlist, or me out of somebody else's. */
+  removePlaylistEditor(id: string, userId: string): Promise<void> {
+    return this.request('DELETE', `/v1/playlists/${encodeURIComponent(id)}/editors/${encodeURIComponent(userId)}`)
+  }
+
   /** Beat and bass map of a track (capabilities.trackPulse). */
   trackPulse(trackId: string, signal?: AbortSignal): Promise<TrackPulse> {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/pulse`, { signal })
@@ -1027,13 +1095,55 @@ export class ApiClient {
   /** Absolute SSE URL for a session's event stream, with a fresh access token in the
    *  query (EventSource cannot send an Authorization header). */
   /** `lastEventId`: the last event received, to be sent the commands that came after it. */
-  async connectEventsUrl(id: string, lastEventId?: string): Promise<string> {
+  connectEventsUrl(id: string, lastEventId?: string): Promise<string> {
+    return this.eventsUrl(`/v1/connect/sessions/${encodeURIComponent(id)}/events`, { last_event_id: lastEventId || undefined })
+  }
+
+  private async eventsUrl(path: string, query: Record<string, string | undefined> = {}): Promise<string> {
     let session = this.session()
     if (session.expiresAt - EXPIRY_SKEW_MS <= this.now()) session = await this.refresh()
-    return buildUrl(session.serverUrl, `/v1/connect/sessions/${encodeURIComponent(id)}/events`, {
-      access_token: session.accessToken,
-      last_event_id: lastEventId || undefined
-    })
+    return buildUrl(session.serverUrl, path, { access_token: session.accessToken, ...query })
+  }
+
+  // ---- Listening together (capabilities.listenTogether) -----------------
+
+  /** The group I am in and those that wait for me. */
+  together(signal?: AbortSignal): Promise<TogetherOverview> {
+    return this.request('GET', '/v1/together', { signal })
+  }
+
+  /** My own group; the one I have, if there is one. */
+  createTogether(): Promise<TogetherRoom> {
+    return this.request('POST', '/v1/together')
+  }
+
+  /** Whose group a link is of. */
+  togetherInvite(code: string, signal?: AbortSignal): Promise<TogetherInvite> {
+    return this.request('GET', `/v1/together/${encodeURIComponent(code)}`, { signal })
+  }
+
+  joinTogether(code: string): Promise<TogetherRoom> {
+    return this.request('POST', `/v1/together/${encodeURIComponent(code)}/join`)
+  }
+
+  leaveTogether(code: string): Promise<void> {
+    return this.request('POST', `/v1/together/${encodeURIComponent(code)}/leave`)
+  }
+
+  inviteTogether(code: string, userId: string): Promise<void> {
+    return this.request('POST', `/v1/together/${encodeURIComponent(code)}/invite`, { body: { userId } })
+  }
+
+  reportTogether(code: string, state: TogetherReport): Promise<void> {
+    return this.request('PUT', `/v1/together/${encodeURIComponent(code)}/state`, { body: state })
+  }
+
+  suggestTogether(code: string, trackId: string): Promise<void> {
+    return this.request('PUT', `/v1/together/${encodeURIComponent(code)}/suggest`, { body: { trackId } })
+  }
+
+  togetherEventsUrl(code: string): Promise<string> {
+    return this.eventsUrl(`/v1/together/${encodeURIComponent(code)}/events`)
   }
 
   // ---- Spotify import (capabilities.spotifyImport) ----------------------
@@ -1219,6 +1329,16 @@ export class ApiClient {
 
   adminCleanupUndo(target: { ids: string[] } | { batchId: string }): Promise<CleanupUndoResult> {
     return this.request('POST', '/v1/admin/cleanup/undo', { body: target, timeoutMs: CLEANUP_TIMEOUT_MS })
+  }
+
+  /** Who added, shared or took out each song, newest first (capabilities.songScope). */
+  adminSongLog(
+    opts: { q?: string; user?: string; action?: SongLogAction; offset?: number; limit?: number; signal?: AbortSignal } = {}
+  ): Promise<Page<SongLogEntry>> {
+    return this.request('GET', '/v1/admin/song-log', {
+      signal: opts.signal,
+      query: { offset: opts.offset ?? 0, limit: opts.limit ?? 50, user: opts.user, action: opts.action, q: opts.q }
+    })
   }
 
   adminUsers(signal?: AbortSignal): Promise<{ users: AdminUser[] }> {

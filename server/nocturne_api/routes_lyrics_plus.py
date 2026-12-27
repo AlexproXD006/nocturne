@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 import database as nova_db
 
-from . import lyrics_fts, lyrics_publish, lyrics_reports, lyrics_retry, lyrics_translate, ratelimit
+from . import lyrics_fts, lyrics_publish, lyrics_reports, lyrics_retry, lyrics_translate, ownership, ratelimit
 from .auth import require_user
 from .registration import require_trusted
 from .db import connect
@@ -94,7 +94,7 @@ def search_lyrics_items(q: str, limit: int, user_id: str) -> list[dict]:
     from .mapping import tracks_to_wire
     from .routes_library import _liked_set
     liked = _liked_set(user_id)
-    hits = lyrics_fts.search(q, limit)
+    hits = lyrics_fts.search(q, limit, ownership.hidden_from(user_id))
     wires = tracks_to_wire([h["track"] for h in hits], liked)
     return [{"track": wire, "snippet": h["snippet"], "lineStart": h["lineStart"]}
             for h, wire in zip(hits, wires)]

@@ -24,15 +24,15 @@ vi.mock('@/hooks/useNowPlaying', () => ({
   useNowPositionTick: () => h.pos
 }))
 vi.mock('@/hooks/useLyrics', () => ({ patchCachedOffset: vi.fn(), invalidateLyrics: vi.fn() }))
-vi.mock('@/lib/resource', () => ({ resources: { invalidate: vi.fn() } }))
+vi.mock('@/lib/resource', () => ({ resources: { invalidate: vi.fn(), onInvalidate: vi.fn() } }))
 vi.mock('@/services', async () => ({
   useConnect: Object.assign(() => undefined, { getState: () => ({ remote: null }) }),
   sendLike: vi.fn(),
   platform: {},
   api: h.api,
   playback: h.pb,
-  usePlayer: Object.assign(() => undefined, { getState: () => ({ status: h.status, duration: 100 }) }),
-  useSession: (sel: (s: unknown) => unknown) => sel({ server: { capabilities: h.caps } })
+  usePlayer: Object.assign(() => undefined, { getState: () => ({ status: h.status, duration: 100 }), subscribe: vi.fn() }),
+  useSession: Object.assign((sel: (s: unknown) => unknown) => sel({ server: { capabilities: h.caps } }), { subscribe: vi.fn() })
 }))
 
 const T = track('t1', { title: 'Paper Lanterns' })

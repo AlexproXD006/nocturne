@@ -16,7 +16,7 @@ function SongTile({ track, current, playing, onPlay }: { track: Track; current: 
   const { menu, open, close } = useMenu()
   return (
     <li
-      className="group -mx-2 flex h-16 items-center rounded-xl px-2 transition-colors focus-within:bg-white/[0.05] hover:bg-white/[0.05]"
+      className="group -mx-2 flex h-16 items-center rounded-[14px] px-2 transition-colors focus-within:bg-white/[0.05] hover:bg-white/[0.05]"
       onContextMenu={(e) => {
         e.preventDefault()
         open(e.clientX, e.clientY)

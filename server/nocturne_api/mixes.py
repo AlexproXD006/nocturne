@@ -322,11 +322,11 @@ def build_mood(rows: list[dict], *, lively: bool, plays: Counter, liked: set[str
 def _load(account: dict, now: datetime) -> dict:
     import database as nova_db
     from .db import connect
-    from . import playlists as pl
+    from . import ownership, playlists as pl
 
     conn = nova_db.connect()
     try:
-        tracks = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM tracks")}
+        tracks = {r["id"]: r for r in ownership.only_mine(account["id"], [dict(r) for r in conn.execute("SELECT * FROM tracks")])}
         visible = {row["id"] for row, _ in pl.visible_rows(account)}
         pls: dict[str, list[str]] = {}
         for r in conn.execute("SELECT playlist_id, track_id FROM playlist_tracks"):

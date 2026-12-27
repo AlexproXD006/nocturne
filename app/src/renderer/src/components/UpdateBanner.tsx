@@ -73,9 +73,9 @@ export function UpdateBanner(): ReactNode {
   }
 
   return (
-    <div className="update-banner relative z-20 shrink-0 px-3 pb-2 pt-2" role="status" data-testid="update-banner">
+    <div className="update-banner relative z-20 shrink-0 px-3 pb-2 pt-2 md:px-2" role="status" data-testid="update-banner">
       <BannerFlag />
-      <div className="update-pill relative flex min-h-12 items-center gap-2 overflow-hidden rounded-full border border-line bg-ink-900/90 py-1.5 pl-4 pr-1.5 text-sm shadow-lg">
+      <div className="update-pill relative flex min-h-12 items-center gap-2 overflow-hidden rounded-full bg-ink-800 py-1.5 pl-4 pr-1.5 text-sm">
         {phase === 'downloading' && (
           <div
             className="absolute inset-x-0 bottom-0 h-[3px] bg-accent/25"
@@ -100,9 +100,9 @@ export function UpdateBanner(): ReactNode {
             type="button"
             onClick={() => void start()}
             data-testid="update-action"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-3.5 py-2 font-semibold text-ink-950 hover:opacity-90"
+            className="btn btn-main btn-small"
           >
-            <Download className="h-4 w-4" /> {action}
+            <Download /> {action}
           </button>
         )}
         {!busy && <button

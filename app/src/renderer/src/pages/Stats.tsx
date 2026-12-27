@@ -68,7 +68,7 @@ function Row({ rank, images, round, title, subtitle, plays, minutes, onOpen }: {
         type="button"
         onClick={onOpen}
         disabled={!onOpen}
-        className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-xl p-2 text-left transition-colors enabled:hover:bg-white/[0.07]"
+        className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-[14px] p-2 text-left transition-colors enabled:hover:bg-white/[0.07]"
       >
         <span className="w-6 shrink-0 text-sm font-semibold text-fg-subtle tabular-nums">{rank}</span>
         <Artwork images={images} size={48} round={round} className="h-12 w-12 shrink-0" />

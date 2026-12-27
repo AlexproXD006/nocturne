@@ -65,7 +65,7 @@ export function useSections(): Section[] {
 }
 
 export function isActive(current: Route, target: Route): boolean {
-  if (target.name === 'library') return ['library', 'liked', 'genre', 'downloads'].includes(current.name)
+  if (target.name === 'library') return ['library', 'liked', 'genre', 'downloads', 'openPlaylists'].includes(current.name)
   if (target.name === 'friends') return ['friends', 'profile', 'privacy'].includes(current.name)
   return current.name === target.name
 }
@@ -108,10 +108,10 @@ export function AccountButton({ named = false, className }: { /** With the name 
           if (named) open(r.left, r.top - 8)
           else open(r.right - 210, r.bottom + 8)
         }}
-        className={cx('no-drag flex shrink-0 items-center transition active:scale-[0.98]', named ? 'h-14 w-full gap-3 rounded-xl px-3 text-left hover:bg-white/[0.06]' : 'rounded-full', className)}
+        className={cx('no-drag flex shrink-0 items-center transition active:scale-[0.98]', named ? 'h-14 w-full gap-3 rounded-[14px] px-3 text-left hover:bg-white/[0.06]' : 'rounded-full', className)}
       >
         <UserAvatar user={user} size={40} className={named ? 'h-10 w-10 text-base' : 'h-9 w-9 text-sm'} />
-        {named && <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>}
+        {named && <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{name}</span>}
         {named && <ChevronsUpDown className="h-4 w-4 shrink-0 text-fg-subtle" aria-hidden />}
       </button>
       {menu && (
@@ -142,11 +142,11 @@ function SideList({ art, name, count, smart, active, onClick }: { art: ReactNode
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={cx('flex h-14 w-full items-center gap-3 rounded-xl px-3 text-left transition-colors', active ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]')}
+      className={cx('flex h-14 w-full items-center gap-3 rounded-[14px] px-3 text-left transition-colors', active ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]')}
     >
       {art}
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-sm font-semibold">
+        <span className="flex items-center gap-1.5 text-[15px] font-semibold">
           <span className="truncate">{name}</span>
           {smart && <SmartMark />}
         </span>
@@ -170,7 +170,7 @@ export function Sidebar(): ReactNode {
   const playlists = useResource('library:playlists:sidebar', (signal) => api.libraryPlaylists(0, 50, signal))
   return (
     <aside className="hidden w-[248px] shrink-0 flex-col gap-2 p-2 pr-0 md:flex" aria-label={t('nav.main')}>
-      <nav className="g-panel rounded-2xl bg-ink-900 p-2">
+      <nav className="g-panel bg-ink-900 p-2">
         <div className="mb-2 flex h-12 items-center gap-2.5 pr-1 pl-3">
           <Logo className="h-7 w-7" />
           <span className="flex-1 text-lg font-bold tracking-tight">Nocturne</span>
@@ -190,7 +190,7 @@ export function Sidebar(): ReactNode {
               onClick={() => go(r)}
               aria-current={active ? 'page' : undefined}
               className={cx(
-                'flex h-11 w-full items-center gap-3.5 rounded-xl px-3 text-[15px] font-semibold transition-colors',
+                'flex h-11 w-full items-center gap-3.5 rounded-[14px] px-3 text-[15px] font-semibold transition-colors',
                 active ? 'bg-white/[0.08] text-fg' : 'text-fg-muted hover:bg-white/[0.04] hover:text-fg'
               )}
             >
@@ -201,19 +201,19 @@ export function Sidebar(): ReactNode {
           )
         })}
       </nav>
-      <div className="g-panel flex min-h-0 flex-1 flex-col rounded-2xl bg-ink-900 p-2">
+      <div className="g-panel flex min-h-0 flex-1 flex-col bg-ink-900 p-2">
         <div className="flex h-11 shrink-0 items-center justify-between pr-1 pl-3">
           <h2 className="text-[15px] font-bold tracking-tight">{t('nav.yourLists')}</h2>
           {canCreate && (
-            <IconButton label={t('plui.new')} size="sm" onClick={() => setCreating(true)}>
-              <Plus className="h-5 w-5" />
-            </IconButton>
+            <button type="button" aria-label={t('plui.new')} title={t('plui.new')} onClick={() => setCreating(true)} className="btn btn-quiet btn-small btn-icon">
+              <Plus />
+            </button>
           )}
         </div>
         <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto">
           <SideList
             art={
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-ink-950">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-accent text-ink-950">
                 <Heart className="h-[18px] w-[18px]" fill="currentColor" />
               </span>
             }
@@ -224,7 +224,7 @@ export function Sidebar(): ReactNode {
           {playlists.data?.items.map((p) => (
             <SideList
               key={p.id}
-              art={<Artwork images={p.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-lg" />}
+              art={<Artwork images={p.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-[10px]" />}
               name={p.name}
               count={p.trackCount}
               smart={p.smart}
@@ -309,7 +309,7 @@ export function Toasts(): ReactNode {
           <div
             key={t.id}
             className={cx(
-              'fade-up g-toast pointer-events-auto flex max-w-md items-center gap-1 rounded-lg py-1 pr-1 pl-4 text-sm font-medium shadow-2xl shadow-black/50',
+              'fade-up g-toast pointer-events-auto flex max-w-md items-center gap-1 py-1 pr-1 pl-5 text-sm font-medium shadow-2xl shadow-black/50',
               t.tone === 'error' ? 'g-toast-error bg-[#3a1d22] text-[#ffd5d5]' : 'bg-fg text-ink-950'
             )}
           >
@@ -323,7 +323,7 @@ export function Toasts(): ReactNode {
                 dismiss(t.id)
                 run()
               }}
-              className="min-h-9 shrink-0 rounded-md px-3 font-bold underline underline-offset-2 hover:bg-black/10 focus-visible:bg-black/10"
+              className="min-h-11 shrink-0 rounded-full px-4 font-bold hover:bg-black/10 md:min-h-9 focus-visible:bg-black/10"
             >
               {t.action.label}
             </button>
@@ -333,7 +333,7 @@ export function Toasts(): ReactNode {
             key={t.id}
             onClick={() => dismiss(t.id)}
             className={cx(
-              'fade-up g-toast pointer-events-auto max-w-md rounded-lg px-4 py-2.5 text-sm font-medium shadow-2xl shadow-black/50',
+              'fade-up g-toast pointer-events-auto min-h-11 max-w-md px-5 py-2.5 text-sm font-medium shadow-2xl shadow-black/50',
               t.tone === 'error' ? 'g-toast-error bg-[#3a1d22] text-[#ffd5d5]' : 'bg-fg text-ink-950'
             )}
           >

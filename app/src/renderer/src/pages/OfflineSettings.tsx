@@ -65,7 +65,7 @@ export function OfflineSettingsRows(): ReactNode {
         <button
           type="button"
           onClick={() => void useOffline.getState().clearCache().then(() => useUi.getState().toast(tr('set.cacheCleared')))}
-          className="no-drag inline-flex h-10 items-center gap-2 rounded-full bg-white/[0.08] px-5 text-sm font-semibold transition hover:bg-white/[0.14]"
+          className="no-drag btn btn-quiet"
         >
           <Trash2 className="h-4 w-4" /> {tr('set.clearCache')}
         </button>
@@ -96,7 +96,7 @@ export function OfflineSettingsRows(): ReactNode {
         <button
           type="button"
           onClick={() => go({ name: 'downloads' })}
-          className="no-drag inline-flex h-10 items-center gap-2 rounded-full bg-white/[0.08] px-5 text-sm font-semibold transition hover:bg-white/[0.14]"
+          className="no-drag btn btn-quiet"
         >
           <ArrowDownToLine className="h-4 w-4" /> {tr('dl.nav')}
         </button>

@@ -1,7 +1,9 @@
 """
 /v1/library/playlists, /v1/playlists/* — read + write API for playlists.
 
-Visibility/ownership rules live in nocturne_api/playlists.py.
+Visibility/ownership rules live in nocturne_api/playlists.py: `_load` applies them. Changing the songs takes
+`edit=True` (owner, editors, admins); the playlist itself, `manage=True` (owner and admins).
+Opening a playlist and choosing its editors: routes_social.py.
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ from pydantic import BaseModel
 
 from .auth import require_user
 from .mapping import tracks_to_wire
+from . import playlist_access
 from . import playlists as pl
 from . import smart_playlists as smart
 from . import social
@@ -47,7 +50,7 @@ def _clean_rules(rules: Any) -> dict:
         raise _err(400, "bad_rules", str(exc))
 
 
-def _load(playlist_id: str, account: dict, *, edit: bool = False) -> tuple[dict, Optional[dict]]:
+def _load(playlist_id: str, account: dict, *, edit: bool = False, manage: bool = False) -> tuple[dict, Optional[dict]]:
     if smart.is_smart(playlist_id):  # whatever gets here would change its songs or share it
         _smart(playlist_id, account)
         raise _err(409, "smart_playlist", "A smart playlist fills itself: its songs can't be changed or shared.")
@@ -57,7 +60,7 @@ def _load(playlist_id: str, account: dict, *, edit: bool = False) -> tuple[dict,
     meta = pl.get_meta(playlist_id)
     if not pl.can_view(account, meta) and not pl.share_tokens([playlist_id]) and not social.shown_to(account["id"], playlist_id):
         raise _not_found()  # someone else's private playlist: don't reveal it exists
-    if edit and not pl.can_edit(account, meta):
+    if (edit and not pl.can_edit(account, meta)) or (manage and not pl.can_manage(account, meta)):
         raise _err(403, "forbidden", "You can't edit this playlist.")
     return row, meta
 
@@ -70,8 +73,10 @@ def _detail(playlist_id: str, account: dict) -> dict:
     liked = _liked_set(account["id"])
     tracks = nova_db.get_playlist_tracks(playlist_id)
     added = {e: at for e, _, at in pl.playlist_entries_full(playlist_id)}
+    by = playlist_access.credited(playlist_id, pl.owner_of(meta), account["id"], [t["entry_id"] for t in tracks])
     obj["tracks"] = [dict(wire, entryId=t["entry_id"],
-                          **({"addedAt": added[t["entry_id"]]} if added.get(t["entry_id"]) else {}))
+                          **({"addedAt": added[t["entry_id"]]} if added.get(t["entry_id"]) else {}),
+                          **({"addedBy": by[t["entry_id"]]} if t["entry_id"] in by else {}))
                      for t, wire in zip(tracks, tracks_to_wire(tracks, liked))]
     obj["trackCount"] = len(tracks)
     return obj
@@ -120,6 +125,16 @@ async def list_playlists(
     account: dict = Depends(require_user),
 ):
     items, total = await asyncio.to_thread(pl.list_wire, account, offset, limit)
+    return {"items": items, "offset": offset, "limit": limit, "total": total}
+
+
+@router.get("/playlists/open")
+async def open_playlists(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    account: dict = Depends(require_user),
+):
+    items, total = await asyncio.to_thread(pl.open_wire, account, offset, limit)
     return {"items": items, "offset": offset, "limit": limit, "total": total}
 
 
@@ -204,7 +219,7 @@ async def update_playlist(playlist_id: str, body: PatchBody, account: dict = Dep
             description=_clean_description(body.description), set_description="description" in fields,
             rules=_clean_rules(body.rules) if "rules" in fields else None)
         return (await asyncio.to_thread(smart.summaries, account, [_smart(playlist_id, account)]))[0]
-    _load(playlist_id, account, edit=True)
+    _load(playlist_id, account, manage=True)
     if "name" in fields:
         await asyncio.to_thread(pl.rename, playlist_id, _clean_name(body.name))
     if "description" in fields:
@@ -221,7 +236,7 @@ async def delete_playlist(playlist_id: str, account: dict = Depends(require_user
         _smart(playlist_id, account)
         await asyncio.to_thread(smart.delete, playlist_id, account["id"])
         return Response(status_code=204)
-    _load(playlist_id, account, edit=True)
+    _load(playlist_id, account, manage=True)
     await asyncio.to_thread(pl.delete, playlist_id)
     return Response(status_code=204)
 
@@ -231,7 +246,7 @@ async def add_tracks(playlist_id: str, body: AddTracksBody, account: dict = Depe
     _load(playlist_id, account, edit=True)
     ids = _clean_ids(body.trackIds, required=True)
     added, skipped = await asyncio.to_thread(pl.append_tracks, playlist_id, ids,
-                                             bool(body.allowDuplicates))
+                                             bool(body.allowDuplicates), account["id"])
     pl.touch(playlist_id)
     return {
         "added": added,
@@ -253,8 +268,7 @@ async def remove_entry(playlist_id: str, entry_id: str, account: dict = Depends(
 @router.delete("/playlists/{playlist_id}/tracks/{track_id}", status_code=204)
 async def remove_track(playlist_id: str, track_id: str, account: dict = Depends(require_user)):
     _load(playlist_id, account, edit=True)
-    if track_id in pl.playlist_track_ids(playlist_id):
-        await asyncio.to_thread(nova_db.remove_track_from_playlist, playlist_id, track_id)
+    if await asyncio.to_thread(pl.remove_track, playlist_id, track_id):
         pl.touch(playlist_id)
     return Response(status_code=204)
 

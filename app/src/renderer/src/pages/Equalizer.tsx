@@ -88,7 +88,7 @@ function NameDialog({
             type="button"
             onClick={() => void submit()}
             disabled={!clean || busy}
-            className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-ink-950 disabled:opacity-50"
+            className="btn btn-main"
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" />} {confirm}
           </button>
@@ -105,7 +105,7 @@ function NameDialog({
           value={name}
           maxLength={MAX_NAME}
           onChange={(e) => setName(e.currentTarget.value)}
-          className="min-h-11 w-full rounded-xl border border-line bg-ink-800 px-3 text-[15px] outline-none focus:border-accent/70"
+          className="input"
         />
         {error && (
           <p role="alert" className="mt-2 text-sm text-red-400">
@@ -164,7 +164,7 @@ export function EqualizerPage(): ReactNode {
           {onIos() && ` ${tr('eq.iosLocked')}`}
         </p>
 
-        <section className="g-card eq-card mb-6 rounded-2xl bg-white/[0.035] p-4 sm:p-5 fade-up">
+        <section className="g-card eq-card mb-6 bg-white/[0.035] p-4 sm:p-5 fade-up">
           <EqCurve gains={eq.gains} disabled={!eq.enabled} onChange={eq.setGain} />
 
           <div className={cx('mt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-5', !eq.enabled && 'opacity-50')}>
@@ -205,14 +205,14 @@ export function EqualizerPage(): ReactNode {
             </div>
           </div>
           {risk && eq.enabled && (
-            <p role="alert" className="eq-warn mt-3 rounded-lg bg-amber-400/10 px-3 py-2 text-sm text-amber-300">
+            <p role="alert" className="eq-warn mt-3 rounded-[14px] bg-amber-400/10 px-3 py-2 text-sm text-amber-300">
               {tr('eq.clipping', { db: margin.toFixed(1) })}
             </p>
           )}
           {eq.unsynced && eq.synced === false && <p className="mt-3 text-xs text-fg-muted">{tr('eq.offline')}</p>}
         </section>
 
-        <section className="g-card mb-6 rounded-2xl bg-white/[0.035] p-4 sm:p-5 fade-up">
+        <section className="g-card mb-6 bg-white/[0.035] p-4 sm:p-5 fade-up">
           <h2 className="mb-3 text-lg font-bold tracking-tight">{tr('eq.presets')}</h2>
           <div role="radiogroup" aria-label={tr('eq.presets')} className="flex flex-wrap gap-2">
             {BUILTIN_PRESETS.map((p) => (
@@ -241,23 +241,23 @@ export function EqualizerPage(): ReactNode {
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'save' })} className="eq-act inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-sm font-medium hover:bg-white/[0.14] disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'save' })} className="eq-act btn btn-quiet btn-small">
               <Save className="h-4 w-4" /> {tr('eq.saveAs')}
             </button>
             {selectedCustom && dirty && (
-              <button type="button" disabled={busy} onClick={() => void run((s) => s.updatePreset(selectedCustom.id), tr('eq.saved'))} className="eq-act inline-flex min-h-9 items-center gap-1.5 rounded-full bg-accent px-3.5 text-sm font-semibold text-ink-950 disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => void run((s) => s.updatePreset(selectedCustom.id), tr('eq.saved'))} className="eq-act btn btn-main btn-small">
                 <Save className="h-4 w-4" /> {tr('eq.saveChanges')}
               </button>
             )}
             {selectedCustom && (
               <>
-                <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'rename', preset: selectedCustom })} className="eq-act inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-sm font-medium hover:bg-white/[0.14] disabled:opacity-50">
+                <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'rename', preset: selectedCustom })} className="eq-act btn btn-quiet btn-small">
                   <Pencil className="h-4 w-4" /> {tr('eq.rename')}
                 </button>
-                <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'duplicate', preset: selectedCustom })} className="eq-act inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-sm font-medium hover:bg-white/[0.14] disabled:opacity-50">
+                <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'duplicate', preset: selectedCustom })} className="eq-act btn btn-quiet btn-small">
                   <Copy className="h-4 w-4" /> {tr('eq.duplicate')}
                 </button>
-                <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'delete', preset: selectedCustom })} className="eq-act inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/[0.08] px-3.5 text-sm font-medium text-red-300 hover:bg-red-400/15 disabled:opacity-50">
+                <button type="button" disabled={busy} onClick={() => setDialog({ kind: 'delete', preset: selectedCustom })} className="eq-act btn btn-quiet btn-small !text-red-300">
                   <Trash2 className="h-4 w-4" /> {tr('eq.delete')}
                 </button>
               </>

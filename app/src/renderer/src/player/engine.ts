@@ -641,6 +641,17 @@ export class AudioEngine {
     this.events.onTime?.(this.currentTime, d)
   }
 
+  /** Not during a mix, which has its own speeds, nor while the stem mixer follows this song. */
+  get canSetRate(): boolean {
+    return !this.transitioning && !this.mixing
+  }
+
+  /** A little faster or slower, to stay in time with others. */
+  setRate(rate: number): void {
+    const { el } = this.deck()
+    if ((rate === 1 ? !this.transitioning : this.canSetRate) && el.playbackRate !== rate) el.playbackRate = rate
+  }
+
   setVolume(v: number): void {
     if (!Number.isFinite(v)) return
     this.volume = Math.min(1, Math.max(0, v))

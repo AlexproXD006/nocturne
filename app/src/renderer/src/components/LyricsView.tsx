@@ -436,14 +436,14 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           role="group"
           aria-label={tr('lyr.offsetGroup')}
           {...auto.controlProps}
-          className={cx(ctlCls, 'pointer-events-auto inline-flex shrink-0 items-center @max-md:self-start gap-0.5 rounded-full bg-ink-800/95 px-1 py-1 text-xs text-fg-muted shadow-lg shadow-black/30 backdrop-blur')}
+          className={cx(ctlCls, 'lyr-ctl pointer-events-auto inline-flex shrink-0 items-center @max-md:self-start rounded-full text-[13px]')}
         >
           <button
             type="button"
             aria-label={tr('lyr.earlierLabel')}
             title={tr('lyr.earlier')}
             onClick={() => nudge(-OFFSET_STEP_MS)}
-            className="h-7 rounded-full px-2 font-semibold tabular-nums transition-colors hover:bg-white/10 hover:text-fg active:scale-95"
+            className="h-11 rounded-full px-3 font-semibold tabular-nums transition-colors hover:bg-white/10 active:scale-95 md:h-10"
           >
             {formatOffset(-OFFSET_STEP_MS)}
           </button>
@@ -455,7 +455,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
             aria-label={tr('lyr.laterLabel')}
             title={tr('lyr.later')}
             onClick={() => nudge(OFFSET_STEP_MS)}
-            className="h-7 rounded-full px-2 font-semibold tabular-nums transition-colors hover:bg-white/10 hover:text-fg active:scale-95"
+            className="h-11 rounded-full px-3 font-semibold tabular-nums transition-colors hover:bg-white/10 active:scale-95 md:h-10"
           >
             {formatOffset(OFFSET_STEP_MS)}
           </button>
@@ -465,7 +465,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
             title={tr('lyr.resetTitle')}
             disabled={offsetMs === 0}
             onClick={reset}
-            className="h-7 rounded-full px-2 font-semibold text-fg/85 transition-colors hover:bg-white/10 hover:text-fg disabled:text-fg-muted disabled:opacity-80 disabled:hover:bg-transparent"
+            className="h-11 rounded-full px-3 font-semibold transition-colors hover:bg-white/10 disabled:text-fg-muted disabled:hover:bg-transparent md:h-10"
           >
             {tr('lyr.reset')}
           </button>
@@ -485,7 +485,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
             moreMenu.open(r.left, r.bottom + 6)
           }}
           {...auto.controlProps}
-          className={cx(ctlCls, 'pointer-events-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
+          className={cx(ctlCls, 'lyr-ctl btn btn-icon pointer-events-auto active:scale-95')}
         >
           <MoreVertical className="h-5 w-5" />
         </button>
@@ -498,7 +498,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           title={tr('lyr.edit')}
           onClick={() => useLyricsEditor.getState().open(track!)}
           {...auto.controlProps}
-          className={cx(ctlCls, 'pointer-events-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
+          className={cx(ctlCls, 'lyr-ctl btn btn-icon pointer-events-auto active:scale-95')}
         >
           <Pencil className="h-5 w-5" />
         </button>
@@ -511,7 +511,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           title={tr('lyr.share')}
           onClick={startSelecting}
           {...auto.controlProps}
-          className={cx(ctlCls, 'pointer-events-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-800/95 text-fg-muted shadow-lg shadow-black/30 backdrop-blur transition-colors hover:bg-ink-700/80 hover:text-fg active:scale-95')}
+          className={cx(ctlCls, 'lyr-ctl btn btn-icon pointer-events-auto active:scale-95')}
         >
           <Share2 className="h-5 w-5" />
         </button>
@@ -523,7 +523,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
           <div
             role={trans.status === 'error' ? 'alert' : 'status'}
-            className="pointer-events-auto inline-flex items-center gap-3 rounded-full bg-ink-800/95 px-4 py-2 text-sm text-fg-muted shadow-lg shadow-black/30 backdrop-blur"
+            className="lyr-ctl pointer-events-auto inline-flex min-h-11 items-center gap-3 rounded-[22px] px-4 py-2 text-sm"
           >
             {trans.status === 'loading' ? (
               <>
@@ -560,42 +560,32 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
 
 
       {selecting && (
-        <div
-          className={cx(
-            'pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 bg-gradient-to-b to-transparent px-3 pb-8 pt-3',
-            // Over the fullscreen player's translucent backdrop a solid surface colour reads as a hard-edged box.
-            big ? 'from-black/45' : 'from-ink-900/95'
-          )}
-        >
-          <button
-            type="button"
-            aria-label={tr('lyr.exitSelect')}
-            onClick={stopSelecting}
-            className="no-drag pointer-events-auto inline-flex h-9 w-9 items-center justify-center rounded-full bg-ink-800/80 text-fg-muted backdrop-blur hover:text-fg active:scale-95"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <span className="pointer-events-auto text-sm font-medium text-fg-muted" aria-live="polite">
-            {tr('lyr.tapLines')} · <span className="text-fg">{selected.length}/{MAX_SHARE_LINES}</span>
-          </span>
-          <span className="h-9 w-9" aria-hidden />
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center">
+          <div className="lyr-ctl pointer-events-auto flex items-center gap-1 rounded-full pr-5">
+            <button
+              type="button"
+              aria-label={tr('lyr.exitSelect')}
+              onClick={stopSelecting}
+              className="no-drag inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10 active:scale-95"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <span className="text-sm font-medium" aria-live="polite">
+              {tr('lyr.tapLines')} · <span className="font-semibold tabular-nums">{selected.length}/{MAX_SHARE_LINES}</span>
+            </span>
+          </div>
         </div>
       )}
 
       {selecting && selected.length >= 1 && (
-        <div
-          className={cx(
-            'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t to-transparent px-4 pb-5 pt-10',
-            big ? 'from-black/45' : 'from-ink-900/95'
-          )}
-        >
+        <div className="pointer-events-none absolute inset-x-4 bottom-5 z-20 flex justify-center">
           <button
             type="button"
             aria-label={tr('lyr.createLabel', { count: selected.length })}
             onClick={() => setCardOpen(true)}
-            className="no-drag pointer-events-auto inline-flex items-center gap-2 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-ink-950 shadow-lg shadow-black/40 transition-transform active:scale-95"
+            className="btn btn-main no-drag pointer-events-auto !h-12 !px-6 active:scale-95"
           >
-            <Share2 className="h-4 w-4" /> {tr('lyr.create')}
+            <Share2 /> {tr('lyr.create')}
           </button>
         </div>
       )}

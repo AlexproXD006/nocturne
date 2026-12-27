@@ -45,7 +45,7 @@ export function ThemeMock({ variant, selected, className }: { variant: MockVaria
   const island: CSSProperties = { background: m.island, border: `1px solid ${m.line}`, borderRadius: 4, position: 'absolute' }
   const bar = (w: string, o = 0.5): CSSProperties => ({ height: 2, width: w, borderRadius: 2, background: m.text, opacity: o })
   return (
-    <span aria-hidden className={cx('relative block h-[4.25rem] w-full overflow-hidden rounded-lg ring-1 ring-inset ring-white/10', selected && 'ring-2 ring-accent', className)} style={{ background: m.bg }}>
+    <span aria-hidden className={cx('relative block h-[4.25rem] w-full overflow-hidden rounded-[10px] ring-1 ring-inset ring-white/10', selected && 'ring-2 ring-accent', className)} style={{ background: m.bg }}>
       <span style={{ ...island, left: 3, top: 3, bottom: 15, width: '24%' }}>
         <span className="absolute inset-x-1 top-1.5 flex flex-col gap-1">
           <span style={bar('70%', 0.35)} />
@@ -122,11 +122,11 @@ export function ClearGlassPanel(): ReactNode {
                 aria-label={tr(w.labelKey)}
                 title={tr(w.labelKey)}
                 onClick={() => updateClear({ wallpaper: w.id })}
-                className="group flex flex-col items-center gap-1 rounded-xl p-1 text-center"
+                className="group flex flex-col items-center gap-1 rounded-[14px] p-1 text-center"
               >
                 <span
                   aria-hidden
-                  className={cx('relative block h-11 w-full overflow-hidden rounded-lg ring-1 ring-inset ring-white/10', selected && 'ring-2 ring-accent')}
+                  className={cx('relative block h-11 w-full overflow-hidden rounded-[10px] ring-1 ring-inset ring-white/10', selected && 'ring-2 ring-accent')}
                   style={w.css ? { background: w.css, backgroundSize: 'cover' } : { background: 'linear-gradient(135deg, rgb(var(--accent-rgb) / 0.8), #20202a 70%)' }}
                 >
                   {selected && (

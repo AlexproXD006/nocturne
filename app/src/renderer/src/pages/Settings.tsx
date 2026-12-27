@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Check, Download, LogOut, RotateCw, ShieldAlert, ShieldCheck, Smartphone, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronDown, Download, LogOut, RotateCw, ShieldAlert, ShieldCheck, Smartphone, SlidersHorizontal } from 'lucide-react'
 import { platform, useSession } from '../services'
 import { isAdmin } from '../store/session'
 import { useNav } from '../store/nav'
@@ -20,12 +20,14 @@ import { SpotifySettings, useSpotifyImportEnabled } from '../components/Spotify'
 import { ListenBrainzSettings, useListenBrainzEnabled } from '../components/ListenBrainz'
 import { OtherAppsSettings, useOtherAppsEnabled } from '../components/OtherApps'
 import { onIos } from '../lib/ios'
+import { useSongScopeEnabled } from '../hooks/useSongScopeEnabled'
 import { isPrerelease } from '../lib/version'
 import { Row, Segmented, Toggle } from './SettingsControls'
 import { AdaptiveSettingsPanel } from './AdaptiveSettings'
 import { ClearGlassPanel } from './ClearGlassSettings'
 import { ThemePicker } from './ThemePicker'
 import { OfflineSettingsRows } from './OfflineSettings'
+import { LibrarySettingsRows } from './LibrarySettings'
 import { useT, type MessageKey } from '../i18n'
 
 function DiagnosticsSection(): ReactNode {
@@ -41,7 +43,7 @@ function DiagnosticsSection(): ReactNode {
             setBusy(true)
             void sendDiagnosticLog(tr('set.diagSent'), tr('set.diagFailed')).finally(() => setBusy(false))
           }}
-          className="no-drag inline-flex h-10 items-center gap-2 rounded-full bg-white/[0.08] px-5 text-sm font-semibold transition hover:bg-white/[0.14] disabled:opacity-40"
+          className="no-drag btn btn-quiet"
         >
           {tr('set.diagSend')}
         </button>
@@ -52,7 +54,7 @@ function DiagnosticsSection(): ReactNode {
 
 function Section({ title, children }: { title: string; children: ReactNode }): ReactNode {
   return (
-    <section data-title={title} className="g-card fade-up mb-4 scroll-mt-[calc(var(--stick)+16px)] rounded-[20px] bg-white/[0.055] p-5 md:px-6">
+    <section data-title={title} className="g-card fade-up mb-4 scroll-mt-[calc(var(--stick)+16px)] bg-white/[0.055] p-5 md:px-6">
       <h2 className="mb-4 text-lg font-bold tracking-tight">{title}</h2>
       <div className="space-y-5">{children}</div>
     </section>
@@ -69,13 +71,42 @@ function SectionIndex({ sections }: { sections: RefObject<HTMLDivElement | null>
     const now = all().map((s) => s.dataset.title!)
     if (now.join() !== titles.join()) setTitles(now)
   })
+  const [current, setCurrent] = useState(0)
+  /** The last one chosen here. The page may end before its section reaches the top. */
+  const chosen = useRef<number | null>(null)
+  useEffect(() => {
+    const page = sections.current?.closest('.page')
+    if (!page) return
+    const mark = (): void => {
+      const atEnd = page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 2
+      const line = page.getBoundingClientRect().top + page.clientHeight * 0.25
+      const passed = all().filter((s) => s.getBoundingClientRect().top <= line).length - 1
+      setCurrent(atEnd ? (chosen.current ?? all().length - 1) : Math.max(0, passed))
+    }
+    const forget = (): void => {
+      chosen.current = null
+    }
+    mark()
+    page.addEventListener('scroll', mark, { passive: true })
+    page.addEventListener('wheel', forget, { passive: true })
+    page.addEventListener('touchmove', forget, { passive: true })
+    return () => {
+      page.removeEventListener('scroll', mark)
+      page.removeEventListener('wheel', forget)
+      page.removeEventListener('touchmove', forget)
+    }
+  }, [sections])
   return (
     <nav aria-label={tr('set.title')} className="set-index">
       {titles.map((title, i) => (
         <button
           key={title}
           type="button"
-          onClick={() => all()[i]?.scrollIntoView({ behavior: prefersReducedMotion(useSettings.getState().motion) ? 'auto' : 'smooth', block: 'start' })}
+          aria-current={i === current ? 'true' : undefined}
+          onClick={() => {
+            chosen.current = i
+            all()[i]?.scrollIntoView({ behavior: prefersReducedMotion(useSettings.getState().motion) ? 'auto' : 'smooth', block: 'start' })
+          }}
         >
           {title}
         </button>
@@ -158,7 +189,7 @@ function SecurityStatus(): ReactNode {
   const secure = state === 'secure'
   const Icon = secure ? ShieldCheck : ShieldAlert
   return (
-    <div className={cx('flex items-start gap-3 rounded-xl p-3.5 text-sm', secure ? 'bg-white/[0.04]' : 'bg-[#3a2a1d] text-[#ffe2c2]')}>
+    <div className={cx('flex items-start gap-3 rounded-[14px] p-3.5 text-sm', secure ? 'bg-white/[0.04]' : 'bg-[#3a2a1d] text-[#ffe2c2]')}>
       <Icon className={cx('mt-0.5 h-5 w-5 shrink-0', secure ? 'text-accent' : 'text-[#ffb870]')} />
       <p>
         {secure
@@ -191,7 +222,7 @@ function UpdatesSection(): ReactNode {
           <button
             type="button"
             onClick={() => void platform.openExternal(downloadUrl)}
-            className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-ink-950 hover:opacity-90"
+            className="btn btn-main"
           >
             <Download className="h-4 w-4" /> {tr('set.updateNow')}
           </button>
@@ -200,7 +231,7 @@ function UpdatesSection(): ReactNode {
             type="button"
             disabled={checking}
             onClick={() => void check()}
-            className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2 text-sm font-semibold hover:bg-white/[0.14] disabled:opacity-50"
+            className="btn btn-quiet"
           >
             <RotateCw className={cx('h-4 w-4', checking && 'animate-spin')} /> {checking ? tr('set.checking') : tr('set.checkUpdates')}
           </button>
@@ -227,6 +258,7 @@ export function SettingsPage(): ReactNode {
   const sound = useSession((s) => s.server?.capabilities?.sound === true)
   const listenbrainz = useListenBrainzEnabled()
   const otherApps = useOtherAppsEnabled()
+  const ownLibrary = useSongScopeEnabled()
   const go = useNav((s) => s.go)
   const [signingOut, setSigningOut] = useState(false)
   const sections = useRef<HTMLDivElement>(null)
@@ -290,7 +322,7 @@ export function SettingsPage(): ReactNode {
             <button
               type="button"
               onClick={() => go({ name: 'equalizer' })}
-              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2 text-sm font-semibold hover:bg-white/[0.14]"
+              className="btn btn-quiet"
             >
               <SlidersHorizontal className="h-4 w-4" /> {tr('set.eqOpen')}
             </button>
@@ -299,12 +331,14 @@ export function SettingsPage(): ReactNode {
 
         <Section title={tr('set.language')}>
           <Row label={tr('set.languageRow')} hint={tr('set.languageHint')} htmlFor={langId}>
-            <LanguageSelect id={langId} className="min-h-10 rounded-full border border-line bg-ink-800 px-4 text-sm font-medium text-fg outline-none focus:border-accent/70" />
+            <LanguageSelect id={langId} className="input !w-auto" />
           </Row>
         </Section>
 
         <Section title={tr('set.visuals')}>
-          <Row label={tr('set.theme')} hint={tr('set.themeHint')}>
+          <div className="py-3">
+            <p className="text-[15px] font-medium">{tr('set.theme')}</p>
+            <p className="mt-0.5 mb-3 text-[13px] text-fg-muted">{tr('set.themeHint')}</p>
             <ThemePicker
               value={theme}
               clearScheme={clearCardScheme}
@@ -312,7 +346,7 @@ export function SettingsPage(): ReactNode {
               onChange={(id) => update({ theme: id })}
               onPickClear={(scheme) => update({ theme: 'clear', clear: { ...clear, scheme } })}
             />
-          </Row>
+          </div>
           {isClearTheme(theme) && <ClearGlassPanel />}
           {theme === 'adaptive' ? (
             <>
@@ -356,9 +390,13 @@ export function SettingsPage(): ReactNode {
             )}
           </dl>
           <AvatarSettings />
+          {ownLibrary && <LibrarySettingsRows />}
           <EmailSettings />
-          <details className="group rounded-xl bg-white/[0.03] px-4 py-3">
-            <summary className="cursor-pointer text-sm font-semibold marker:text-fg-subtle">{tr('pw.change')}</summary>
+          <details className="group inset-box">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium [&::-webkit-details-marker]:hidden">
+              {tr('pw.change')}
+              <ChevronDown className="h-5 w-5 text-fg-muted transition-transform group-open:rotate-180" />
+            </summary>
             <div className="mt-4 max-w-sm">
               <PasswordChangeForm onDone={() => useUi.getState().toast(tr('pw.changed'))} />
             </div>
@@ -370,7 +408,7 @@ export function SettingsPage(): ReactNode {
               setSigningOut(true)
               void logout().finally(() => setSigningOut(false))
             }}
-            className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2 text-sm font-semibold hover:bg-white/[0.14] disabled:opacity-50"
+            className="btn btn-quiet"
           >
             <LogOut className="h-4 w-4" /> {tr('set.signOut')}
           </button>
@@ -403,7 +441,7 @@ export function SettingsPage(): ReactNode {
           <Section title={tr('set.apps')}> <Row label={tr('set.appsRow')} hint={tr('set.appsHint')}>
               <a
                 href="/descargar"
-                className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2 text-sm font-semibold hover:bg-white/[0.14]"
+                className="btn btn-quiet"
               >
                 <Smartphone className="h-4 w-4" /> {tr('set.getApps')}
               </a>
@@ -416,7 +454,7 @@ export function SettingsPage(): ReactNode {
               <button
                 type="button"
                 onClick={() => go({ name: 'admin' })}
-                className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] px-4 py-2 text-sm font-semibold hover:bg-white/[0.14]"
+                className="btn btn-quiet"
               >
                 <ShieldCheck className="h-4 w-4" /> {tr('set.openAdmin')}
               </button>

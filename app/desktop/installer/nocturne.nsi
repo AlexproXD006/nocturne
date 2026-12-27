@@ -20,6 +20,8 @@ RequestExecutionLevel user
 !define GUID "f349b741-c19c-52ee-a227-c5c607c80d40"
 !define KEY "Software\${GUID}"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${GUID}"
+!define LINKS_KEY "Software\Classes\nocturne" ; nocturne://open?... links, also in core/src/links.rs and system/windows.rs
+!define LINKS_COMMAND '"$INSTDIR\${EXE}" "%1"'
 !define WEBVIEW2_ID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 Name "${NAME}"
@@ -135,6 +137,12 @@ Section
   ; The taskbar groups the window with its shortcut when both have the same id. NSIS cannot set it, the app can.
   ExecWait '"$INSTDIR\${EXE}" --tag-shortcuts "$SMPROGRAMS\${NAME}.lnk" "$DESKTOP\${NAME}.lnk"'
 
+  ; The links that open the app.
+  WriteRegStr HKCU "${LINKS_KEY}" "" "URL:${NAME}"
+  WriteRegStr HKCU "${LINKS_KEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${LINKS_KEY}\DefaultIcon" "" "$INSTDIR\${EXE},0"
+  WriteRegStr HKCU "${LINKS_KEY}\shell\open\command" "" '${LINKS_COMMAND}'
+
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
@@ -177,6 +185,11 @@ Section Uninstall
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"
+  ; Only if they open this one: a portable copy may have them now.
+  ReadRegStr $0 HKCU "${LINKS_KEY}\shell\open\command" ""
+  ${If} $0 == '${LINKS_COMMAND}'
+    DeleteRegKey HKCU "${LINKS_KEY}"
+  ${EndIf}
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${KEY}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\es.alexcloudweb.nocturne"

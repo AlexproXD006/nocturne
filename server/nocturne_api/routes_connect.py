@@ -377,6 +377,8 @@ async def update_state(session_id: str, body: StateBody, account: dict = Depends
         ).fetchall()
     for r in others:
         _push(r["id"], event)
+    from .routes_together import device_state
+    await device_state(account["id"], session_id, body.state)
     return Response(status_code=204)
 
 
@@ -411,8 +413,8 @@ async def send_command(session_id: str, body: CommandBody, account: dict = Depen
 # SSE event stream
 # ---------------------------------------------------------------------------
 
-async def _authenticate_sse(request: Request, token: Optional[str]) -> dict:
-    """SSE auth: EventSource cannot send headers, so accept the access token
+def _sse_token(request: Request, token: Optional[str]) -> Optional[str]:
+    """EventSource cannot send headers, so accept the access token
     from the Authorization header, the session cookie, or an access_token query
     param (HTTPS only; token is short-lived)."""
     raw = token
@@ -420,8 +422,11 @@ async def _authenticate_sse(request: Request, token: Optional[str]) -> dict:
         auth = request.headers.get("Authorization", "")
         if auth.lower().startswith("bearer "):
             raw = auth[7:]
-    if not raw:
-        raw = request.cookies.get("nocturne_access")
+    return raw or request.cookies.get("nocturne_access")
+
+
+async def _authenticate_sse(request: Request, token: Optional[str]) -> dict:
+    raw = _sse_token(request, token)
     if not raw:
         raise HTTPException(status_code=401, detail={"message": "Authentication required.", "code": "unauthorized"})
     payload = decode_access_token(raw)

@@ -15,6 +15,7 @@ import re
 import secrets
 from html import escape
 from typing import Optional
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
@@ -88,7 +89,7 @@ def public_view(token: str) -> Optional[dict]:
 @router.put("/playlists/{playlist_id}/share")
 async def share_playlist(playlist_id: str, body: ShareBody, account: dict = Depends(require_trusted)):
     from .routes_playlists import _load, _summary
-    _load(playlist_id, account, edit=True)
+    _load(playlist_id, account, manage=True)
     await asyncio.to_thread(set_public, playlist_id, body.public, account["id"])
     return await asyncio.to_thread(_summary, playlist_id, account)
 
@@ -106,11 +107,11 @@ async def shared_playlist(token: str, response: Response):
 # ── The page behind the link ─────────────────────────────────────────────────
 
 _T = {
-    "es": {"kind": "Lista", "by": "de {n}", "one": "1 canción", "many": "{n} canciones", "open": "Abrir en Nocturne",
+    "es": {"kind": "Lista", "by": "de {n}", "one": "1 canción", "many": "{n} canciones", "open": "Seguir en la web", "app": "Abrir en la app",
            "get": "Descargar la app", "note": "Para escucharla necesitas una cuenta en este servidor.",
            "more": "y {n} más", "desc": "{c} en Nocturne.", "gone": "Esta lista ya no está disponible",
            "gone2": "Puede que su dueño la haya vuelto privada o la haya borrado.", "home": "Ir a Nocturne", "h": "h", "m": "min"},
-    "en": {"kind": "Playlist", "by": "by {n}", "one": "1 song", "many": "{n} songs", "open": "Open in Nocturne",
+    "en": {"kind": "Playlist", "by": "by {n}", "one": "1 song", "many": "{n} songs", "open": "Continue on the web", "app": "Open in the app",
            "get": "Get the app", "note": "You need an account on this server to listen.",
            "more": "and {n} more", "desc": "{c} on Nocturne.", "gone": "This playlist is no longer available",
            "gone2": "Its owner may have made it private or deleted it.", "home": "Go to Nocturne", "h": "h", "m": "min"},
@@ -168,6 +169,12 @@ def _shell(lang: str, title: str, head: str, body: str) -> str:
             f'<header><a href="/"><img src="/l/icon.svg" alt="" width="32" height="32">Nocturne</a></header>{body}</body></html>')
 
 
+def _app_link(token: str) -> str:
+    """What opens the installed app (app/src/shared/appLinks.ts). It says which server it is of: each person has theirs."""
+    base = urlsplit(config.PUBLIC_URL)
+    return "nocturne://open?" + urlencode({"lista": token, "server": f"{base.scheme}://{base.netloc}"})
+
+
 def render_page(view: Optional[dict], token: str, lang: str) -> str:
     t = _T[lang]
     if not view:
@@ -200,6 +207,7 @@ def render_page(view: Optional[dict], token: str, lang: str) -> str:
                   f'<div class="bg"{bg}></div><i></i><main><section class="hero">{cover}<div><p class="k">{escape(kind)}</p>'
                   f'<h1>{escape(view["name"])}</h1>' + (f'<p class="d">{escape(view["description"])}</p>' if view.get("description") else "") +
                   f'<p class="meta">{count} · {length}</p><p class="cta"><a class="b" href="/app/?lista={token}">{t["open"]}</a>'
+                  f'<a class="b g" href="{escape(_app_link(token))}">{t["app"]}</a>'
                   f'<a class="b g" href="/descargar">{t["get"]}</a></p><p class="n">{t["note"]}</p></div></section>'
                   + (f"<ol>{''.join(rows)}{more}</ol>" if rows else "") + "</main>")
 

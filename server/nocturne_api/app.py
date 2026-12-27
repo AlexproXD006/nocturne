@@ -27,6 +27,7 @@ from .db import migrate
 from .routes_auth import router as auth_router
 from .routes_home import router as home_router
 from .routes_library import router as library_router
+from .routes_ownership import router as ownership_router
 from .media import router as media_router
 from .routes_lyrics import router as lyrics_router
 from .routes_lyrics_plus import router as lyrics_plus_router
@@ -52,6 +53,7 @@ from .routes_stems import router as stems_router
 from .routes_download import router as download_router
 from .routes_snippets import router as snippets_router
 from .routes_social import router as social_router
+from .routes_together import router as together_router
 from .routes_youtube import router as youtube_router
 from .app_passwords import router as app_passwords_router
 from . import subsonic
@@ -157,6 +159,7 @@ async def generic_exception_handler(request: Request, exc: Exception):
 v1_app.include_router(home_router)
 v1_app.include_router(auth_router)
 v1_app.include_router(library_router)
+v1_app.include_router(ownership_router)
 v1_app.include_router(media_router)
 v1_app.include_router(lyrics_router)
 v1_app.include_router(lyrics_plus_router)
@@ -182,6 +185,7 @@ v1_app.include_router(stems_router)
 v1_app.include_router(download_router)
 v1_app.include_router(snippets_router)
 v1_app.include_router(social_router)
+v1_app.include_router(together_router)
 v1_app.include_router(youtube_router)
 v1_app.include_router(app_passwords_router)
 
@@ -215,6 +219,15 @@ def setup_nocturne(main_app: Any, mount_web: bool = True) -> None:
             logger.info("Nocturne: marked %d interrupted Spotify import(s) as failed", n)
     except Exception as e:
         logger.error("Nocturne: Spotify import recovery failed: %s", e)
+
+    # The log of who added each song starts with what the finished tasks tell.
+    try:
+        from .ownership import write_down_the_past
+        n = write_down_the_past()
+        if n:
+            logger.info("Nocturne: found who added %d of the songs already here", n)
+    except Exception as e:
+        logger.error("Nocturne: the log of added songs could not be started: %s", type(e).__name__)
 
     # Download/import jobs in flight before the restart can never finish.
     try:

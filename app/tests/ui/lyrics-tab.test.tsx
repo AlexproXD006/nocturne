@@ -87,8 +87,11 @@ describe('LyricsTab coverage and lists', () => {
     render(<LyricsTab />)
     await screen.findByText('Paper Lanterns')
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search tracks without lyrics' }), 'midnight')
-    await waitFor(() => expect(screen.queryByText('Paper Lanterns')).toBeNull())
-    expect(screen.getByText('Midnight Drive')).toBeInTheDocument()
+    // The list is empty for a moment while it loads again.
+    await waitFor(() => {
+      expect(screen.queryByText('Paper Lanterns')).toBeNull()
+      expect(screen.getByText('Midnight Drive')).toBeInTheDocument()
+    })
     expect(h.api.adminTracks).toHaveBeenCalledWith(expect.objectContaining({ q: 'midnight', lyrics: 'missing' }))
   })
 

@@ -30,6 +30,34 @@ pub fn tell(app: &AppHandle, event: &str, data: &impl Serialize) {
     }
 }
 
+/// The link that the app was opened with, until the page takes it: when it arrives there may be no page yet.
+#[derive(Default)]
+pub struct PendingLink(Mutex<Option<String>>);
+
+impl PendingLink {
+    /// Keeps the first of `args` that is one of ours. False when there is none.
+    fn keep(&self, args: &[String]) -> bool {
+        let link = args.iter().find_map(|arg| links::opens_app(arg));
+        let found = link.is_some();
+        if found {
+            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = link;
+        }
+        found
+    }
+
+    pub fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+/// Looks for a link in what the program was started with, this time or while it was already open. The page is only told
+/// that there is one: it asks for it (`link_take`).
+pub fn receive_link(app: &AppHandle, args: &[String]) {
+    if app.state::<PendingLink>().keep(args) {
+        tell(app, "link", &());
+    }
+}
+
 pub fn bring_to_front(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.unminimize();
@@ -209,5 +237,18 @@ mod tests {
         {
             assert!(!is_ours(&other.parse().unwrap()), "{other}");
         }
+    }
+
+    #[test]
+    fn a_link_waits_for_the_page_and_is_given_once() {
+        let pending = PendingLink::default();
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!pending.keep(&args(&["Nocturne.exe", "https://example.com/"])));
+        assert_eq!(pending.take(), None);
+        let link = "nocturne://open?amigo=abcd12345&server=https%3A%2F%2Fmusic.example.com";
+        assert!(pending.keep(&args(&["Nocturne.exe", link])));
+        assert!(!pending.keep(&args(&["Nocturne.exe"])));
+        assert_eq!(pending.take().as_deref(), Some(link));
+        assert_eq!(pending.take(), None);
     }
 }

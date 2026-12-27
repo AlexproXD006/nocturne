@@ -282,7 +282,7 @@ describe('progress', () => {
     const section = screen.getByRole('region', { name: /Spotify imports/ })
     expect(within(section).getByText('1 running')).toBeInTheDocument()
     expect(within(section).getByRole('progressbar', { name: 'Favs 2.0 import progress' })).toHaveAttribute('aria-valuenow', '50')
-    expect(within(section).getByText(/50 of 100 songs • 40 already in library • 10 downloaded • 2 not found • 48 to go/)).toBeInTheDocument()
+    expect(within(section).getByText(/50 of 100 songs • 40 already on the server • 10 downloaded • 2 not found • 48 to go/)).toBeInTheDocument()
     expect(within(section).getByText('Matching songs')).toBeInTheDocument()
 
     await userEvent.click(within(section).getByRole('button', { name: 'Open playlist' }))

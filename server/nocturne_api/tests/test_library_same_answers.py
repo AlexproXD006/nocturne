@@ -7,7 +7,7 @@ import random
 import pytest
 
 import database as nova_db
-from nocturne_api import ids, playlists as pl, routes_library
+from nocturne_api import ids, ownership, playlists as pl, routes_library
 from nocturne_api.db import connect
 
 from . import library_reference as ref
@@ -57,6 +57,8 @@ async def library(client, user_token, tmp_path, monkeypatch):
     rows = _rows(covers)
     with connect() as c:
         entities = {r[0] for r in c.execute("SELECT id FROM v1_entities")}
+        c.execute("DELETE FROM v1_song_scope")  # the reference knows nothing of songs in one library only
+    ownership.restored()
     conn = nova_db.connect()
     with conn:
         conn.executemany(

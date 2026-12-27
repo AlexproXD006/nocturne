@@ -33,6 +33,7 @@ import { LyricsView } from './LyricsView'
 import { useMenu } from './Menu'
 import { QueuePanel } from './QueuePanel'
 import { SleepTimerButton } from './SleepTimer'
+import { TogetherBadge } from './Together'
 import { TrackMenu } from './trackMenu'
 import { VideoPane } from './VideoPane'
 import { Visualizer } from './Visualizer'
@@ -173,6 +174,7 @@ export function FullscreenPlayer(): ReactNode {
           {tr('fs.video')}
         </button>
       )}
+      {!wide && <TogetherBadge className="fs-chip" />}
       {!wide && connected && (
         <button type="button" aria-label={tr('player.devices')} onClick={() => useDevicesUi.getState().show('sheet')} className={cx('chip fs-chip', remote ? 'text-accent' : 'fs-device')}>
           <MonitorSpeaker />
@@ -203,9 +205,11 @@ export function FullscreenPlayer(): ReactNode {
       aria-label={tr('fs.nowPlaying')}
       onPointerMove={wake}
       onPointerDown={wake}
-      className={cx('fs fs-open field fade-up', shown && !wide && 'fs-reading', idle && 'cursor-none')}
+      className={cx('fs fs-open field fade-up', shown && !wide && 'fs-reading', showVideo && 'fs-watching', idle && 'cursor-none')}
       style={{ ...field, ['--accent-rgb' as string]: `${accent.r} ${accent.g} ${accent.b}` }}
     >
+      {/* Behind the cover too: a video leaves part of it in sight. */}
+      {adaptive && <AdaptiveBackdrop variant="embedded" />}
       <div ref={cover} className="fs-cover" {...(showVideo ? {} : gestures)}>
         {showVideo ? (
           <VideoPane key={track.id} track={track} controlsHidden={idle} />
@@ -215,7 +219,6 @@ export function FullscreenPlayer(): ReactNode {
       </div>
 
       <div className="fs-side">
-        {adaptive && <AdaptiveBackdrop variant="embedded" />}
         {visualizer !== 'none' && (
           <div aria-hidden className="fs-visual">
             <Visualizer accent={accent} style={visualizer} reduced={reduced} />
@@ -229,10 +232,11 @@ export function FullscreenPlayer(): ReactNode {
               <div className="no-drag flex shrink-0 items-center gap-1">
                 <VolumeControl width="w-24" className="mr-2 max-xl:hidden" />
                 <SleepTimerButton />
+                <TogetherBadge className="fs-chip mx-1" />
                 {connected && (
                   <button type="button" aria-label={tr('player.devices')} onClick={() => useDevicesUi.getState().show('sheet')} className="chip fs-chip mx-1">
                     {remote ? <MonitorSpeaker /> : platform.kind === 'android' || platform.kind === 'ios' ? <Smartphone /> : <MonitorSpeaker />}
-                    <span className="max-w-36 truncate">{remoteName ?? tr('dev.thisPc')}</span>
+                    <span className={cx('max-w-36 truncate', !remote && 'max-2xl:hidden')}>{remoteName ?? tr('dev.thisPc')}</span>
                   </button>
                 )}
                 <IconButton label={tr('fs.close')} onClick={close} className="-mr-2 text-fg">

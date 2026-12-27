@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GripVertical, ListMusic, MonitorSpeaker, X } from 'lucide-react'
 import { api, useConnect, usePlayer } from '../services'
+import { useField } from '../hooks/useField'
 import { useNowStatus } from '../hooks/useNowPlaying'
 import { useVirtualRows } from '../hooks/useVirtualRows'
 import { autoplayUpcoming, contextUpcoming, currentItem, userUpcoming, type QueueItem, type QueueSection } from '../player/queue'
@@ -61,7 +62,7 @@ function QueueRow({
       onDragEnd={onDragEnd}
       onDoubleClick={play}
       className={cx(
-        'group relative flex h-14 items-center gap-3 rounded-lg px-2 transition-colors hover:bg-white/[0.05]',
+        'group relative flex h-14 items-center gap-3 rounded-[14px] px-2 transition-colors hover:bg-white/[0.05]',
         over && 'ring-1 ring-accent/60'
       )}
     >
@@ -84,7 +85,7 @@ function QueueRow({
           type="button"
           aria-label={tr('queue.remove', { title: item.track.title })}
           onClick={() => usePlayer.getState().removeFromQueue(item.uid)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-subtle opacity-0 hover:bg-white/8 hover:text-fg group-hover:opacity-100 focus:opacity-100 max-md:h-10 max-md:w-10 max-md:opacity-100"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-subtle opacity-0 hover:bg-white/8 hover:text-fg group-hover:opacity-100 focus:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100"
         >
           <X className="h-4 w-4" />
         </button>
@@ -93,13 +94,32 @@ function QueueRow({
   )
 }
 
+/** What sounds, in the colour of its cover. */
+function NowRow({ track }: { track: Track }): ReactNode {
+  const tr = useT()
+  const field = useField(track.artwork)
+  const playing = useNowStatus() === 'playing'
+  return (
+    <section aria-label={tr('queue.nowPlaying')} className="q-now field" style={field}>
+      <Artwork images={track.artwork} size={64} className="h-16 w-16 shrink-0" rounded="rounded-[10px]" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-base font-bold">{track.title}</p>
+        <p className="truncate text-[13px] text-fg-muted">{artistNames(track.artists)}</p>
+      </div>
+      <span className="mr-1.5">
+        <Equalizer paused={!playing} />
+      </span>
+    </section>
+  )
+}
+
 function SectionHeader({ title, onClear }: { title: string; onClear?: () => void }): ReactNode {
   const tr = useT()
   return (
-    <div className="mt-5 flex items-center justify-between gap-3 px-2 pb-2">
-      <p className="min-w-0 truncate text-sm font-semibold text-fg-muted">{title}</p>
+    <div className="mt-6 flex items-center justify-between gap-3 px-2 pb-2">
+      <p className="q-title min-w-0 truncate">{title}</p>
       {onClear && (
-        <button onClick={onClear} aria-label={tr('queue.clearLabel', { title })} className="-my-2 shrink-0 px-1 py-2 text-[13px] text-fg-muted hover:text-fg">
+        <button onClick={onClear} aria-label={tr('queue.clearLabel', { title })} className="text-action !text-[13px]">
           {tr('queue.clear')}
         </button>
       )}
@@ -196,7 +216,7 @@ function RemoteQueue(): ReactNode {
         <p className="flex items-center gap-1.5 px-2 pt-2 pb-2 text-sm font-semibold text-accent">
           <MonitorSpeaker className="h-4 w-4" /> {tr('queue.nowOn', { name: remote.name })}
         </p>
-        <QueueRow item={{ uid: 'remote-now', track: t }} index={0} current readOnly />
+        <NowRow track={t} />
         {user.length > 0 && <SectionHeader title={tr('queue.nextInQueue')} />}
         <VirtualList items={asItems(user, 'ru')}>{(item, i) => <QueueRow item={item} index={i} readOnly />}</VirtualList>
         {next.length > 0 && <SectionHeader title={contextTitle(remote.state.context?.name)} />}
@@ -225,8 +245,7 @@ export function QueuePanel(): ReactNode {
   return (
     <div className="flex h-full flex-col">
       <div className="hide-scrollbar flex-1 overflow-y-auto px-3 pb-6">
-        <p className="px-2 pt-2 pb-2 text-sm font-semibold text-fg-muted">{tr('queue.nowPlaying')}</p>
-        <QueueRow item={now} index={queue.index} current />
+        <NowRow track={now.track} />
         {user.length > 0 && (
           <>
             <SectionHeader title={tr('queue.nextInQueue')} onClear={() => usePlayer.getState().clearUserQueue()} />

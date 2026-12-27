@@ -445,10 +445,10 @@ async def test_full_import(client, fake_spotify, monkeypatch):
     assert d["total"] == 8                    # 6 track entries (Reloj twice) + episode + local file
     assert d["matched"] == 3 and d["downloaded"] == 2 and d["failed"] == 3 and d["pending"] == 0
     reasons = {f["title"]: f["reason"] for f in d["failures"]}
-    assert "Sin Resultado" in reasons and "YouTube" in reasons["Sin Resultado"]
+    assert "Sin Resultado" in reasons and "STREAM" in reasons["Sin Resultado"]
     assert any("Episodio" in f["reason"] for f in d["failures"])
     # the local file is no longer skipped: it was searched on YouTube and not found
-    assert "YouTube" in reasons["local.mp3"]
+    assert "STREAM" in reasons["local.mp3"]
     assert d["finishedAt"]
     assert dm.downloads == ["https://www.youtube.com/watch?v=good1", "https://www.youtube.com/watch?v=good2"]
     assert dm.max_in_flight <= 2

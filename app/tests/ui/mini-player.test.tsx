@@ -10,7 +10,9 @@ vi.mock('@/services', async () => ({
   ...(await import('../helpers/services-mock')).offlineMocks(),
   playback: h.playback,
   useConnect: (sel: (s: unknown) => unknown) => sel({ active: false, remote: null }),
-  usePlayer: (sel: (s: unknown) => unknown) => sel({ queue: { items: [] } }),
+  usePlayer: Object.assign((sel: (s: unknown) => unknown) => sel({ queue: { items: [] } }), { subscribe: () => () => undefined }),
+  useSession: Object.assign((sel: (s: unknown) => unknown) => sel({ server: null }), { subscribe: () => () => undefined }),
+  platform: { kind: 'web' },
   useLikes: (sel: (s: unknown) => unknown) => sel({ overrides: {}, pending: {}, toggle: vi.fn() }),
   api: {}
 }))

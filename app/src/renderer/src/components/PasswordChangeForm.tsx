@@ -6,7 +6,6 @@ import { passwordRules, passwordStrength, passwordValid } from '../lib/password'
 import { Spinner, cx } from './common'
 import { useT, type MessageKey } from '../i18n'
 
-const FIELD = 'w-full rounded-xl border border-line bg-ink-850 py-3 pr-12 pl-11 text-[15px] outline-none transition placeholder:text-fg-subtle focus:border-accent/70 focus:bg-ink-800'
 const BAR = ['bg-white/10', 'bg-[#ff8f93]', 'bg-[#ffc15e]', 'bg-[#8fd694]', 'bg-[#5fd698]'] as const
 const STRENGTH_LABEL: MessageKey[] = ['pw.strength0', 'pw.strength1', 'pw.strength2', 'pw.strength3', 'pw.strength4']
 
@@ -33,7 +32,7 @@ function PasswordInput({ id, label, value, onChange, autoComplete, autoFocus }: 
         <input
           id={id}
           type={show ? 'text' : 'password'}
-          className={FIELD}
+          className="input !pr-12 !pl-11"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           autoComplete={autoComplete}
@@ -122,7 +121,7 @@ export function PasswordChangeForm({ onDone, submitLabel }: { onDone?: () => voi
       <button
         type="submit"
         disabled={busy || !valid}
-        className="mt-2 flex h-12 w-full items-center justify-center rounded-full bg-accent text-[15px] font-bold text-ink-950 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
+        className="btn btn-main mt-2 !h-12 w-full"
       >
         {busy ? <Spinner className="h-5 w-5 text-ink-950" /> : (submitLabel ?? tr('pw.submit'))}
       </button>

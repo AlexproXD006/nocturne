@@ -65,7 +65,7 @@ export function PrivacyPage(): ReactNode {
         <div className="fade-up mt-6 max-w-2xl">
           <ul className="grid gap-2.5">
             {SWITCHES.map(({ id, label, hint }) => (
-              <li key={id} className="flex items-center gap-5 rounded-[20px] bg-white/[0.07] px-5 py-4">
+              <li key={id} className="flex items-center gap-5 rounded-[18px] bg-white/[0.07] px-5 py-4">
                 <div className="min-w-0 flex-1">
                   <p className="text-base font-semibold">{tr(label)}</p>
                   <p className="mt-0.5 text-sm text-fg-muted">{tr(hint)}</p>
@@ -74,7 +74,7 @@ export function PrivacyPage(): ReactNode {
               </li>
             ))}
           </ul>
-          <section className="mt-5 rounded-[20px] bg-accent/20 px-5 py-4">
+          <section className="mt-5 rounded-[18px] bg-accent/20 px-5 py-4">
             <div className="flex items-center gap-3.5">
               <Lock className="h-5 w-5 shrink-0" aria-hidden />
               <h2 className="min-w-0 flex-1 text-base font-semibold">{tr('priv.session')}</h2>

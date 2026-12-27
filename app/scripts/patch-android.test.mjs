@@ -27,6 +27,7 @@ import {
   ensureWidgets,
   widgetProviderXml,
   AUTO_MARKER,
+  LINKS_MARKER,
   automotiveAppDesc,
   ensureMediaService,
   ensureStyleItems,
@@ -167,6 +168,22 @@ test('manifest: an existing (hand-written) service declaration is left alone', (
   const custom = MANIFEST.replace('    </application>', '        <service android:name="es.alexcloudweb.nocturne.media.NocturneMediaService" android:exported="true" />\n    </application>')
   assert.equal(ensureMediaService(custom), custom)
   assert.equal(ensureMediaService('<manifest></manifest>'), '<manifest></manifest>')
+})
+
+test('manifest: the main activity takes the links that open the app, once', () => {
+  const launcher = `android:launchMode="singleTask"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+`
+  const out = patchManifest(patchManifest(MANIFEST.replace('android:exported="true">\n', () => launcher)))
+  assert.equal(out.split(LINKS_MARKER).length - 1, 1)
+  const activity = /<activity\b[\s\S]*?<\/activity>/.exec(out)[0]
+  assert.match(activity, /android:launchMode="singleTask"/)
+  const filter = /<intent-filter>(?:(?!<\/intent-filter>)[\s\S])*android:scheme="nocturne" android:host="open"[\s\S]*?<\/intent-filter>/.exec(activity)[0]
+  for (const name of ['action.VIEW', 'category.DEFAULT', 'category.BROWSABLE']) assert.ok(filter.includes(`android.intent.${name}"`), name)
 })
 
 test('manifest: idempotent', () => {

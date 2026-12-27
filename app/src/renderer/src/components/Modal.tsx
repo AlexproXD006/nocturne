@@ -99,7 +99,7 @@ export function Modal({ title, description, onClose, children, footer, dismissib
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`fade-up g-pop g-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-ink-850 pb-[env(safe-area-inset-bottom)] shadow-2xl shadow-black/70 outline-none sm:rounded-2xl sm:pb-0 ${size === 'lg' ? 'sm:max-w-5xl' : size === 'md' ? 'sm:max-w-lg' : 'sm:max-w-md'}`}
+        className={`fade-up g-pop g-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden border border-line bg-ink-850 pb-[env(safe-area-inset-bottom)] outline-none sm:pb-0 ${size === 'lg' ? 'sm:max-w-5xl' : size === 'md' ? 'sm:max-w-lg' : 'sm:max-w-md'}`}
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5">
           <div className="min-w-0">
@@ -117,7 +117,7 @@ export function Modal({ title, description, onClose, children, footer, dismissib
               type="button"
               aria-label={t('ui.closeDialog')}
               onClick={onClose}
-              className={`-mr-2 inline-flex shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-white/8 hover:text-fg ${size === 'lg' ? '-mt-2 h-11 w-11' : '-mt-1 h-8 w-8'}`}
+              className={`-mr-2 inline-flex shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-white/8 hover:text-fg -mt-2 h-11 w-11 ${size === 'lg' ? '' : 'sm:-mt-1 sm:h-9 sm:w-9'}`}
             >
               <X className="h-4 w-4" />
             </button>

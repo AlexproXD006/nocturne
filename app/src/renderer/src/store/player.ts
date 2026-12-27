@@ -46,7 +46,10 @@ export interface PlayerState {
   /** What was playing when the connection cut it off; `at` is when. Never saved between runs. */
   interrupted: { uid: string; position: number; at: number } | null
 
-  playTracks(tracks: Track[], startIndex?: number, context?: Q.QueueContext | null, opts?: { shuffle?: boolean }): Promise<void>
+  /** `startAt` (seconds) and `autoplay: false` are for the first song. */
+  playTracks(tracks: Track[], startIndex?: number, context?: Q.QueueContext | null, opts?: { shuffle?: boolean; startAt?: number; autoplay?: boolean }): Promise<void>
+  /** Puts back a queue that was set aside, paused where it was. */
+  restoreQueue(queue: Q.QueueState, position: number): void
   playItem(uid: string): Promise<void>
   toggle(): void
   play(): void
@@ -637,7 +640,22 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       retried.clear()
       failures = 0
       set({ queue: Q.createQueue(tracks, startIndex, { shuffle, repeat: queue.repeat, context, rng: deps.rng }), interrupted: null })
-      await startCurrent()
+      await startCurrent(opts)
+    },
+
+    restoreQueue(queue, position) {
+      const item = Q.currentItem(queue)
+      // The native player takes the new queue in place of the old one: emptied first, it would say that it ended.
+      if (!native || !item) get().stop()
+      if (!item) {
+        set({ queue })
+        return
+      }
+      set({ queue, status: native ? 'paused' : 'idle', position, duration: item.track.duration, error: null, sleepAfterTrack: false, interrupted: null })
+      if (!native) return
+      starts++
+      nativeSig = uidSig(queue)
+      native.setQueue(toNativeItems(queue), queue.index, { play: false, startAt: position, reset: true, context: queue.context })
     },
 
     refreshTracks(fresh) {

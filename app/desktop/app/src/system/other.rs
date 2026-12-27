@@ -6,6 +6,8 @@ pub const PLATFORM: &str = std::env::consts::OS;
 
 pub fn prepare() {}
 
+pub fn register_links() {}
+
 pub fn tag_shortcut(_link: &str) {}
 
 pub fn cannot_start(why: &str) {

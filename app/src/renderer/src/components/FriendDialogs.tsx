@@ -13,10 +13,10 @@ import { useUi } from '../store/ui'
 import { useT } from '../i18n'
 import { Artwork, ErrorState, Spinner } from './common'
 import { Modal } from './Modal'
+import { inputClass } from '../pages/admin/ui'
 import { PersonAvatar } from './people'
 
 const NOTE_MAX = 200
-const inputClass = 'h-11 w-full min-w-0 rounded-xl border border-line bg-white/5 px-3.5 text-[15px] text-fg outline-none placeholder:text-fg-subtle focus:border-accent'
 
 /** Ask somebody by their user name, or give them my link so that they ask me. */
 export function AddFriendDialog({ onClose }: { onClose: () => void }): ReactNode {
@@ -81,7 +81,7 @@ export function AddFriendDialog({ onClose }: { onClose: () => void }): ReactNode
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => setName(e.target.value)}
-            className={inputClass}
+            className={`${inputClass} min-w-0`}
           />
           <button type="submit" disabled={!name.trim() || busy} className="btn btn-main">
             {tr('friends.ask')}
@@ -100,11 +100,11 @@ export function AddFriendDialog({ onClose }: { onClose: () => void }): ReactNode
           <>
             <input readOnly value={url ?? ''} aria-label={tr('friends.link')} onFocus={(e) => e.currentTarget.select()} className={`${inputClass} truncate`} />
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={!url} onClick={() => void copy()} className="btn btn-quiet flex-1">
+              <button type="button" disabled={!url} onClick={() => void copy()} className="btn btn-quiet !flex-1">
                 <Copy /> {tr('share.copyLink')}
               </button>
               {canNativeShareText(platform.kind) && (
-                <button type="button" disabled={!url} onClick={share} className="btn btn-quiet flex-1">
+                <button type="button" disabled={!url} onClick={share} className="btn btn-quiet !flex-1">
                   <Share2 /> {tr('share.shareLink')}
                 </button>
               )}

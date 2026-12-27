@@ -18,7 +18,11 @@ Friends and profiles (see social.py for who sees what):
   GET    /v1/me/songs                          songs received;  POST /v1/me/songs/read;  DELETE /v1/me/songs/{id}
   GET    /v1/profiles/{id}
   PUT    /v1/playlists/{id}/profile            {on}   publish on my profile
-  PUT    /v1/playlists/{id}/follow             {on}   keep a friend's playlist
+  PUT    /v1/playlists/{id}/follow             {on}   keep a friend's playlist, or an open one
+  PUT    /v1/playlists/{id}/open               {on}   let every account here see it (playlist_access.py)
+  GET    /v1/playlists/{id}/editors            who fills it, for those who do
+  PUT    /v1/playlists/{id}/editors/{userId}   let a friend change its songs
+  DELETE /v1/playlists/{id}/editors/{userId}   the owner, or that person leaving
 """
 from __future__ import annotations
 
@@ -29,7 +33,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
-from . import config, playlists as pl, social
+from . import config, playlist_access, playlists as pl, social
 from .auth import require_user
 from .mapping import tracks_to_wire
 from .ratelimit import _check
@@ -40,6 +44,8 @@ router = APIRouter(tags=["social"])
 
 REQUESTS_PER_HOUR = 20
 SONGS_PER_HOUR = 60
+EDITORS_PER_HOUR = 60
+OPENED_PER_HOUR = 60
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
@@ -221,14 +227,20 @@ async def delete_song(message_id: str, account: dict = Depends(require_user)):
     return Response(status_code=204)
 
 
-# ── Playlists on the profile ─────────────────────────────────────────────────
+# ── Playlists on the profile, open and with editors ──────────────────────────
+
+def _own(playlist_id: str, account: dict) -> None:
+    """An administrator may change it, but it is not theirs to show to anybody."""
+    from .routes_playlists import _load
+    _, meta = _load(playlist_id, account)
+    if pl.owner_of(meta) != account["id"]:
+        raise _http(social.SocialError(403, "forbidden", "Only its owner can do this."))
+
 
 @router.put("/playlists/{playlist_id}/profile")
 async def publish(playlist_id: str, body: OnBody, account: dict = Depends(require_trusted)):
-    from .routes_playlists import _load, _summary
-    _, meta = _load(playlist_id, account, edit=True)
-    if pl.owner_of(meta) != account["id"]:      # an administrator may edit it, but it is not theirs to publish
-        raise _http(social.SocialError(403, "forbidden", "Only its owner can publish it."))
+    from .routes_playlists import _summary
+    _own(playlist_id, account)
     await _run(social.publish, playlist_id, account["id"], body.on)
     return await asyncio.to_thread(_summary, playlist_id, account)
 
@@ -236,4 +248,43 @@ async def publish(playlist_id: str, body: OnBody, account: dict = Depends(requir
 @router.put("/playlists/{playlist_id}/follow", status_code=204)
 async def follow(playlist_id: str, body: OnBody, account: dict = Depends(require_user)):
     await _run(social.follow, account["id"], playlist_id, body.on)
+    return Response(status_code=204)
+
+
+@router.put("/playlists/{playlist_id}/open")
+async def open_to_all(playlist_id: str, body: OnBody, account: dict = Depends(require_trusted)):
+    from .routes_playlists import _summary
+    _own(playlist_id, account)
+    _limit("open-playlist", account["id"], OPENED_PER_HOUR)
+    await _run(playlist_access.set_open, playlist_id, account["id"], body.on)
+    return await asyncio.to_thread(_summary, playlist_id, account)
+
+
+@router.get("/playlists/{playlist_id}/editors")
+async def editors(playlist_id: str, account: dict = Depends(require_user)):
+    from .routes_playlists import _load
+    _, meta = _load(playlist_id, account)
+    owner = pl.owner_of(meta)
+    if owner != account["id"] and not playlist_access.is_editor(account["id"], playlist_id):
+        raise _http(social.SocialError(403, "forbidden", "Only those who fill it can see who they are."))
+    return await _run(playlist_access.editors, playlist_id, owner)
+
+
+@router.put("/playlists/{playlist_id}/editors/{user_id}", status_code=204)
+async def add_editor(playlist_id: str, user_id: str = Path(max_length=64), account: dict = Depends(require_trusted)):
+    _own(playlist_id, account)
+    _limit("playlist-editor", account["id"], EDITORS_PER_HOUR)
+    if await _run(playlist_access.add_editor, playlist_id, account["id"], user_id):
+        await push_to_user(user_id, {"type": "social", "what": "editor"})
+    return Response(status_code=204)
+
+
+@router.delete("/playlists/{playlist_id}/editors/{user_id}", status_code=204)
+async def remove_editor(playlist_id: str, user_id: str = Path(max_length=64), account: dict = Depends(require_user)):
+    if user_id == account["id"]:
+        from .routes_playlists import _load
+        _load(playlist_id, account)
+    else:
+        _own(playlist_id, account)
+    await _run(playlist_access.remove_editor, playlist_id, user_id)
     return Response(status_code=204)

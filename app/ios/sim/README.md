@@ -4,7 +4,7 @@
 real touches against the server of this repository, with a throwaway account and three generated songs. Each check comes
 out as an annotation of the run; the pictures, the logs and the `.xcresult` are its artifact.
 
-It runs by hand, or on a push to the branch `prueba-ios`.
+It runs by hand (Actions, ios-sim, Run workflow).
 
 | File | What it does |
 | --- | --- |

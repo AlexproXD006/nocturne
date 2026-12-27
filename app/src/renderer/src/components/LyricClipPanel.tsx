@@ -23,10 +23,8 @@ interface Made {
 
 type Work = { step: 'idle' } | { step: 'drawing'; done: number } | { step: 'sending' } | { step: 'ready'; made: Made }
 
-const soft =
-  'inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-white/10 px-4 py-3 text-sm font-semibold text-fg transition-colors hover:bg-white/14'
-const strong =
-  'inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-accent px-4 py-3 text-sm font-semibold text-ink-950 transition-transform active:scale-95 disabled:pointer-events-none disabled:opacity-50'
+const soft = 'btn btn-quiet !flex-1'
+const strong = 'btn btn-main !flex-1'
 
 function canShareFile(blob: Blob, filename: string): boolean {
   if (platform.kind === 'desktop') return false
@@ -181,7 +179,7 @@ export function LyricClipPanel({
             height={VIDEO_SIZE.h / 2}
             role="img"
             aria-label={tr('clip.preview', { title })}
-            className="h-auto max-h-[54vh] w-auto max-w-full rounded-xl bg-ink-900 shadow-lg shadow-black/50"
+            className="h-auto max-h-[54vh] w-auto max-w-full rounded-[14px] bg-ink-900 shadow-lg shadow-black/50"
           />
         )}
         {kind === 'video' && made && (
@@ -190,12 +188,12 @@ export function LyricClipPanel({
             controls
             playsInline
             aria-label={tr('clip.ready.video', { title })}
-            className="max-h-[54vh] w-auto max-w-full rounded-xl shadow-lg shadow-black/50"
+            className="max-h-[54vh] w-auto max-w-full rounded-[14px] shadow-lg shadow-black/50"
           />
         )}
         {kind === 'audio' && (
           <div className="flex w-full flex-col items-center gap-3 py-8 text-center">
-            {coverUrl && <img src={coverUrl} alt="" className="h-40 w-40 rounded-xl object-cover shadow-lg shadow-black/50" />}
+            {coverUrl && <img src={coverUrl} alt="" className="h-40 w-40 rounded-[14px] object-cover shadow-lg shadow-black/50" />}
             <div>
               <p className="font-semibold">{title}</p>
               <p className="text-sm text-fg-muted">{artist}</p>

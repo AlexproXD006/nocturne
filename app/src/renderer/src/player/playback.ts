@@ -45,6 +45,8 @@ export interface Playback {
 export interface PlaybackDeps {
   player: Pick<StoreApi<PlayerState>, 'getState'>
   connect: Pick<StoreApi<ConnectStoreState>, 'getState'>
+  /** True when somebody else decides what plays here and where it is (listening together), having told the user so. */
+  led?(): boolean
 }
 
 const ACTIVE = new Set(['playing', 'buffering', 'loading'])
@@ -61,7 +63,7 @@ function capIds(tracks: Track[]): string[] {
   return tracks.slice(0, CONNECT_MAX_TRACK_IDS).map((t) => t.id)
 }
 
-export function createPlayback({ player, connect }: PlaybackDeps): Playback {
+export function createPlayback({ player, connect, led = () => false }: PlaybackDeps): Playback {
   const c = (): ConnectStoreState => connect.getState()
   const p = (): PlayerState => player.getState()
   const remote = (): boolean => c().controlling !== null && c().remote !== null
@@ -140,29 +142,29 @@ export function createPlayback({ player, connect }: PlaybackDeps): Playback {
     },
 
     next() {
-      if (!remote()) return void p().next()
+      if (!remote()) return led() ? undefined : void p().next()
       void c().remoteCommand('next')
     },
 
     previous() {
-      if (!remote()) return void p().previous()
+      if (!remote()) return led() ? undefined : void p().previous()
       void c().remoteCommand('previous')
     },
 
     seek(seconds) {
       if (!Number.isFinite(seconds)) return
-      if (!remote()) return p().seek(seconds)
+      if (!remote()) return led() ? undefined : p().seek(seconds)
       const s = Math.max(0, seconds)
       void c().remoteCommand('seek', { position: s }, { position: s })
     },
 
     setShuffle(on) {
-      if (!remote()) return p().setShuffle(on)
+      if (!remote()) return led() ? undefined : p().setShuffle(on)
       void c().remoteCommand('setShuffle', { on }, { shuffle: on })
     },
 
     cycleRepeat() {
-      if (!remote()) return p().cycleRepeat()
+      if (!remote()) return led() ? undefined : p().cycleRepeat()
       const mode = cycleRepeat(c().remote!.state.repeat ?? 'off')
       void c().remoteCommand('setRepeat', { mode }, { repeat: mode })
     },

@@ -79,7 +79,7 @@ export function ListToolbar({
       <div ref={sticky} data-stuck={stuck || undefined} className="g-tools sticky top-[var(--stick)] z-10 flex min-h-14 items-center gap-1.5 px-3 py-1.5 data-stuck:bg-ink-900/70 data-stuck:backdrop-blur-xl">
         {!(expanded && query !== '') && lead}
         {searchable && (
-          <div className={cx('flex h-11 items-center rounded-full bg-white/[0.11] md:h-10', expanded ? 'min-w-0 flex-1 pr-4 md:max-w-sm' : 'shrink-0')}>
+          <div className={cx('tools-search flex h-11 items-center rounded-full bg-white/[0.11] md:h-10', expanded ? 'min-w-0 flex-1 pr-4 md:max-w-sm' : 'shrink-0')}>
             <button type="button" aria-label={tr('ts.search')} onClick={() => setOpen(true)} className="flex h-full w-11 shrink-0 items-center justify-center text-fg md:w-10">
               <Search className="h-[18px] w-[18px]" />
             </button>

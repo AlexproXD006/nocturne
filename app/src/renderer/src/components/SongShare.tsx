@@ -15,6 +15,7 @@ import { drawSongCard, type SongCardVariant } from '../lib/songCard'
 import { storyColorsOf } from '../lib/cardColors'
 import { canFetchShareLink, canNativeShareText, copyText, nativeShareText, shareUrlOf, songShareText } from '../lib/shareText'
 import { InstagramStoryButton } from './InstagramStoryButton'
+import { SongLibraryHost } from './SongLibrary'
 import type { ImageIntent } from '../platform'
 import type { ShareLink, Track } from '../api/types'
 import { useT, type MessageKey } from '../i18n'
@@ -46,12 +47,16 @@ export function useShareLink(trackId: string): LinkState {
   return state
 }
 
-/** Renders the sheet for the globally selected track (mounted once in App). */
+/** What the song menu opens about one song: the share sheet and its place in the library (mounted once in App). */
 export function SongShareHost(): ReactNode {
   const track = useSongShare((s) => s.track)
   const close = useSongShare((s) => s.close)
-  if (!track) return null
-  return <SongShare key={track.id} track={track} onClose={close} />
+  return (
+    <>
+      {track && <SongShare key={track.id} track={track} onClose={close} />}
+      <SongLibraryHost />
+    </>
+  )
 }
 
 export function SongShare({ track, onClose }: { track: Track; onClose: () => void }): ReactNode {
@@ -166,8 +171,6 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
   }
 
   const linking = link.status === 'loading'
-  const btn = 'inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50'
-  const ghost = cx(btn, 'bg-white/10 text-fg hover:bg-white/14')
 
   useLiveGlass(sheetRef)
 
@@ -187,7 +190,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
         aria-modal="true"
         aria-label={tr('share.title')}
         className={cx(
-          'g-pop g-sheet flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-ink-850 pb-[env(safe-area-inset-bottom)] shadow-2xl shadow-black/70 sm:max-w-md sm:rounded-2xl sm:pb-0',
+          'g-pop g-sheet flex max-h-[94dvh] w-full flex-col overflow-hidden border border-line bg-ink-850 pb-[env(safe-area-inset-bottom)] sm:max-w-md sm:pb-0',
           !reduced && (closing ? 'modal-pop-out' : 'modal-pop')
         )}
       >
@@ -197,21 +200,21 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
             type="button"
             aria-label={tr('share.close')}
             onClick={requestClose}
-            className="-mt-1 -mr-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-white/8 hover:text-fg"
+            className="-mt-1 -mr-2 inline-flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-white/8 hover:text-fg"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="px-5 pt-3" role="group" aria-label={tr('card.shapeGroup')}>
-          <div className="inline-flex rounded-full bg-ink-900 p-1">
+          <div className="inline-flex rounded-full bg-white/[0.07] p-1 [&>[aria-pressed=false]]:!bg-transparent">
             {VARIANTS.map((v) => (
               <button
                 key={v.id}
                 type="button"
                 aria-pressed={variant === v.id}
                 onClick={() => setVariant(v.id)}
-                className={'rounded-full px-4 py-1.5 text-sm font-medium transition-colors ' + (variant === v.id ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg')}
+                className="chip"
               >
                 {tr(v.label)}
               </button>
@@ -224,7 +227,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
             ref={canvasRef}
             role="img"
             aria-label={tr('share.preview', { title })}
-            className="h-auto max-h-[44vh] w-auto max-w-full rounded-xl shadow-lg shadow-black/50"
+            className="h-auto max-h-[44vh] w-auto max-w-full rounded-[14px] shadow-lg shadow-black/50"
           />
         </div>
 
@@ -249,20 +252,20 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
             meta={meta}
             disabled={busy}
           />
-          <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void runImage('share')} className={cx(btn, 'flex-1 bg-accent text-ink-950 active:scale-95')}>
+          <div className="flex flex-col gap-2 min-[400px]:flex-row">
+            <button type="button" disabled={busy} onClick={() => void runImage('share')} className="btn btn-main min-[400px]:!flex-1">
               <Share2 className="h-4 w-4" /> {tr('share.image')}
             </button>
-            <button type="button" disabled={busy} onClick={() => void runImage('save')} className={cx(ghost, 'flex-1')}>
+            <button type="button" disabled={busy} onClick={() => void runImage('save')} className="btn btn-quiet min-[400px]:!flex-1">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {tr('share.save')}
             </button>
           </div>
           <div className="flex gap-2">
-            <button type="button" disabled={linking} onClick={() => void doCopy()} className={cx(ghost, 'flex-1')}>
+            <button type="button" disabled={linking} onClick={() => void doCopy()} className="btn btn-quiet !flex-1">
               <Copy className="h-4 w-4" /> {url ? tr('share.copyLink') : tr('share.copyText')}
             </button>
             {nativeText && (
-              <button type="button" disabled={linking} onClick={() => void doShareText()} className={cx(ghost, 'flex-1')}>
+              <button type="button" disabled={linking} onClick={() => void doShareText()} className="btn btn-quiet !flex-1">
                 <Link2 className="h-4 w-4" /> {url ? tr('share.shareLink') : tr('share.shareText')}
               </button>
             )}

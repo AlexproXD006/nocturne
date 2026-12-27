@@ -44,11 +44,11 @@ function ForgotPasswordDialog({ serverUrl, onClose }: { serverUrl: string; onClo
       onClose={onClose}
       footer={
         done ? (
-          <button type="button" onClick={onClose} className="h-10 rounded-full bg-accent px-5 text-sm font-bold text-ink-950">{tr('forgot.close')}</button>
+          <button type="button" onClick={onClose} className="btn btn-main">{tr('forgot.close')}</button>
         ) : (
           <>
-            <button type="button" disabled={busy} onClick={onClose} className="h-10 rounded-full bg-white/[0.08] px-5 text-sm font-semibold hover:bg-white/[0.14]">{tr('common.cancel')}</button>
-            <button type="submit" form="forgot-form" disabled={busy || !login.trim()} className="flex h-10 items-center justify-center rounded-full bg-accent px-5 text-sm font-bold text-ink-950 disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={onClose} className="btn btn-quiet">{tr('common.cancel')}</button>
+            <button type="submit" form="forgot-form" disabled={busy || !login.trim()} className="btn btn-main disabled:opacity-50">
               {busy ? <Spinner className="h-4 w-4 text-ink-950" /> : tr('forgot.send')}
             </button>
           </>
@@ -59,11 +59,11 @@ function ForgotPasswordDialog({ serverUrl, onClose }: { serverUrl: string; onClo
         <p role="status" className="text-sm text-fg-muted">{tr('forgot.done')}</p>
       ) : (
         <form id="forgot-form" onSubmit={(e) => void submit(e)} noValidate>
-          <label className="mb-1.5 block text-xs font-semibold text-fg-muted" htmlFor="forgot-login">{tr('forgot.field')}</label>
+          <label className="mb-1.5 block px-1 text-[13px] font-semibold text-fg-muted" htmlFor="forgot-login">{tr('forgot.field')}</label>
           <input
             id="forgot-login"
             data-autofocus
-            className="w-full rounded-xl border border-line bg-ink-850 px-4 py-3 text-[15px] outline-none focus:border-accent/70"
+            className="input"
             value={login}
             onChange={(e) => setLogin(e.target.value)}
             autoComplete="username"
@@ -122,24 +122,20 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
     }
   }
 
-  const field = 'w-full rounded-xl border border-line bg-ink-850 py-3 pr-4 pl-11 text-[15px] outline-none transition placeholder:text-fg-subtle focus:border-accent/70 focus:bg-ink-800'
+  const field = 'input !h-12 !pl-11'
 
   return (
     <div className="flex h-full flex-col bg-ink-950">
       <TitleBar />
       <div className="absolute top-3 right-3 z-10 md:top-12">
-        <LanguageSelect className="rounded-full border border-line bg-ink-850 px-3 py-1.5 text-xs text-fg-muted outline-none focus:border-accent/70" />
+        <LanguageSelect className="input !w-auto !text-sm" />
       </div>
       <div className="relative flex flex-1 items-center justify-center overflow-y-auto px-5 py-10">
-        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2 rounded-full bg-accent/20 blur-[120px]" />
-          <div className="absolute -bottom-40 left-1/4 h-[420px] w-[420px] rounded-full bg-[#7b5cff]/15 blur-[120px]" />
-        </div>
         <form onSubmit={(e) => void submit(e)} className="fade-up relative w-full max-w-sm" noValidate>
           <div className="mb-8 flex flex-col items-center text-center">
             <Logo className="mb-5 h-20 w-20" />
-            <h1 className="text-3xl font-extrabold tracking-tight">{tr('login.welcome')}</h1>
-            <p className="mt-2 text-sm text-fg-muted">{tr('login.subtitle')}</p>
+            <h1 className="title-page !text-[28px] sm:!text-[32px]">{tr('login.welcome')}</h1>
+            <p className="mt-2 text-[15px] text-fg-muted">{tr('login.subtitle')}</p>
           </div>
 
           {hosted ? (
@@ -148,7 +144,7 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
             </p>
           ) : (
             <>
-          <label className="mb-1.5 block text-xs font-semibold text-fg-muted" htmlFor="server">{tr('login.server')}</label>
+          <label className="mb-1.5 block px-1 text-[13px] font-semibold text-fg-muted" htmlFor="server">{tr('login.server')}</label>
           <div className="relative mb-4">
             <Server className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
             <input
@@ -169,7 +165,7 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
             </>
           )}
 
-          <label className="mb-1.5 block text-xs font-semibold text-fg-muted" htmlFor="username">{tr('login.username')}</label>
+          <label className="mb-1.5 block px-1 text-[13px] font-semibold text-fg-muted" htmlFor="username">{tr('login.username')}</label>
           <div className="relative mb-4">
             <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-sm text-fg-subtle">@</span>
             <input
@@ -185,13 +181,13 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
             />
           </div>
 
-          <label className="mb-1.5 block text-xs font-semibold text-fg-muted" htmlFor="password">{tr('login.password')}</label>
+          <label className="mb-1.5 block px-1 text-[13px] font-semibold text-fg-muted" htmlFor="password">{tr('login.password')}</label>
           <div className="relative mb-2">
             <Lock className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
             <input
               id="password"
               type={show ? 'text' : 'password'}
-              className={cx(field, 'pr-12')}
+              className={cx(field, '!pr-13')}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
@@ -202,14 +198,14 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
               type="button"
               aria-label={show ? tr('login.hide') : tr('login.show')}
               onClick={() => setShow((v) => !v)}
-              className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full p-1.5 text-fg-subtle hover:text-fg"
+              className="absolute top-1/2 right-1 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-fg-subtle hover:text-fg"
             >
-              {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {show ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
             </button>
           </div>
 
           <div className="mb-1 flex justify-end">
-            <button type="button" onClick={() => setForgot(true)} className="text-xs font-medium text-accent hover:underline">{tr('forgot.link')}</button>
+            <button type="button" onClick={() => setForgot(true)} className="text-action !text-[13px]">{tr('forgot.link')}</button>
           </div>
 
           <p role="alert" className={cx('min-h-6 text-sm text-[#ff9b9b]', !(error ?? restoreError) && 'invisible')}>{error ?? restoreError ?? '.'}</p>
@@ -217,7 +213,7 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
           <button
             type="submit"
             disabled={busy}
-            className="mt-2 flex h-12 w-full items-center justify-center rounded-full bg-accent text-[15px] font-bold text-ink-950 transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
+            className="btn btn-main mt-2 !h-12 w-full !text-[15px] disabled:opacity-60"
           >
             {busy ? <Spinner className="h-5 w-5 text-ink-950" /> : tr('login.submit')}
           </button>
@@ -225,13 +221,13 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
             <button
               type="button"
               onClick={() => (hosted || server.trim() ? setRegistering(true) : setError(tr('reg.serverFirst')))}
-              className="mt-3 h-12 w-full rounded-full bg-white/[0.08] text-[15px] font-semibold text-fg transition hover:bg-white/[0.14] active:scale-[0.99]"
+              className="btn btn-quiet mt-3 !h-12 w-full !text-[15px]"
             >
               {tr('reg.create')}
             </button>
           )}
           {onClose && (
-            <button type="button" onClick={onClose} className="mt-3 h-12 w-full rounded-full text-[15px] font-semibold text-fg-muted transition hover:bg-white/[0.08] hover:text-fg">
+            <button type="button" onClick={onClose} className="btn mt-3 !h-12 w-full !text-[15px] text-fg-muted hover:bg-white/[0.08] hover:text-fg">
               {tr('session.notNow')}
             </button>
           )}

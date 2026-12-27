@@ -13,11 +13,22 @@ import { chunk } from '../lib/bulk'
  *   - `library:playlists:sidebar`   desktop sidebar list
  *   - `library:playlists:editable`  the picker's list (below)
  *   - `playlist:<id>`               a playlist page
+ *   - `playlist-editors:<id>`       who fills it
+ *   - `playlists:open`              the ones open to everybody here (paged)
  *   - `home`                        home shelves ("Made for you" etc. can list playlists)
  */
 export const LIBRARY_PLAYLISTS_KEY = 'library:playlists'
 export const EDITABLE_PLAYLISTS_KEY = 'library:playlists:editable'
+export const OPEN_PLAYLISTS_KEY = 'playlists:open'
 export const playlistKey = (id: string): string => `playlist:${id}`
+export const playlistEditorsKey = (id: string): string => `playlist-editors:${id}`
+
+/** Whether I may rename, delete and share it. Older servers only say `editable`, which there meant everything. */
+export const canManage = (p: Pick<Playlist, 'manageable' | 'editable'>): boolean => (p.manageable ?? p.editable) === true
+
+/** Whether it is mine; an administrator may manage one that is not. */
+export const ownsPlaylist = (p: Pick<Playlist, 'role' | 'owner'>, userId: string | undefined): boolean =>
+  p.role ? p.role === 'owner' : userId !== undefined && p.owner?.id === userId
 
 export type PlaylistApi = Pick<
   ApiClient,
@@ -34,7 +45,7 @@ export type PlaylistApi = Pick<
 const PAGE = 50
 const MAX_PAGES = 40
 
-/** Every playlist in the user's library that they may edit (walks all pages). */
+/** Every playlist in the user's library whose songs they may change, friends' ones too (walks all pages). */
 export async function fetchEditablePlaylists(api: Pick<PlaylistApi, 'libraryPlaylists'>, signal?: AbortSignal): Promise<Playlist[]> {
   const all: Playlist[] = []
   for (let i = 0; i < MAX_PAGES; i++) {
@@ -52,7 +63,15 @@ export async function fetchEditablePlaylists(api: Pick<PlaylistApi, 'libraryPlay
 export function invalidatePlaylists(id?: string, cache: ResourceCache = resources): void {
   cache.invalidate(LIBRARY_PLAYLISTS_KEY)
   cache.invalidate('home')
+  cache.invalidate(OPEN_PLAYLISTS_KEY)
   if (id) cache.invalidate(playlistKey(id))
+}
+
+/** Keeps somebody else's playlist in the library, or lets it go. The list of open ones is left as it is: it may be on screen. */
+export async function followPlaylist(api: Pick<ApiClient, 'followPlaylist'>, id: string, on: boolean, cache: ResourceCache = resources): Promise<void> {
+  await api.followPlaylist(id, on)
+  cache.mutate<PlaylistDetail>(playlistKey(id), (p) => ({ ...p, followed: on }))
+  cache.invalidate(LIBRARY_PLAYLISTS_KEY)
 }
 
 export interface AddOutcome {

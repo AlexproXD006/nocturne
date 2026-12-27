@@ -45,7 +45,7 @@ export function JobRow({ job, now, compact }: { job: AdminJob; now: number; comp
   const added = job.trackIds?.length ?? 0
 
   return (
-    <li className={cx('flex items-start gap-3 rounded-xl bg-white/[0.03] p-3', !compact && 'sm:gap-4 sm:p-4')}>
+    <li className={cx('flex items-start gap-3 rounded-[14px] bg-white/[0.06] p-3', !compact && 'sm:gap-4 sm:p-4')}>
       <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-fg-muted" aria-hidden>
         <Icon className="h-4 w-4" />
       </span>
@@ -58,7 +58,7 @@ export function JobRow({ job, now, compact }: { job: AdminJob; now: number; comp
         </div>
         <p className="mt-0.5 text-xs text-fg-subtle tabular-nums">
           {jobKindLabel(job.kind)}
-          {job.source && job.source !== 'url' ? ` · ${job.source === 'spotify' ? 'Spotify' : 'YouTube'}` : ''}
+          {job.source && job.source !== 'url' ? ` · ${job.source === 'spotify' ? 'Spotify' : 'STREAM'}` : ''}
           {when ? ` · ${when}` : ''}
           {added > 0 ? ` · ${tr('job.added', { count: added })}` : ''}
         </p>

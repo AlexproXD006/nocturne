@@ -1,5 +1,6 @@
 """
-Friends, profiles, and what each person lets their friends see.
+Friends, profiles, and what each person lets their friends see. (Playlists open to every account, and those several
+people fill: playlist_access.py.)
 
 Everything is off until its owner turns it on, each thing on its own: profile (bio and published playlists), what is
 playing, most played, activity. Only accepted friends ever see any of it; being an administrator opens nothing here.
@@ -15,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from math import sqrt
 from typing import Iterable, Optional
 
-from . import catalog, playlists as pl
+from . import catalog, playlist_access, playlists as pl
 from .db import connect
 from .mapping import avatar_images, tracks_to_wire
 
@@ -67,15 +68,15 @@ def public_name(row) -> str:
     return ""
 
 
-def _people(ids: Iterable[str]) -> dict[str, dict]:
-    """{id: {id, name, avatar}} of the accounts that exist and can sign in."""
+def _people(ids: Iterable[str], every: bool = False) -> dict[str, dict]:
+    """{id: {id, name, avatar}} of the accounts that exist and can sign in; with `every`, also those that cannot."""
     ids = list(dict.fromkeys(ids))
     if not ids:
         return {}
     with connect() as conn:
         rows = conn.execute(
-            f"SELECT id, username, display_name, avatar FROM v1_accounts WHERE disabled=0 AND pending=0 AND id IN ({_marks(ids)})",
-            ids).fetchall()
+            f"SELECT id, username, display_name, avatar FROM v1_accounts WHERE id IN ({_marks(ids)})"
+            + ("" if every else " AND disabled=0 AND pending=0"), ids).fetchall()
     return {r["id"]: {"id": r["id"], "name": public_name(r), "avatar": avatar_images(r["avatar"])} for r in rows}
 
 
@@ -298,12 +299,15 @@ def accept(user_id: str, other: str) -> None:
 
 
 def remove(user_id: str, other: str) -> None:
-    """Ends a friendship or declines a request (whoever asked is not told). What each followed of the other goes with it."""
+    """Ends a friendship or declines a request (whoever asked is not told). What each followed of the other goes with
+    it, unless it is open to everybody, and neither fills the playlists of the other any more."""
     with connect() as conn:
         conn.execute("DELETE FROM v1_friendships WHERE user_a=? AND user_b=?", _pair(user_id, other))
         for who, owner in ((user_id, other), (other, user_id)):
             conn.execute("DELETE FROM v1_playlist_follows WHERE user_id=? AND playlist_id IN"
-                         " (SELECT playlist_id FROM v1_profile_playlists WHERE owner_id=?)", (who, owner))
+                         " (SELECT playlist_id FROM v1_profile_playlists WHERE owner_id=?)"
+                         " AND playlist_id NOT IN (SELECT playlist_id FROM v1_open_playlists)", (who, owner))
+        playlist_access.part(conn, user_id, other)
 
 
 def block(user_id: str, other: str) -> None:
@@ -315,6 +319,9 @@ def block(user_id: str, other: str) -> None:
     with connect() as conn:
         conn.execute("INSERT OR IGNORE INTO v1_blocks(user_id, blocked_id, created_at) VALUES (?,?,?)", (user_id, other, _iso()))
         conn.execute("DELETE FROM v1_song_messages WHERE to_id=? AND from_id=?", (user_id, other))
+        for who, owner in ((user_id, other), (other, user_id)):     # the open ones too: they are hidden from now on
+            conn.execute("DELETE FROM v1_playlist_follows WHERE user_id=? AND playlist_id IN"
+                         " (SELECT playlist_id FROM v1_open_playlists WHERE owner_id=?)", (who, owner))
 
 
 def unblock(user_id: str, other: str) -> None:
@@ -457,13 +464,10 @@ def blend(user_id: str, friend: str, limit: int = 40) -> list[dict]:
 def published(owner_id: str, viewer: dict) -> list[dict]:
     with connect() as conn:
         rows = conn.execute("SELECT playlist_id, published_at FROM v1_profile_playlists WHERE owner_id=? ORDER BY published_at DESC", (owner_id,)).fetchall()
-        followed = {r[0] for r in conn.execute("SELECT playlist_id FROM v1_playlist_follows WHERE user_id=?", (viewer["id"],))}
-    out = []
-    for r in rows:
-        row, meta = nova_db.get_playlist(r["playlist_id"]), pl.get_meta(r["playlist_id"])
-        if row and pl.owner_of(meta) == owner_id:
-            out.append({**pl.to_wire(row, meta, viewer), "publishedAt": r["published_at"], "followed": r["playlist_id"] in followed})
-    return out
+    at = {r["playlist_id"]: r["published_at"] for r in rows}
+    kept = set(kept_ids(viewer["id"]))
+    items = [(row, meta) for row, meta in pl._rows(at) if pl.owner_of(meta) == owner_id]
+    return [{**w, "publishedAt": at[w["id"]], "followed": w["id"] in kept} for w in pl.wires(viewer, items)]
 
 
 def profile(viewer: dict, user_id: str) -> dict:
@@ -502,7 +506,8 @@ def publish(playlist_id: str, owner_id: str, on: bool) -> None:
                          (playlist_id, owner_id, _iso()))
         else:
             conn.execute("DELETE FROM v1_profile_playlists WHERE playlist_id=?", (playlist_id,))
-            conn.execute("DELETE FROM v1_playlist_follows WHERE playlist_id=?", (playlist_id,))
+            conn.execute("DELETE FROM v1_playlist_follows WHERE playlist_id=?"
+                         " AND playlist_id NOT IN (SELECT playlist_id FROM v1_open_playlists)", (playlist_id,))
 
 
 def published_ids(owner_id: str) -> set[str]:
@@ -518,8 +523,25 @@ def shown_to(viewer_id: str, playlist_id: str) -> bool:
     return bool(row) and are_friends(viewer_id, row["owner_id"])
 
 
+def shown_ids(viewer_id: str) -> set[str]:
+    """Every playlist `shown_to` says yes to."""
+    with connect() as conn:
+        return {r[0] for r in conn.execute(
+            "SELECT p.playlist_id FROM v1_profile_playlists p JOIN v1_profiles s ON s.user_id=p.owner_id AND s.show_profile=1"
+            " JOIN v1_friendships f ON f.accepted_at IS NOT NULL"
+            " AND ((f.user_a=p.owner_id AND f.user_b=?) OR (f.user_b=p.owner_id AND f.user_a=?))"
+            " JOIN v1_accounts x ON x.id=f.user_a AND x.disabled=0 AND x.pending=0"
+            " JOIN v1_accounts y ON y.id=f.user_b AND y.disabled=0 AND y.pending=0", (viewer_id, viewer_id))}
+
+
+def _can_follow(user_id: str, playlist_id: str) -> bool:
+    """On the profile of a friend, or an open one of somebody else."""
+    return shown_to(user_id, playlist_id) or (playlist_access.is_open_to(user_id, playlist_id)
+                                              and pl.owner_of(pl.get_meta(playlist_id)) != user_id)
+
+
 def follow(user_id: str, playlist_id: str, on: bool) -> None:
-    if on and not shown_to(user_id, playlist_id):
+    if on and not _can_follow(user_id, playlist_id):
         raise SocialError(404, "not_found", "Playlist not found.")
     with connect() as conn:
         if on:
@@ -530,18 +552,26 @@ def follow(user_id: str, playlist_id: str, on: bool) -> None:
 
 
 def follow_state(user_id: str, playlist_id: str) -> Optional[bool]:
-    """Is a friend's playlist kept in this library? None when it is not one to keep."""
-    if not shown_to(user_id, playlist_id):
+    """Is somebody else's playlist kept in this library? None when it is not one to keep."""
+    if not _can_follow(user_id, playlist_id):
         return None
     with connect() as conn:
         return conn.execute("SELECT 1 FROM v1_playlist_follows WHERE user_id=? AND playlist_id=?", (user_id, playlist_id)).fetchone() is not None
 
 
-def followed_ids(user_id: str) -> list[str]:
-    """Playlists kept from friends that can still be seen, newest first."""
+def kept_ids(user_id: str) -> list[str]:
+    """Playlists of others this person asked to keep, newest first, also those that cannot be seen right now."""
     with connect() as conn:
-        ids = [r[0] for r in conn.execute("SELECT playlist_id FROM v1_playlist_follows WHERE user_id=? ORDER BY created_at DESC", (user_id,))]
-    return [i for i in ids if shown_to(user_id, i)]
+        return [r[0] for r in conn.execute("SELECT playlist_id FROM v1_playlist_follows WHERE user_id=? ORDER BY created_at DESC", (user_id,))]
+
+
+def followed_ids(user_id: str) -> list[str]:
+    """Playlists kept from others that can still be seen, newest first."""
+    ids = kept_ids(user_id)
+    if not ids:
+        return []
+    seen = shown_ids(user_id) | {i for i, _ in playlist_access.opened(user_id)}
+    return [i for i in ids if i in seen]
 
 
 # ── Activity ─────────────────────────────────────────────────────────────────
@@ -567,16 +597,17 @@ def activity(viewer: dict, limit: int = 50) -> list[dict]:
     events.sort(key=lambda e: e[3], reverse=True)
     songs = nova_db.get_tracks_by_ids([e[2] for e in events if e[0] == "like"])
     wires = {w["id"]: w for w in tracks_to_wire(list(songs.values()))}
+    owners = {e[2]: e[1] for e in events if e[0] == "playlist"}
+    shown_lists = {w["id"]: w for w in pl.wires(viewer, [
+        (row, meta) for row, meta in pl._rows(owners) if pl.owner_of(meta) == owners[row["id"]]])}
     out: list[dict] = []
     for kind, uid, ref, at in events:
         if len(out) >= limit:
             break
         if kind == "like" and ref in wires:
             out.append({"kind": kind, "person": people[uid], "at": at, "track": wires[ref]})
-        elif kind == "playlist":
-            row, meta = nova_db.get_playlist(ref), pl.get_meta(ref)
-            if row and pl.owner_of(meta) == uid:
-                out.append({"kind": kind, "person": people[uid], "at": at, "playlist": pl.to_wire(row, meta, viewer)})
+        elif kind == "playlist" and ref in shown_lists:
+            out.append({"kind": kind, "person": people[uid], "at": at, "playlist": shown_lists[ref]})
     return out
 
 
@@ -631,7 +662,9 @@ def forget_account(user_id: str) -> None:
     """Everything of a deleted account."""
     with connect() as conn:
         conn.execute("DELETE FROM v1_playlist_follows WHERE user_id=? OR playlist_id IN"
-                     " (SELECT playlist_id FROM v1_profile_playlists WHERE owner_id=?)", (user_id, user_id))
+                     " (SELECT playlist_id FROM v1_profile_playlists WHERE owner_id=?) OR playlist_id IN"
+                     " (SELECT playlist_id FROM v1_open_playlists WHERE owner_id=?)", (user_id, user_id, user_id))
+        playlist_access.forget_account(conn, user_id)
         conn.execute("DELETE FROM v1_profile_playlists WHERE owner_id=?", (user_id,))
         conn.execute("DELETE FROM v1_friendships WHERE user_a=? OR user_b=?", (user_id, user_id))
         conn.execute("DELETE FROM v1_friend_asks WHERE user_id=?", (user_id,))

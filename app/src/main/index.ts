@@ -19,6 +19,7 @@ import {
   type IpcMainInvokeEvent,
   type WebContents
 } from 'electron'
+import { APP_LINK_SCHEME, appLinkIn } from '../shared/appLinks'
 import { IPC, OFFLINE_SCHEME, STREAM_SCHEME, type AppInfo, type OfflineProgress, type WindowState } from '../shared/ipc'
 import {
   APP_ORIGIN,
@@ -66,6 +67,8 @@ let store: SecureStore | null = null
 let offlineStore: OfflineStore | null = null
 // Strong reference: a garbage-collected Notification loses its click handler.
 let updateNotification: Notification | null = null
+// The link the app was opened with, until the page takes it.
+let pendingLink = appLinkIn(process.argv)
 
 function focusMainWindow(): void {
   const win = mainWindow
@@ -104,12 +107,26 @@ function showUpdateNotification(raw: unknown): boolean {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, argv) => {
+    receiveLink(argv)
     if (!mainWindow) return
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
   })
+  // macOS gives it this way, and before the app is ready when it was closed.
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    receiveLink([url])
+    focusMainWindow()
+  })
   void app.whenReady().then(bootstrap)
+}
+
+function receiveLink(args: string[]): void {
+  const link = appLinkIn(args)
+  if (!link) return
+  pendingLink = link
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.linkArrived)
 }
 
 function windowState(win: BrowserWindow): WindowState {
@@ -315,6 +332,11 @@ function registerIpc(): void {
     if (!isSafeExternalUrl(url)) throw new Error('Refusing to open non-web URL')
     await shell.openExternal(url)
   })
+  handle(IPC.linkTake, () => {
+    const link = pendingLink
+    pendingLink = null
+    return link
+  })
   handle(IPC.notifyUpdate, (_e, info: unknown) => showUpdateNotification(info))
   // In-app update (Windows installer build): signature, download + SHA-256 check, then run the installer silently.
   let updateFile: string | null = null
@@ -430,6 +452,8 @@ async function bootstrap(): Promise<void> {
   app.on('web-contents-created', (_e, contents) => hardenContents(contents))
   registerIpc()
   mainWindow = createWindow()
+  // The packages declare it; this makes it the one that is used. With the window up, because it runs a program.
+  if (app.isPackaged && !app.isDefaultProtocolClient(APP_LINK_SCHEME)) app.setAsDefaultProtocolClient(APP_LINK_SCHEME)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow()
