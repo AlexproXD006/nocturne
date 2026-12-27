@@ -36,7 +36,7 @@ process.on('exit', (code) => {
   console.log(`::${code ? 'error' : 'notice'} title=Windows smoke test::${text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`)
 })
 process.on('uncaughtException', (e) => {
-  results.push(`✗ ${e.stack}`)
+  results.push(`✗ ${e.status === undefined ? '' : `exit code ${e.status} `}${e.stack}`)
   process.exit(1)
 })
 const powershell = (script) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim()

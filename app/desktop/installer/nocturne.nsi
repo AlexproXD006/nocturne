@@ -93,12 +93,18 @@ Section
     Quit
   ${EndIf}
 
-  ; Nocturne 1.x: its own uninstaller knows what it put there. It leaves the user's data alone.
+  ; Before the uninstaller of 1.x, which removes it.
+  ReadRegStr $3 HKCU "${KEY}" "InstallLocation"
+
+  ; Nocturne 1.x: its own uninstaller knows what it put there. It leaves the user's data alone. It is run from another
+  ; folder because it closes every program that runs from this one, and that would be itself.
   ${If} ${FileExists} "$INSTDIR\resources\app.asar"
-    ExecWait '"$INSTDIR\${UNINSTALLER}" /S /currentuser --updated --keep-shortcuts _?=$INSTDIR' $0
+    InitPluginsDir
+    CopyFiles /SILENT "$INSTDIR\${UNINSTALLER}" "$PLUGINSDIR\old-uninstaller.exe"
+    ExecWait '"$PLUGINSDIR\old-uninstaller.exe" /S /currentuser --updated --keep-shortcuts _?=$INSTDIR' $0
     ${If} ${FileExists} "$INSTDIR\resources\app.asar"
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(InUse)" /SD IDOK
-      SetErrorLevel 2
+      SetErrorLevel 3
       Quit
     ${EndIf}
   ${EndIf}
@@ -122,9 +128,8 @@ Section
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
   ; On the desktop only the first time: who removed it does not want it back with each update.
-  ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
-  ${If} $1 == ""
+  ${If} $3 == ""
     CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\${EXE}"
   ${EndIf}
   ; The taskbar groups the window with its shortcut when both have the same id. NSIS cannot set it, the app can.

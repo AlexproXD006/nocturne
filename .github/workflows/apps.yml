@@ -65,6 +65,27 @@ jobs:
           grep -aE -A12 "^error|panicked|FAILED|Error:" "$RUNNER_TEMP/build.log" | head -60 > "$RUNNER_TEMP/why.txt" || true
           test -s "$RUNNER_TEMP/why.txt" || tail -30 "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/why.txt"
           echo "::error title=Windows build::$(sed 's/%/%25/g; s/\r//g' "$RUNNER_TEMP/why.txt" | awk '{printf "%s%%0A", $0}')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nocturne-windows
+          path: app/release/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-smoke:
+    name: Windows app, tried
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nocturne-windows
+          path: app/release
       - name: Install over the last Electron version, open it, remove it
         run: node desktop/smoke.mjs
       - uses: actions/upload-artifact@v4
@@ -73,12 +94,6 @@ jobs:
           name: windows-smoke
           path: app/desktop/target/smoke
           if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nocturne-windows
-          path: app/release/*.exe
-          if-no-files-found: error
           retention-days: 14
 
   linux:
@@ -189,7 +204,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux, android]
+    needs: [windows, windows-smoke, linux, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
