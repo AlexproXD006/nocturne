@@ -1,6 +1,7 @@
 package es.alexcloudweb.nocturne;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,6 +18,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Opened again from the recent apps, it comes with the intent of last time: that link has already been used.
+        Intent intent = getIntent();
+        boolean again = savedInstanceState != null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (again && intent.getData() != null && "nocturne".equals(intent.getData().getScheme())) intent.setData(null);
         registerPlugin(NocturneMediaPlugin.class);
         registerPlugin(NocturneUpdatesPlugin.class);
         registerPlugin(NocturneDiagPlugin.class);

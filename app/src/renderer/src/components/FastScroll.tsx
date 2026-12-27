@@ -189,7 +189,7 @@ export function FastScroll({
           <span
             aria-hidden
             className={cx(
-              'pointer-events-none absolute top-1/2 right-7 flex h-14 -translate-y-1/2 items-center justify-center rounded-2xl border border-white/20 px-4 whitespace-nowrap text-fg shadow-xl shadow-black/50',
+              'pointer-events-none absolute top-1/2 right-7 flex h-14 -translate-y-1/2 items-center justify-center rounded-[18px] px-4 whitespace-nowrap text-fg shadow-xl shadow-black/50',
               'bg-[rgb(18_26_44_/_0.62)] backdrop-blur-xl backdrop-saturate-150',
               letterMode ? 'min-w-14 text-3xl font-bold text-[rgb(170_210_255)]' : 'text-base font-semibold tabular-nums'
             )}

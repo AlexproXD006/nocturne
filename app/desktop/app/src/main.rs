@@ -41,11 +41,16 @@ fn main() {
     }
     system::prepare();
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| window::bring_to_front(app)))
+        .manage(window::PendingLink::default())
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            window::receive_link(app, &args);
+            window::bring_to_front(app);
+        }))
         .register_asynchronous_uri_scheme_protocol("nocturne-offline", media::offline)
         .register_asynchronous_uri_scheme_protocol("nocturne-stream", media::stream)
         .invoke_handler(commands::all())
-        .setup(|app| {
+        .setup(move |app| {
+            window::receive_link(app.handle(), &args);
             // Tauri would end the program without a word.
             if let Err(e) = set_up(app) {
                 system::cannot_start(&e.to_string());
@@ -85,6 +90,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     window::open(app)?;
+    system::register_links();
     Ok(())
 }
 

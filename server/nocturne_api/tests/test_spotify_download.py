@@ -99,7 +99,7 @@ async def test_download_ref_errors(monkeypatch):
 
     monkeypatch.setattr(sd, "fetch_metas", ok)
     monkeypatch.setattr(si, "download_spotify_track", fail_all)
-    with pytest.raises(si.DownloadFailed, match="No se encontró la versión de Spotify en YouTube"):
+    with pytest.raises(si.DownloadFailed, match="No se encontró la versión de Spotify en STREAM"):
         await sd.download_ref(TID)
 
 
@@ -193,7 +193,7 @@ async def test_wrong_duration_file_is_discarded_and_next_candidate_tried(no_post
 
 async def test_not_found_message(no_post):
     dm = FakeDM([_yt("x", "Plonk Strelitzia", "Quentin Vortex - Topic", 300)], {})
-    with pytest.raises(si.DownloadFailed, match="No se encontró la versión de Spotify en YouTube"):
+    with pytest.raises(si.DownloadFailed, match="No se encontró la versión de Spotify en STREAM"):
         await si.download_spotify_track({**META, "id": "z" * 22, "name": "Plonk Strelitzia"}, dm)
     assert dm.downloads == []
 

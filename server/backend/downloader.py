@@ -23,6 +23,7 @@ from mutagen import File as MutagenFile
 
 import database as db
 import mood_analyzer as ma
+from nocturne_api import ownership
 
 load_dotenv()
 
@@ -329,6 +330,7 @@ class DownloadManager:
         self.download_queue: dict[str, dict] = {}
         self.active_downloads: set[str]      = set()
         self.progress_callbacks: list[Callable[..., Coroutine]] = []
+        self._adders: dict[str, Any] = {}  # job id -> the account it adds songs for (ownership.Adder)
         self._executor = ThreadPoolExecutor(max_workers=8)
         self._main_loop: asyncio.AbstractEventLoop | None = None
         Path(MUSIC_DIR).mkdir(parents=True, exist_ok=True)
@@ -471,6 +473,7 @@ class DownloadManager:
         }
         job["created_at"] = job["added_at"]  # admin Tasks panel reads created_at
         self.download_queue[job_id] = job
+        self._adders[job_id] = ownership.adder()
         await self._notify(job)
 
         loop = asyncio.get_running_loop()
@@ -580,6 +583,7 @@ class DownloadManager:
                     # Same video downloaded again: the file and its row already exist.
                     # Keep the row (and its metadata/cover) untouched, run no hooks.
                     logger.info("YT download reused existing file: %s", file_path)
+                    ownership.announce(self._adders.get(job_id), existing)
                     continue
                 tags       = _read_tags(file_path)
                 cover_path = _resolve_cover_path(file_path)
@@ -593,6 +597,7 @@ class DownloadManager:
                     "cover_path": cover_path,
                     "added_at":   datetime.now(timezone.utc).isoformat(),
                 }
+                ownership.announce(self._adders.get(job_id), track)
                 db.upsert_track(track)
 
                 # Official cover art (YouTube thumbnails are 16:9 video frames).
@@ -640,6 +645,7 @@ class DownloadManager:
             _update("error", 0, str(exc))
         finally:
             self.active_downloads.discard(job_id)
+            self._adders.pop(job_id, None)
 
     # ── Download ──────────────────────────────────────────────────────────
 

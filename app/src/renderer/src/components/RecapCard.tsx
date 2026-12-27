@@ -126,7 +126,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
         aria-modal="true"
         aria-label={tr('card.recapDialog')}
         className={cx(
-          'g-pop g-sheet flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-ink-850 pb-[env(safe-area-inset-bottom)] shadow-2xl shadow-black/70 sm:max-w-md sm:rounded-2xl sm:pb-0',
+          'g-pop g-sheet flex max-h-[94dvh] w-full flex-col overflow-hidden border border-line bg-ink-850 pb-[env(safe-area-inset-bottom)] sm:max-w-md sm:pb-0',
           !reduced && (closing ? 'modal-pop-out' : 'modal-pop')
         )}
       >
@@ -136,7 +136,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
             type="button"
             aria-label={tr('card.close')}
             onClick={requestClose}
-            className="-mt-1 -mr-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-white/8 hover:text-fg"
+            className="-mt-1 -mr-2 inline-flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-white/8 hover:text-fg"
           >
             <X className="h-4 w-4" />
           </button>
@@ -146,7 +146,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
             ref={canvasRef}
             role="img"
             aria-label={tr('card.recapPreview', { period: data.periodLabel })}
-            className="h-auto max-h-[64vh] w-auto max-w-full rounded-xl shadow-lg shadow-black/50"
+            className="h-auto max-h-[64vh] w-auto max-w-full rounded-[14px] shadow-lg shadow-black/50"
           />
         </div>
         <div className="flex gap-2 px-5 pt-1 pb-5">
@@ -155,7 +155,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
             aria-label={tr('card.downloadLabel')}
             disabled={busy}
             onClick={() => void run('save')}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-white/10 px-4 py-3 text-sm font-semibold text-fg transition-colors hover:bg-white/14 disabled:pointer-events-none disabled:opacity-50"
+            className="btn btn-quiet !flex-1"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {tr('card.download')}
           </button>
@@ -165,7 +165,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
               aria-label={tr('card.shareLabel')}
               disabled={busy}
               onClick={() => void run('share')}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-accent px-4 py-3 text-sm font-semibold text-ink-950 transition-transform active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+              className="btn btn-main !flex-1"
             >
               <Share2 className="h-4 w-4" /> {tr('card.share')}
             </button>

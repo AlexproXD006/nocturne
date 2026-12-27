@@ -35,7 +35,7 @@ function ThemeCardShell({ selected, label, onClick, children }: { selected: bool
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={cx('group flex flex-col items-center gap-1.5 rounded-xl p-1.5 transition-colors', selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]')}
+      className={cx('group flex flex-col items-center gap-1.5 rounded-[14px] p-1.5 transition-colors', selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]')}
     >
       {children}
       <span className={cx('text-center text-[12px] leading-tight font-medium', selected ? 'text-fg' : 'text-fg-muted')}>{label}</span>
@@ -58,7 +58,7 @@ export function ThemePicker({
 }): ReactNode {
   const tr = useT()
   return (
-    <div role="radiogroup" aria-label={tr('set.theme')} className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-3 sm:w-[22rem]">
+    <div role="radiogroup" aria-label={tr('set.theme')} className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-3">
       {THEMES.map((t) => {
         if (t.id === 'glass' || t.id === 'glass27') {
           return (
@@ -85,7 +85,7 @@ export function ThemePicker({
             <span
               aria-hidden
               className={cx(
-                'relative flex h-[4.25rem] w-full flex-col justify-end gap-1 overflow-hidden rounded-lg p-2 ring-1 ring-inset ring-white/10 transition-shadow',
+                'relative flex h-[4.25rem] w-full flex-col justify-end gap-1 overflow-hidden rounded-[10px] p-2 ring-1 ring-inset ring-white/10 transition-shadow',
                 selected && 'ring-2 ring-accent'
               )}
               style={{ background: preview.bg }}

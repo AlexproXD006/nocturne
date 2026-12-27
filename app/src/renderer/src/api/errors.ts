@@ -96,6 +96,8 @@ export function describeError(err: unknown): string {
     if (err.serverCode === 'yt_age') return t('err.ytAge')
     if (err.serverCode === 'yt_blocked') return t('err.ytBlocked')
     if (err.serverCode === 'unresolvable') return t('err.ytGone')
+    if (err.serverCode === 'together_ended') return t('together.over')
+    if (err.serverCode === 'together_full') return t('together.full')
     return err.message
   }
   if (err instanceof Error && err.message) return err.message

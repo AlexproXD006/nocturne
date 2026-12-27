@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
-import { Archive, Bug, Database, FileText, LayoutDashboard, ListChecks, Plus, Sparkles, Users } from 'lucide-react'
+import { Archive, Bug, Database, FileText, History, LayoutDashboard, ListChecks, Plus, Sparkles, Users } from 'lucide-react'
 import { useSession } from '../../services'
 import { isAdmin } from '../../store/session'
 import { useNav, type AdminTab } from '../../store/nav'
 import { ErrorState } from '../../components/common'
 import { Tabs, panelDomId, tabDomId, type TabDef } from '../../components/Tabs'
 import { Page } from '../Page'
+import { useSongScopeEnabled } from '../../hooks/useSongScopeEnabled'
+import { ActivityTab } from './ActivityTab'
 import { AddMusicTab } from './AddMusicTab'
 import { BackupsTab } from './BackupsTab'
 import { CleanupTab } from './CleanupTab'
@@ -23,6 +25,7 @@ const TABS: (Omit<TabDef<AdminTab>, 'label'> & { label: MessageKey })[] = [
   { id: 'add', label: 'adm.tab.add', icon: <Plus /> },
   { id: 'jobs', label: 'adm.tab.jobs', icon: <ListChecks /> },
   { id: 'library', label: 'adm.tab.library', icon: <Database /> },
+  { id: 'activity', label: 'adm.tab.activity', icon: <History /> },
   { id: 'cleanup', label: 'adm.tab.cleanup', icon: <Sparkles /> },
   { id: 'lyrics', label: 'adm.tab.lyrics', icon: <FileText /> },
   { id: 'users', label: 'adm.tab.users', icon: <Users /> },
@@ -47,6 +50,7 @@ export function AdminPage(): ReactNode {
   const allowed = useSession(isAdmin)
   const server = useSession((s) => s.server)
   const cleanup = useSession((s) => s.server?.capabilities?.cleanup === true)
+  const songLog = useSongScopeEnabled()
   const route = useNav((s) => s.route)
   const replace = useNav((s) => s.replace)
 
@@ -59,7 +63,7 @@ export function AdminPage(): ReactNode {
   }
 
   const requested = route.name === 'admin' ? route.tab : undefined
-  const tabs = TABS.filter((t) => t.id !== 'cleanup' || cleanup)
+  const tabs = TABS.filter((t) => (t.id !== 'cleanup' || cleanup) && (t.id !== 'activity' || songLog))
   const tab: AdminTab = tabs.find((t) => t.id === requested)?.id ?? 'overview'
   const select = (t: AdminTab): void => replace({ name: 'admin', tab: t })
 
@@ -84,6 +88,7 @@ export function AdminPage(): ReactNode {
         {tab === 'add' && <AddMusicTab />}
         {tab === 'jobs' && <JobsTab />}
         {tab === 'library' && <LibraryTab />}
+        {tab === 'activity' && <ActivityTab />}
         {tab === 'cleanup' && <CleanupTab />}
         {tab === 'lyrics' && <LyricsTab />}
         {tab === 'users' && <UsersTab />}

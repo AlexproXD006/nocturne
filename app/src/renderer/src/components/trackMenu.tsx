@@ -1,15 +1,18 @@
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, Disc3, FileDown, Layers, Library, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, Send, Share2, UserRound } from 'lucide-react'
+import { ArrowDownToLine, Disc3, FileDown, Headphones, Layers, Library, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, Send, Share2, UserRound } from 'lucide-react'
 import type { Track } from '../api/types'
-import { playback, useOffline } from '../services'
+import { describeError } from '../api/errors'
+import { playback, useConnectivity, useOffline, useTogether } from '../services'
 import { useNav } from '../store/nav'
 import { useUi } from '../store/ui'
 import { useSongShare } from '../store/songShare'
+import { useSongLibrary } from '../store/songLibrary'
 import { useLyricsEditor, useLyricsEditorEnabled } from '../store/lyricsEditor'
 import { usePlaylistUi } from '../store/playlists'
 import { useSendSong } from '../store/sendSong'
 import { useStems, useStemsEnabled } from '../stemsService'
 import { useSocial } from '../hooks/useFriends'
+import { useSongScopeEnabled } from '../hooks/useSongScopeEnabled'
 import { isStreamed } from '../lib/streamed'
 import { saveToLibrary, shareStreamed } from '../lib/youtube'
 import { saveTrackMp3, useTrackDownloadEnabled } from '../lib/saveTrack'
@@ -47,16 +50,33 @@ export function TrackMenu({
   const stemsOn = useStemsEnabled()
   const saveFileOn = useTrackDownloadEnabled()
   const social = useSocial()
+  const online = useConnectivity((s) => s.online)
+  const scope = useSongScopeEnabled() && online
   const pinned = useOffline((s) => s.available[track.id] === 'pinned')
+  // In somebody else's group they choose what comes next.
+  const leader = useTogether((s) => (s.room?.me === 'guest' ? s.room.host.name : null))
   const streamed = isStreamed(track)
   const artist = track.artists[0]
 
+  const suggest = async (name: string): Promise<void> => {
+    try {
+      await useTogether.getState().suggest(track)
+      toast(tr('together.suggestedDone', { name }))
+    } catch (err) {
+      toast(describeError(err), 'error')
+    }
+  }
+
   const items: MenuItem[] = [
-    { label: tr('tl.playNext'), icon: <ListPlus />, onSelect: () => (playback.addNext([track]), toast(tr('tl.willPlayNext', { title: track.title }))) },
+    leader !== null
+      ? { label: tr('together.suggest'), icon: <Headphones />, onSelect: () => void suggest(leader) }
+      : { label: tr('tl.playNext'), icon: <ListPlus />, onSelect: () => (playback.addNext([track]), toast(tr('tl.willPlayNext', { title: track.title }))) },
     { label: tr('tl.addToQueue'), icon: <ListEnd />, onSelect: () => (playback.addToQueue([track]), toast(tr('tl.addedToQueue'))) }
   ]
   const add = (when: boolean, item: MenuItem): void => void (when && items.push(item))
   add(streamed, { label: tr('yt.addToLibrary'), icon: <Library />, onSelect: () => void saveToLibrary(track) })
+  // What it says is asked for by the dialog: the menu opens at once and does not change under the finger.
+  add(scope && !streamed, { label: tr('scope.menu'), icon: <Library />, onSelect: () => useSongLibrary.getState().open(track) })
   add(playlists, { label: tr('tl.addToPlaylist'), icon: <ListMusic />, onSelect: () => usePlaylistUi.getState().openPicker([track]) })
   add(playlists && onRemove !== undefined, { label: tr('tl.removeFromPlaylist'), icon: <ListMinus />, onSelect: () => onRemove?.() })
   add(!streamed && pinned, { label: tr('dl.remove'), icon: <ArrowDownToLine />, onSelect: () => void useOffline.getState().removeTrack(track.id) })

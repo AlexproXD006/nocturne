@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ListMusic, Maximize2, Mic2, MonitorSpeaker, Pause, Play, SkipForward } from 'lucide-react'
-import { playback, useConnect } from '../services'
+import { playback, useConnect, useTogether } from '../services'
 import { useUi } from '../store/ui'
 import { useHasNowPlaying, useIsRemote, useNowDuration, useNowStatus, useNowTrack } from '../hooks/useNowPlaying'
 import { useNav } from '../store/nav'
@@ -13,6 +13,7 @@ import { WaveSeek } from './Wave'
 import { DevicesButton, ListeningBar, RemoteSuggestion, openDevices } from './Devices'
 import { AddToPlaylistButton } from './Playlists'
 import { SleepTimerButton } from './SleepTimer'
+import { TogetherBadge } from './Together'
 import { useT } from '../i18n'
 
 /** Cover and names. As wide as the left column, so what follows starts where the page does. */
@@ -87,6 +88,8 @@ export function PlayerBar(): ReactNode {
         </div>
         <WaveSeek className="bar-wave min-w-0 flex-1" height="h-9" />
         <div className="flex shrink-0 items-center gap-1">
+          <TogetherBadge className="mr-1 max-xl:hidden" />
+          <TogetherBadge icon className="h-10 w-10 xl:hidden" />
           <IconButton label={tr('player.lyricsHint')} active={panel === 'lyrics'} onClick={() => togglePanel('lyrics')} disabled={!hasItem}>
             <Mic2 className="h-[18px] w-[18px]" />
           </IconButton>
@@ -111,6 +114,7 @@ export function MiniPlayer(): ReactNode {
   const duration = useNowDuration()
   const remote = useIsRemote()
   const connectActive = useConnect((s) => s.active)
+  const grouped = useTogether((s) => s.room !== null)
   const toggle = playback.toggle
   const setFullscreen = useUi((s) => s.setFullscreen)
   const barRef = useRef<HTMLDivElement>(null)
@@ -124,18 +128,18 @@ export function MiniPlayer(): ReactNode {
 
   if (!t) {
     // Controlling a device that has nothing loaded: still show where we are listening.
-    if (remote) return <div className="px-2 md:hidden"><ListeningBar className="h-9" rounded="rounded-xl" /></div>
+    if (remote) return <div className="px-2 md:hidden"><ListeningBar className="h-9" rounded="rounded-[18px]" /></div>
     return connectActive ? <div className="px-2 md:hidden"><RemoteSuggestion /></div> : null
   }
   return (
     <div className="cg-dock mini-dock px-2 md:hidden">
-      <div className={cx('g-float overflow-hidden rounded-xl shadow-xl shadow-black/40', remote && 'ring-1 ring-accent/40')}>
+      <div className={cx('g-float overflow-hidden rounded-[18px] shadow-xl shadow-black/40', remote && 'ring-1 ring-accent/40')}>
       <div
         role="button"
         tabIndex={0}
         onClick={() => setFullscreen(true)}
         onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setFullscreen(true)}
-        className={cx('relative flex items-center gap-3 overflow-hidden bg-ink-700/90 p-3 pb-3.5 backdrop-blur-xl', !remote && 'rounded-xl')}
+        className={cx('relative flex items-center gap-3 overflow-hidden bg-ink-700/90 p-3 pb-3.5 backdrop-blur-xl', !remote && 'rounded-[18px]')}
       >
         <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-[10px]" />
         <div className="min-w-0 flex-1">
@@ -145,7 +149,8 @@ export function MiniPlayer(): ReactNode {
             <span className="truncate">{t.artists.map((a) => a.name).join(', ')}</span>
           </p>
         </div>
-        {connectActive && (
+        <TogetherBadge icon className="h-11 w-11" />
+        {connectActive && !grouped && (
           <button
             type="button"
             aria-label={tr('player.devices')}

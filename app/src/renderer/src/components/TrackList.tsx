@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { ArrowDownToLine, Check, GripVertical, ListEnd, MoreHorizontal, Pause, Play } from 'lucide-react'
-import type { Track } from '../api/types'
+import type { PlaylistTrack, Track } from '../api/types'
 import type { QueueContext } from '../player/queue'
 import { playback, useOffline, usePlayer } from '../services'
 import { useAvailability } from '../hooks/useAvailability'
@@ -12,6 +12,7 @@ import { useLikes } from '../store/likes'
 import { artistNames, formatTime } from '../lib/format'
 import { Artwork, LikeButton, cx } from './common'
 import { useMenu } from './Menu'
+import { UserAvatar } from './UserAvatar'
 import { TrackMenu } from './trackMenu'
 import { useT } from '../i18n'
 import { FastScroll } from './FastScroll'
@@ -81,6 +82,8 @@ interface RowProps {
   showArt: boolean
   showAlbum: boolean
   showSound: boolean
+  /** Playlist that several people fill: says who added the song. */
+  showAddedBy: boolean
   isCurrent: boolean
   isPlaying: boolean
   onPlay: (index: number) => void
@@ -102,7 +105,7 @@ interface RowProps {
   offset?: number
 }
 
-const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlbum, showSound, isCurrent, isPlaying, onPlay, onRemove, dnd, selecting, selected, onSelect, onLongPress, tabStop, rowIndex, offset }: RowProps): ReactNode {
+const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlbum, showSound, showAddedBy, isCurrent, isPlaying, onPlay, onRemove, dnd, selecting, selected, onSelect, onLongPress, tabStop, rowIndex, offset }: RowProps): ReactNode {
   const tr = useT()
   const { menu, open, close } = useMenu()
   const go = useNav((s) => s.go)
@@ -110,6 +113,7 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
   const avail = useAvailability(track.id)
   const liked = useLikes((s) => s.overrides[track.id] ?? track.liked === true)
   const unavailable = avail === 'unavailable'
+  const by = showAddedBy ? (track as PlaylistTrack).addedBy : undefined
   // The row only becomes draggable while the mouse is down on the grip, so touch scrolling and
   // text selection elsewhere in the row behave normally.
   const [armed, setArmed] = useState(false)
@@ -316,15 +320,23 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
 
       <div className="min-w-0">
         <p className={cx('truncate font-semibold', isCurrent ? 'text-accent' : 'text-fg')}>{track.title}</p>
-        <p className="truncate text-[13px] text-fg-muted">
-          {avail === 'available' && (
-            <ArrowDownToLine className="mr-1.5 inline h-3.5 w-3.5 -translate-y-px text-accent" aria-label={tr('offline.badge')} role="img" />
+        <div className="flex items-center gap-2 text-[13px] text-fg-muted">
+          <p className="min-w-0 truncate">
+            {avail === 'available' && (
+              <ArrowDownToLine className="mr-1.5 inline h-3.5 w-3.5 -translate-y-px text-accent" aria-label={tr('offline.badge')} role="img" />
+            )}
+            {track.explicit && (
+              <span className="mr-1.5 inline-flex h-4 items-center rounded-[4px] bg-white/15 px-1 text-[10px] font-bold text-fg/80">E</span>
+            )}
+            <ArtistLinks track={track} touched={touched} />
+          </p>
+          {by && (
+            <span role="img" aria-label={tr('ed.addedBy', { name: by.name })} title={tr('ed.addedBy', { name: by.name })} className="flex shrink-0 items-center gap-1.5">
+              <UserAvatar user={{ ...by, username: by.name }} size={16} className="h-4 w-4 text-[9px]" />
+              <span className="tl-by max-w-32 truncate">{by.name}</span>
+            </span>
           )}
-          {track.explicit && (
-            <span className="mr-1.5 inline-flex h-4 items-center rounded-[4px] bg-white/15 px-1 text-[10px] font-bold text-fg/80">E</span>
-          )}
-          <ArtistLinks track={track} touched={touched} />
-        </p>
+        </div>
       </div>
 
       {showAlbum && (
@@ -467,7 +479,8 @@ export function TrackList({
   tools,
   playable = false,
   loadAll,
-  numbers
+  numbers,
+  addedBy = false
 }: {
   tracks: Track[]
   context: QueueContext
@@ -498,6 +511,8 @@ export function TrackList({
   loadAll?: () => Promise<Track[]>
   /** 'album': the number column shows each song's place on the record instead of in the list. */
   numbers?: 'album'
+  /** Playlist that several people fill: each song says who added it. */
+  addedBy?: boolean
 }): ReactNode {
   const tr = useT()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -753,6 +768,7 @@ export function TrackList({
               showArt={showArt}
               showAlbum={showAlbum}
               showSound={showSound}
+              showAddedBy={addedBy}
               isCurrent={isCurrent}
               isPlaying={isCurrent && isPlaying}
               onPlay={onPlay}

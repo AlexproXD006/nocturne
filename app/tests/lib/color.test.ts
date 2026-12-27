@@ -144,7 +144,7 @@ describe('rgbString', () => {
     expect(rgbString({ r: 1, g: 2, b: 3 }, 0)).toBe('rgb(1 2 3 / 0)')
   })
   it('exposes a fallback accent', () => {
-    expect(rgbString(FALLBACK_ACCENT)).toBe('rgb(255 122 92)')
+    expect(rgbString(FALLBACK_ACCENT)).toBe('rgb(143 178 255)')
   })
 })
 

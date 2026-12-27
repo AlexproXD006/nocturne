@@ -64,7 +64,7 @@ export function InstagramStoryButton(props: InstagramStoryButtonProps): ReactNod
       aria-label={tr('card.instagramLabel')}
       disabled={busy || props.disabled}
       onClick={() => void run()}
-      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white/10 px-4 py-3 text-sm font-semibold text-fg transition-colors hover:bg-white/14 disabled:pointer-events-none disabled:opacity-50"
+      className="btn btn-quiet w-full"
     >
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <InstagramGlyph className="h-4 w-4" />} {tr('card.instagram')}
     </button>

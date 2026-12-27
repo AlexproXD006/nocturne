@@ -170,7 +170,7 @@ export function VideoPane({ track, controlsHidden }: { track: Track; controlsHid
   return (
     <div
       ref={box}
-      className={cx('overflow-hidden bg-black', full ? 'fixed inset-0 z-[60]' : 'relative aspect-video w-full rounded-2xl shadow-[0_30px_90px_-20px_rgba(0,0,0,0.75)]')}
+      className={cx('overflow-hidden bg-black', full ? 'fixed inset-0 z-[60]' : 'relative aspect-video w-full rounded-[18px] shadow-[0_30px_90px_-20px_rgba(0,0,0,0.75)]')}
     >
       {!shown && <Artwork images={track.artwork} size={640} className="absolute inset-0 h-full w-full opacity-40 blur-xl" rounded="" />}
       {src && !failed && (

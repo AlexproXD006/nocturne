@@ -130,6 +130,19 @@ Windows binaries are signed when `WIN_CSC_LINK` is configured.
 - The app is served from `https://localhost` inside the WebView (`androidScheme: "https"`), a secure context that is not reachable from other apps.
 - Release APKs are signed with a keystore supplied through the environment; no secret is in the repository.
 
+## Links that open the app
+
+`nocturne://open?amigo=<token>&server=<origin>` (also `lista` and `juntos`) opens the installed app on every system. Any page or
+program can send one, so:
+
+- It is parsed strictly (`src/shared/appLinks.ts`, and again in Rust in `desktop/core/src/links.rs`): that scheme and host, exactly one
+  known kind, a plain token and a bare http(s) origin. Anything else is dropped. On the desktop only a link written again from its
+  checked parts goes on, and the page asks for it as data; it is never put into a script.
+- It never signs in or out and never changes the server. A link of another server than the current one is not used and its token is
+  sent nowhere: the app says whose it is and offers to open it in the browser.
+- Before there is a session it waits in memory only.
+- Accepting somebody or joining them is always asked first; a playlist's link only shows it.
+
 ## Network behavior
 
 - **HTTPS enforced except for local networks.** `normalizeServerUrl` adds `https://` when the scheme is missing, rejects any scheme other than `http` or `https`,

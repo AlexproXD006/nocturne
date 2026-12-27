@@ -1111,3 +1111,26 @@ describe('levelling and mixes', () => {
     expect(active().playbackRate).toBe(1)
   })
 })
+
+describe('staying in time with others', () => {
+  it('changes the speed of the song that sounds, and the next one starts at its own', async () => {
+    const { engine, active } = setup()
+    engine.load('k1', 'u1')
+    await settle()
+    expect(engine.canSetRate).toBe(true)
+    engine.setRate(1.03)
+    expect(active().playbackRate).toBe(1.03)
+    engine.load('k2', 'u2')
+    expect(active().playbackRate).toBe(1)
+  })
+
+  it('leaves a mix alone, which has its own speeds', async () => {
+    const { engine, active } = setup()
+    engine.load('k1', 'u1')
+    await settle()
+    engine.crossfadeTo('k2', 'u2', 2)
+    expect(engine.canSetRate).toBe(false)
+    engine.setRate(1.03)
+    expect(active().playbackRate).toBe(1)
+  })
+})

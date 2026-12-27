@@ -10,7 +10,7 @@ import { useJobs } from './useJobs'
 import { Button, Card, Chip, InlineError, Segmented, inputClass, useDebounced } from './ui'
 import { useT, type MessageKey } from '../../i18n'
 
-export const SOURCE_LABEL: Record<AdminSource, string> = { spotify: 'Spotify', youtube: 'YouTube' }
+export const SOURCE_LABEL: Record<AdminSource, string> = { spotify: 'Spotify', youtube: 'STREAM' }
 
 type DlState = 'starting' | 'queued'
 const keyOf = (r: SourceResult): string => `${r.source}:${r.id}`
@@ -19,7 +19,7 @@ function ResultRow({ r, state, onDownload }: { r: SourceResult; state: DlState |
   const tr = useT()
   const queued = state === 'queued'
   return (
-    <li className="flex items-center gap-3 rounded-xl p-2 hover:bg-white/[0.04]">
+    <li className="flex items-center gap-3 rounded-[14px] p-2 hover:bg-white/[0.04]">
       <Artwork images={r.artworkUrl ? [{ url: r.artworkUrl }] : undefined} size={48} className="h-12 w-12 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -132,7 +132,7 @@ export function SourceSearch({ sources }: { sources: AdminSource[] }): ReactNode
           type="search"
           role="searchbox"
           aria-label={tr('src.searchLabel', { source: SOURCE_LABEL[source] })}
-          className={`${inputClass} pl-11`}
+          className={`${inputClass} !pl-11`}
           placeholder={tr('src.searchPlaceholder', { source: SOURCE_LABEL[source] })}
           value={query}
           onChange={(e) => setQuery(e.target.value)}

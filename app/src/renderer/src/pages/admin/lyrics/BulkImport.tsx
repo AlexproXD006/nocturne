@@ -68,14 +68,14 @@ function TrackFinder({ onPick, onClose }: { onPick: (t: AdminTrack) => void; onC
   }, [q])
 
   return (
-    <div className="mt-2 rounded-xl bg-white/[0.04] p-2">
+    <div className="mt-2 rounded-[14px] bg-white/[0.04] p-2">
       <div className="flex items-center gap-2">
         <input
           type="search"
           autoFocus
           aria-label={tr('bulk.searchTrack')}
           placeholder={tr('bulk.searchPlaceholder')}
-          className={`${inputClass} !py-1.5 text-sm`}
+          className={`${inputClass} text-sm`}
           value={text}
           onChange={(e) => setText(e.target.value)}
           autoComplete="off"
@@ -92,7 +92,7 @@ function TrackFinder({ onPick, onClose }: { onPick: (t: AdminTrack) => void; onC
               <button
                 type="button"
                 onClick={() => onPick(t)}
-                className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-white/[0.08]"
+                className="flex w-full items-center justify-between gap-3 rounded-[10px] px-2 py-1.5 text-left text-sm hover:bg-white/[0.08]"
               >
                 <span className="min-w-0 truncate">{trackLabel(t)}</span>
                 <span className="shrink-0 text-xs text-fg-subtle tabular-nums">{formatTime(t.duration)}</span>
@@ -127,11 +127,11 @@ function Row({
   const detected = desc ? [desc.title, desc.artist].filter(Boolean).join(' — ') : ''
 
   return (
-    <li className="rounded-xl bg-white/[0.03] p-3" data-testid="bulk-row" data-status={item.status}>
+    <li className="rounded-[14px] bg-white/[0.03] p-3" data-testid="bulk-row" data-status={item.status}>
       <div className="flex items-start gap-3">
         <input
           type="checkbox"
-          className="mt-1.5 h-4 w-4 shrink-0 accent-[var(--color-accent,#1ed760)]"
+          className="check mt-1.5"
           aria-label={tr('bulk.saveLabel', { name: item.name })}
           checked={item.checked}
           disabled={!item.selected || !canPick}
@@ -165,7 +165,7 @@ function Row({
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <select
                 aria-label={tr('bulk.trackFor', { name: item.name })}
-                className={cx(inputClass, 'min-w-0 flex-1 !py-1.5 text-sm')}
+                className={cx(inputClass, 'min-w-0 flex-1 text-sm')}
                 value={item.selected?.id ?? ''}
                 disabled={!canPick}
                 onChange={(e) => onChoose(item.candidates.find((c) => c.id === e.target.value) ?? null)}
@@ -355,7 +355,7 @@ export function BulkImport({ onSaved }: { onSaved: (trackIds: string[]) => void 
         onDrop={onDrop}
         data-testid="lyrics-dropzone"
         className={cx(
-          'flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition-colors',
+          'flex flex-col items-center gap-2 rounded-[18px] border-2 border-dashed px-4 py-7 text-center transition-colors',
           dragging ? 'border-accent bg-accent-soft' : 'border-white/12 bg-white/[0.02]'
         )}
       >

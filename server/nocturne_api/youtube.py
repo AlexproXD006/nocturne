@@ -306,7 +306,7 @@ def _extract(video_id: str, sel: str, url_of: Any) -> dict:
         logger.info("youtube %s: %s URL refused, trying the next client", video_id, client[0] if client else "default")
     if error is not None:
         raise error
-    raise YoutubeError("YouTube refused the stream.", 502, "upstream_error")
+    raise YoutubeError("STREAM refused the stream.", 502, "upstream_error")
 
 
 def _resolve_raw(video_id: str, fmt: str) -> dict:
@@ -363,7 +363,7 @@ async def search(q: str, limit: int = 20) -> list[dict]:
     )
     if isinstance(batches[0], Exception) and isinstance(batches[1], Exception):
         logger.warning("youtube search failed: %s", type(batches[0]).__name__)
-        raise YoutubeError("YouTube search is unavailable right now.", 502, "youtube_unavailable")
+        raise YoutubeError("STREAM search is unavailable right now.", 502, "youtube_unavailable")
     entries: list[dict] = []
     for b in batches:
         if not isinstance(b, Exception):
@@ -438,7 +438,7 @@ def usage_count(user_id: str, kind: str, window_s: int) -> int:
 def usage_hit(user_id: str, kind: str, limit: int, window_s: int) -> None:
     """Counts one use or raises a 429 YoutubeError."""
     if usage_count(user_id, kind, window_s) >= limit:
-        raise YoutubeError("YouTube usage limit reached. Try again later.", 429, "rate_limited")
+        raise YoutubeError("STREAM usage limit reached. Try again later.", 429, "rate_limited")
     with connect() as conn:
         conn.execute("INSERT INTO v1_yt_usage(user_id,kind,at) VALUES(?,?,?)", (user_id, kind, int(time.time())))
         if time.time() % 50 < 1:
@@ -538,9 +538,9 @@ def refusal(e: Exception) -> YoutubeError:
     """What yt-dlp's error means for the listener."""
     text = str(e).lower()
     if "confirm your age" in text or "age-restricted" in text or "inappropriate for some users" in text:
-        return YoutubeError("YouTube asks for an age check on this video.", 502, "yt_age")
+        return YoutubeError("STREAM asks for an age check on this video.", 502, "yt_age")
     if "not a bot" in text or "429" in text or "too many requests" in text:
-        return YoutubeError("YouTube is refusing this video right now.", 502, "yt_blocked")
+        return YoutubeError("STREAM is refusing this video right now.", 502, "yt_blocked")
     return YoutubeError("This video cannot be played (unavailable or restricted).", 502, "unresolvable")
 
 
@@ -877,7 +877,7 @@ async def proxy_range(video_id: str, fmt: str, r: Any, start: int, end: int,
                 return await _fetch_chunk(cur.url, cur.headers, a, b)
             except UpstreamExpired:
                 if attempt:
-                    raise YoutubeError("YouTube refused the stream.", 502, "upstream_error") from None
+                    raise YoutubeError("STREAM refused the stream.", 502, "upstream_error") from None
                 state["r"] = await (refresh() if refresh else resolve(video_id, fmt, force=True))
         raise AssertionError
 

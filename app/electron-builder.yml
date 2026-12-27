@@ -38,6 +38,12 @@ electronFuses:
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: false
 
+# nocturne://open?… links (src/shared/appLinks.ts). In the Linux packages it becomes the MimeType of the desktop entry.
+protocols:
+  - name: Nocturne
+    schemes:
+      - nocturne
+
 win:
   icon: build/icon.ico
   target:
@@ -81,8 +87,6 @@ linux:
       arch: [x64, arm64]
     - target: rpm
       arch: [x64]
-  # The player opens no files and registers no URL schemes, so the desktop entry
-  # carries no MimeType key.
   desktop:
     entry:
       Name: Nocturne

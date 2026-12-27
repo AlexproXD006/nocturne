@@ -24,7 +24,7 @@ export function PersonRow({ person, detail, children }: { person: Person; detail
   const go = useNav((s) => s.go)
   return (
     <li className="flex min-h-16 items-center gap-3">
-      <button type="button" onClick={() => go({ name: 'profile', id: person.id })} className="-ml-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/[0.05]">
+      <button type="button" onClick={() => go({ name: 'profile', id: person.id })} className="-ml-2 flex min-w-0 flex-1 items-center gap-3 rounded-[14px] p-2 text-left transition-colors hover:bg-white/[0.05]">
         <PersonAvatar person={person} size={48} className="h-12 w-12 text-lg" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold">{person.name}</span>

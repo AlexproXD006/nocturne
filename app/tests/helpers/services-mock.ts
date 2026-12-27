@@ -20,7 +20,7 @@ export function connectMocks(usePlayer: { getState: () => unknown }) {
   return { useConnect, playback, autoDeviceName: () => 'Test device', ...offlineMocks() }
 }
 
-/** Offline exports of '@/services': always online, nothing stored. */
+/** Offline exports of '@/services': always online, nothing stored, and in no group. */
 export function offlineMocks() {
   const useConnectivity = Object.assign(
     create(() => ({ online: true, browser: true, native: null, unmetered: null, apiReachable: true, probe: async () => undefined })),
@@ -42,7 +42,9 @@ export function offlineMocks() {
     removeTrackIds: async () => undefined
   }
   const useOffline = create(() => state)
+  const useTogether = create(() => ({ room: null, held: false, missing: false, suggestions: [], open: false, show: () => undefined, hide: () => undefined }))
   return {
+    useTogether,
     useConnectivity,
     useOffline,
     sendLike: async () => undefined,

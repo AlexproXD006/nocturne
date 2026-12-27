@@ -1,11 +1,15 @@
 """Public playlists: publish / unpublish, what a stranger can see, and the page behind the link."""
 from __future__ import annotations
 
+import re
+from html import unescape
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from nocturne_api import shared_playlists as sp
+from nocturne_api import config, shared_playlists as sp
 from .test_playlists import _create, _login
 
 pytestmark = pytest.mark.asyncio
@@ -87,6 +91,20 @@ async def test_page_renders_escaped_with_preview_tags(client):
     assert 'property="og:title"' in r.text and f"/app/?lista={token}" in r.text and "1 canción" in r.text
     assert "default-src 'none'" in r.headers["content-security-policy"] and r.headers["x-robots-tag"] == "noindex"
     assert "1 song" in (await _page(f"/lista/{token}", **{"accept-language": "en-GB"})).text
+
+
+async def test_page_offers_the_installed_app_with_a_plain_link(client):
+    h = await _login(client, "sh_grace")
+    d = await _create(client, h, trackIds=["track001"])
+    token = (await _publish(client, h, d["id"]))["shareUrl"].rsplit("/", 1)[1]
+    for lang, label in (("es-ES", "Abrir en la app"), ("en-GB", "Open in the app")):
+        r = await _page(f"/lista/{token}", **{"accept-language": lang})
+        href = re.search(rf'<a [^>]*href="(nocturne:[^"]+)">{label}</a>', r.text).group(1)
+        link = urlsplit(unescape(href))
+        assert (link.scheme, link.netloc, link.path) == ("nocturne", "open", "")
+        assert parse_qs(link.query) == {"lista": [token], "server": [config.PUBLIC_URL]}
+        assert "<script" not in r.text and "default-src 'none'" in r.headers["content-security-policy"]
+    assert "nocturne:" not in (await _page(f"/lista/{'A' * 22}")).text
 
 
 async def test_page_for_unknown_or_bad_tokens(client):

@@ -107,7 +107,7 @@ function PlayCover({ track }: { track: AdminTrack }): ReactNode {
       type="button"
       onClick={() => void playback.playTracks([track], 0, { type: 'tracks', name: 'Admin library' })}
       aria-label={tr('card.play', { title: track.title })}
-      className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-lg"
+      className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-[10px]"
     >
       <Artwork images={track.artwork} size={44} className="h-11 w-11" />
       <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
@@ -130,7 +130,7 @@ function Mark({ title, marked, disabled, onMark }: Omit<Selectable, 'failure'> &
     <label className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center">
       <input
         type="checkbox"
-        className="h-5 w-5 accent-accent"
+        className="check"
         aria-label={tr('cln.mark', { title })}
         checked={marked}
         disabled={disabled}
@@ -156,7 +156,7 @@ function DataRow({ p, value, onEdit, ...sel }: Selectable & { p: DataProposal; v
   const [fixing, setFixing] = useState(false)
   const empty = !value.title.trim()
   return (
-    <li className="flex items-start gap-2 rounded-xl py-2 hover:bg-white/[0.04]">
+    <li className="flex items-start gap-2 rounded-[14px] py-2 hover:bg-white/[0.04]">
       <Mark title={p.track.title} {...sel} />
       <div className="flex shrink-0 items-center gap-1">
         <PlayCover track={p.track} />
@@ -192,7 +192,7 @@ function DataRow({ p, value, onEdit, ...sel }: Selectable & { p: DataProposal; v
               <label key={f.id} className="block text-xs font-semibold text-fg-muted">
                 {tr(f.label)}
                 <input
-                  className={cx(inputClass, 'mt-1 h-11 font-normal text-fg')}
+                  className={cx(inputClass, 'mt-1 font-normal text-fg')}
                   aria-label={tr(f.inputLabel, { title: p.track.title })}
                   aria-invalid={f.id === 'title' && empty ? true : undefined}
                   maxLength={300}
@@ -213,7 +213,7 @@ function DataRow({ p, value, onEdit, ...sel }: Selectable & { p: DataProposal; v
 function DuplicateCard({ p, keep, onKeep, ...sel }: Selectable & { p: DuplicateProposal; keep: string; onKeep: (id: string) => void }): ReactNode {
   const tr = useT()
   return (
-    <li className="rounded-xl bg-white/[0.03] p-2">
+    <li className="rounded-[14px] bg-white/[0.06] p-2">
       <div className="flex flex-wrap items-center gap-2">
         <Mark title={proposalTitle(p)} {...sel} />
         <p className="min-w-0 flex-1 truncate text-sm font-semibold">{proposalTitle(p)}</p>
@@ -223,7 +223,7 @@ function DuplicateCard({ p, keep, onKeep, ...sel }: Selectable & { p: DuplicateP
         {p.tracks.map((x) => {
           const details = [x.format?.toUpperCase(), x.sizeBytes ? formatBytes(x.sizeBytes) : ''].filter(Boolean).join(' · ')
           return (
-            <li key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg p-2 hover:bg-white/[0.04]">
+            <li key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] p-2 hover:bg-white/[0.04]">
               <PlayCover track={x} />
               {/* On a phone the radio goes below: next to the data there is no room for both. */}
               <div className="min-w-[calc(100%-3.5rem)] flex-1 sm:min-w-0">
@@ -236,7 +236,7 @@ function DuplicateCard({ p, keep, onKeep, ...sel }: Selectable & { p: DuplicateP
               <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-2 text-[13px]">
                 <input
                   type="radio"
-                  className="h-5 w-5 accent-accent"
+                  className="check"
                   name={`keep-${p.id}`}
                   aria-label={tr('cln.keepLabel', { title: x.title, details })}
                   checked={keep === x.id}
@@ -258,7 +258,7 @@ function CoverCard({ p, ...sel }: Selectable & { p: CoverProposal }): ReactNode 
   const tr = useT()
   const title = p.track.title
   return (
-    <li className="min-w-0 rounded-xl bg-white/[0.03] p-2">
+    <li className="min-w-0 rounded-[14px] bg-white/[0.06] p-2">
       <div className="flex items-center gap-1">
         <Mark title={title} {...sel} />
         <div className="min-w-0 flex-1">
@@ -347,7 +347,7 @@ function HistoryList({ paged }: { paged: PagedState<CleanupChange> }): ReactNode
           const { batchId, at, by } = batch[0]!
           const when = formatDateTime(at)
           return (
-            <li key={batchId} className="rounded-xl bg-white/[0.03] p-3">
+            <li key={batchId} className="rounded-[14px] bg-white/[0.06] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] font-semibold text-fg-muted">{[when, by].filter(Boolean).join(' · ')}</p>
                 {batch.some((c) => c.state === 'applied') && (

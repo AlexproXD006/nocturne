@@ -96,7 +96,7 @@ export function StemsSheet({ track, onClose }: { track: Track; onClose: () => vo
         )}
 
         {error && status !== 'ready' && !active && (
-          <p role="alert" className="rounded-lg bg-[#e5484d]/12 px-3 py-2 text-sm text-[#ff8b8f]">
+          <p role="alert" className="rounded-[14px] bg-[#e5484d]/12 px-3 py-2 text-sm text-[#ff8b8f]">
             {error.kind === 'rate' ? tr('stems.rate') : error.kind === 'unavailable' ? tr('stems.unavailable') : tr('stems.loadFailed')}
           </p>
         )}
@@ -104,7 +104,7 @@ export function StemsSheet({ track, onClose }: { track: Track; onClose: () => vo
         {info && (status === 'none' || status === 'failed') && (
           <div className="flex flex-col gap-3">
             {status === 'failed' ? (
-              <p role="alert" className="rounded-lg bg-[#e5484d]/12 px-3 py-2 text-sm text-[#ff8b8f]">
+              <p role="alert" className="rounded-[14px] bg-[#e5484d]/12 px-3 py-2 text-sm text-[#ff8b8f]">
                 {tr('stems.failed', { error: info.error ?? '' })}
               </p>
             ) : (
@@ -117,7 +117,7 @@ export function StemsSheet({ track, onClose }: { track: Track; onClose: () => vo
               data-autofocus
               disabled={busy}
               onClick={() => void start(track.id)}
-              className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-full bg-accent px-5 text-sm font-semibold text-ink-950 hover:brightness-110 disabled:opacity-50"
+              className="self-start btn btn-main"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
               {status === 'failed' ? tr('common.retry') : tr(quick ? 'stems.startKaraoke' : 'stems.start')}
@@ -127,7 +127,7 @@ export function StemsSheet({ track, onClose }: { track: Track; onClose: () => vo
                 type="button"
                 disabled={busy}
                 onClick={() => void start(track.id, true)}
-                className="inline-flex h-10 items-center justify-center gap-2 self-start rounded-full bg-white/10 px-5 text-sm font-semibold hover:bg-white/15 disabled:opacity-50"
+                className="self-start btn btn-quiet"
               >
                 <SlidersHorizontal className="h-4 w-4" />
                 {tr('stems.startMixer')}
@@ -221,7 +221,7 @@ function ReadyView({
       <Badges info={info} />
       <ul className="flex flex-col gap-1.5" aria-label={tr('stems.title')}>
         {info.stems.map((f) => (
-          <li key={f.name} className="flex items-center gap-3 rounded-xl bg-white/[0.05] px-3 py-2">
+          <li key={f.name} className="flex items-center gap-3 rounded-[14px] bg-white/[0.05] px-3 py-2">
             <button
               type="button"
               aria-label={previewing === f.name ? tr('stems.stopPreview', { name: tr(NAME_KEY[f.name]) }) : tr('stems.preview', { name: tr(NAME_KEY[f.name]) })}
@@ -255,7 +255,7 @@ function ReadyView({
               role="radio"
               aria-checked={format === f}
               onClick={() => setFormat(f)}
-              className={cx('rounded-full px-3 py-1 text-xs font-semibold uppercase', format === f ? 'bg-white/15 text-fg' : 'text-fg-muted')}
+              className="chip uppercase"
             >
               {f}
             </button>
@@ -265,7 +265,7 @@ function ReadyView({
           type="button"
           disabled={!zip}
           onClick={() => zip && startDownload(zip)}
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-accent px-4 text-sm font-semibold text-ink-950 hover:brightness-110 disabled:opacity-50"
+          className="btn btn-main"
         >
           <Download className="h-4 w-4" />
           {tr('stems.zip')}
@@ -281,7 +281,7 @@ function ReadyView({
             onClose()
             setFullscreen(true)
           }}
-          className="inline-flex h-10 items-center gap-2 self-start rounded-full bg-white/10 px-4 text-sm font-semibold hover:bg-white/15 disabled:opacity-40"
+          className="self-start btn btn-quiet"
         >
           <SlidersHorizontal className="h-4 w-4" />
           {karaoke ? tr('stems.karaoke') : tr('stems.mixerOpen')}
@@ -294,7 +294,7 @@ function ReadyView({
           type="button"
           disabled={busy}
           onClick={() => void start(track.id, true)}
-          className="inline-flex h-10 items-center gap-2 self-start rounded-full bg-white/10 px-4 text-sm font-semibold hover:bg-white/15 disabled:opacity-40"
+          className="self-start btn btn-quiet"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
           {tr('stems.full')}

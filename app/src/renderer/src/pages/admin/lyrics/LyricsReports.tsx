@@ -76,7 +76,7 @@ export function LyricsReports({ onChanged }: { onChanged?: () => void }): ReactN
         {items && items.length > 0 && (
           <ul className="space-y-2">
             {items.map((r) => (
-              <li key={r.id} data-testid="lyrics-report" className="rounded-xl bg-white/[0.04] p-3">
+              <li key={r.id} data-testid="lyrics-report" className="rounded-[14px] bg-white/[0.04] p-3">
                 <div className="flex items-start gap-3">
                   <Artwork images={r.track.artwork ?? []} size={44} className="h-11 w-11 shrink-0" />
                   <div className="min-w-0 flex-1">

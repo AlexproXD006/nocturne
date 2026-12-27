@@ -1,9 +1,7 @@
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { RotateCw, X } from 'lucide-react'
 import { t, useT } from './i18n'
-import { api, platform, useConnectivity, useSession } from './services'
-import { describeError } from './api/errors'
-import { takeSharedToken } from './lib/sharedLink'
+import { platform, useConnectivity, useSession } from './services'
 import { usePulseLoader } from './hooks/usePulse'
 import { useNav, type Route } from './store/nav'
 import { useUi } from './store/ui'
@@ -28,7 +26,9 @@ import { DevicesSheet } from './components/Devices'
 import { useNowTrack } from './hooks/useNowPlaying'
 import { PlaylistPickerHost } from './components/Playlists'
 import { SongShareHost } from './components/SongShare'
-import { InviteDialog, SendSongHost } from './components/FriendDialogs'
+import { AppLinksHost } from './components/AppLinks'
+import { SendSongHost } from './components/FriendDialogs'
+import { TogetherHost } from './components/Together'
 import { StemsHost } from './components/StemsSheet'
 import { LyricsEditorHost } from './components/LyricsEditorHost'
 import { SpotifyImportsHost } from './components/Spotify'
@@ -46,12 +46,14 @@ import { ArtistPage } from './pages/Artist'
 import { ArtistSongsPage, GenrePage } from './pages/Songs'
 import { HomePage } from './pages/Home'
 import { LibraryPage, LikedPage } from './pages/Library'
+import { AddedPage } from './pages/Added'
 import { DownloadsPage } from './pages/Downloads'
 import { OfflineBanner } from './components/OfflineBanner'
 import { Login } from './pages/Login'
 import { ForcePasswordChange } from './pages/ForcePasswordChange'
 import { MixPage } from './pages/Mix'
 import { PlaylistPage } from './pages/Playlist'
+import { OpenPlaylistsPage } from './pages/OpenPlaylists'
 import { SearchPage } from './pages/Search'
 import { FriendsPage } from './pages/Friends'
 import { ProfilePage } from './pages/Profile'
@@ -113,9 +115,9 @@ class RouteBoundary extends Component<{ children: ReactNode }, { error: Error | 
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="-mt-12 inline-flex items-center gap-2 rounded-full bg-white/8 px-4 py-2 text-sm font-medium hover:bg-white/12"
+          className="btn btn-quiet -mt-12"
         >
-          <RotateCw className="h-4 w-4" /> {t('app.reload')}
+          <RotateCw /> {t('app.reload')}
         </button>
       </div>
     )
@@ -141,10 +143,14 @@ function RouteView({ route, index }: { route: Route; index: number }): ReactNode
       return <GenrePage key={route.id} name={route.id} />
     case 'playlist':
       return <PlaylistPage key={route.id} id={route.id} />
+    case 'openPlaylists':
+      return <OpenPlaylistsPage />
     case 'mix':
       return <MixPage key={route.id} id={route.id} />
     case 'liked':
       return <LikedPage />
+    case 'added':
+      return <AddedPage />
     case 'downloads':
       return <DownloadsPage />
     case 'stats':
@@ -174,14 +180,14 @@ function SidePanel(): ReactNode {
     <aside
       aria-label={panel === 'queue' ? t('app.queue') : t('app.lyrics')}
       // In a small window it lies over the page: beside it there would be no room for the names of the songs.
-      className="app-main g-side fade-up isolate m-2 ml-0 hidden w-[340px] shrink-0 flex-col overflow-hidden rounded-2xl bg-ink-900 max-[1199px]:absolute max-[1199px]:inset-y-0 max-[1199px]:right-0 max-[1199px]:z-30 md:flex"
+      className="app-main g-side fade-up isolate m-2 ml-0 hidden w-[340px] shrink-0 flex-col overflow-hidden bg-ink-900 max-[1199px]:absolute max-[1199px]:inset-y-0 max-[1199px]:right-0 max-[1199px]:z-30 md:flex"
     >
       {/* See-through themes: the page must not show under the panel. */}
       <div aria-hidden className="absolute inset-0 -z-10 bg-ink-900/95 min-[1200px]:hidden" />
-      <div className="flex h-14 shrink-0 items-center justify-between pr-2 pl-5">
-        <h2 className="text-base font-bold tracking-tight">{panel === 'queue' ? t('app.queue') : t('app.lyrics')}</h2>
-        <IconButton label={t('app.closePanel')} onClick={closePanel} size="sm">
-          <X className="h-4 w-4" />
+      <div className="flex h-16 shrink-0 items-center justify-between pr-3 pl-5">
+        <h2 className="title-section !text-xl">{panel === 'queue' ? t('app.queue') : t('app.lyrics')}</h2>
+        <IconButton label={t('app.closePanel')} onClick={closePanel}>
+          <X className="h-5 w-5" />
         </IconButton>
       </div>
       <div className="min-h-0 flex-1">{panel === 'queue' ? <QueuePanel /> : <LyricsView track={track} />}</div>
@@ -253,6 +259,12 @@ function useGlobalAccent(): void {
   )
 }
 
+/** On its own, so that a change of song does not draw the whole app again. The sign-in screen needs it too. */
+function GlobalAccent(): null {
+  useGlobalAccent()
+  return null
+}
+
 function SignedInShell(): ReactNode {
   const route = useNav((s) => s.route)
   const index = useNav((s) => s.index)
@@ -260,7 +272,6 @@ function SignedInShell(): ReactNode {
   useMediaSession()
   usePreloadPages()
   useShortcuts()
-  useGlobalAccent()
 
   return (
     <div className="app-shell relative isolate flex h-full flex-col bg-ink-950">
@@ -269,7 +280,7 @@ function SignedInShell(): ReactNode {
       <TitleBar />
       <div className="relative z-[1] flex min-h-0 flex-1">
         <Sidebar />
-        <main className="app-main isolate m-2 min-w-0 flex-1 overflow-hidden rounded-2xl bg-ink-900 max-md:m-0 max-md:rounded-none">
+        <main className="app-main isolate m-2 min-w-0 flex-1 overflow-hidden bg-ink-900 max-md:m-0">
           <RouteBoundary key={index}>
             <RouteView route={route} index={index} />
           </RouteBoundary>
@@ -288,6 +299,7 @@ function SignedInShell(): ReactNode {
       <SongShareHost />
       <ShortcutsHost />
       <SendSongHost />
+      <TogetherHost />
       <StemsHost />
       <LyricsEditorHost />
       <TapSyncHost />
@@ -327,20 +339,6 @@ export function App(): ReactNode {
     void useSession.getState().restore()
   }, [])
 
-  // Opened from a public playlist's page (/app/?lista=<token>): show it once signed in.
-  const [shared, setShared] = useState(() => takeSharedToken())
-  useEffect(() => {
-    if (status !== 'signedIn' || ended || !shared) return
-    setShared(null)
-    api
-      .sharedPlaylist(shared)
-      .then((p) => useNav.getState().go({ name: 'playlist', id: p.id }))
-      .catch((err: unknown) => useUi.getState().toast(describeError(err), 'error'))
-  }, [status, ended, shared])
-
-  // Opened from somebody's invitation (/app/?amigo=<token>).
-  const [invited, setInvited] = useState(() => takeSharedToken('amigo'))
-
   // Forget everything that belongs to the previous account: on sign-out, or when another one signs in.
   // Renewing the session, or signing in again with the same account, keeps it all.
   const account = useRef<string | null>(null)
@@ -358,6 +356,7 @@ export function App(): ReactNode {
 
   return (
     <>
+      <GlobalAccent />
       {status === 'restoring' && <Splash />}
       {status === 'signedOut' && <Login />}
       {status === 'signedIn' && mustChange && <ForcePasswordChange />}
@@ -371,7 +370,7 @@ export function App(): ReactNode {
           </div>
         </div>
       )}
-      {invited && status === 'signedIn' && !ended && !mustChange && <InviteDialog token={invited} onClose={() => setInvited(null)} />}
+      <AppLinksHost ready={status === 'signedIn' && !ended && !mustChange} />
       {signInOpen && (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t('login.submit')}>
           <Login onClose={() => useSession.getState().closeLogin()} />

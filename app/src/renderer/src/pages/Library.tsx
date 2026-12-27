@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, AudioLines, Disc3, Heart, Library as LibraryIcon, ListMusic, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowDownToLine, AudioLines, CirclePlus, Disc3, Heart, Library as LibraryIcon, ListMusic, Plus, Search, Sparkles } from 'lucide-react'
 import { api } from '../services'
 import { usePaged } from '../hooks/usePaged'
 import { useSelectedTabInView } from '../hooks/useSelectedTabInView'
@@ -10,6 +10,7 @@ import { TrackList } from '../components/TrackList'
 import { formatTotal, plural } from '../lib/format'
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { HeroHeader, Page, PageTitle, PlayButtons } from './Page'
+import { OpenPlaylistsLink } from './OpenPlaylists'
 import { readJson, writeJson } from '../lib/storage'
 import { CreatePlaylistDialog, NewPlaylistTile, usePlaylistsEnabled } from '../components/Playlists'
 import { CreateSmartPlaylistDialog, SmartPlaylistTile } from '../components/SmartPlaylistEditor'
@@ -21,6 +22,7 @@ import { useConnectivity, useOffline, useSession } from '../services'
 import type { AlbumSort, LibraryGenre, SongSort, Track } from '../api/types'
 import { useResource } from '../hooks/useResource'
 import { useCatalogEnabled } from '../hooks/useCatalogEnabled'
+import { useSongScopeEnabled } from '../hooks/useSongScopeEnabled'
 import { useOfflineSongs } from '../hooks/useOfflineSongs'
 import { SortSelect } from '../components/SortSelect'
 import { ALBUM_FILTERS, ALBUM_SORTS, FILTER_TYPES, saveAlbumView, savedAlbumView, type AlbumFilter, type AlbumView } from '../lib/albumView'
@@ -233,7 +235,7 @@ export function GenreGrid({ genres }: { genres: LibraryGenre[] }): ReactNode {
             type="button"
             onClick={() => go({ name: 'genre', id: g.name })}
             style={{ backgroundColor: genreBackground(g.name) }}
-            className="group relative flex h-28 w-full flex-col items-start justify-end overflow-hidden rounded-[20px] p-4 text-left text-white transition active:scale-[0.98]"
+            className="group relative flex h-28 w-full flex-col items-start justify-end overflow-hidden rounded-[18px] p-4 text-left text-white transition active:scale-[0.98]"
           >
             <span className="line-clamp-2 max-w-[calc(100%-72px)] text-[17px] leading-tight font-bold tracking-tight break-words">{genreLabel(g.name, tr)}</span>
             {/* 75 % would fall under 4.5:1 on the yellow and cyan hues. */}
@@ -363,8 +365,8 @@ function OfflineLibrary({ tab }: { tab: LibraryTab }): ReactNode {
     <ul className="space-y-1">
       {list.map((c) => (
         <li key={c.key}>
-          <button type="button" onClick={() => go({ name: c.kind, id: c.id })} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-white/[0.06]">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-white/[0.08]">
+          <button type="button" onClick={() => go({ name: c.kind, id: c.id })} className="flex w-full items-center gap-3 rounded-[14px] px-2 py-2 text-left hover:bg-white/[0.06]">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-white/[0.08]">
               {c.kind === 'album' ? <Disc3 className="h-5 w-5 text-fg-muted" /> : <ListMusic className="h-5 w-5 text-fg-muted" />}
             </span>
             <span className="min-w-0">
@@ -388,6 +390,7 @@ export function LibraryPage({ tab: asked = 'songs' }: { tab?: LibraryTab }): Rea
   const reduced = prefersReducedMotion(useSettings((s) => s.motion))
   const online = useConnectivity((s) => s.online)
   const tabs = useSelectedTabInView(tab)
+  const own = useSongScopeEnabled() && online
   return (
     <Page>
       <PageTitle
@@ -410,6 +413,11 @@ export function LibraryPage({ tab: asked = 'songs' }: { tab?: LibraryTab }): Rea
         <button type="button" onClick={() => go({ name: 'liked' })} className="chip">
           <Heart fill="currentColor" /> {tr('nav.likedShort')}
         </button>
+        {own && (
+          <button type="button" onClick={() => go({ name: 'added' })} className="chip">
+            <CirclePlus /> {tr('added.title')}
+          </button>
+        )}
         <button type="button" onClick={() => go({ name: 'downloads' })} className="chip">
           <ArrowDownToLine /> {tr('lib.downloaded')}
         </button>
@@ -419,6 +427,7 @@ export function LibraryPage({ tab: asked = 'songs' }: { tab?: LibraryTab }): Rea
           <OfflineLibrary tab={tab} />
         ) : (
           <>
+            {tab === 'playlists' && <OpenPlaylistsLink className="mb-4" />}
             {tab === 'playlists' && <SpotifyImports />}
             {tab === 'songs' ? (
               <LibrarySongs />

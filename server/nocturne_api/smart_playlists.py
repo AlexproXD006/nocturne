@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from operator import itemgetter
 from typing import Any, Callable, Optional
 
-from . import catalog, lyrics_status, playlists as pl
+from . import catalog, lyrics_status, ownership, playlists as pl
 from .db import connect
 from .ids import _normalise
 from .mapping import tracks_to_wire
@@ -152,7 +152,7 @@ class _Library:
 
     def __init__(self, account_id: str, rule_sets: list[dict]):
         with nova_db.connect() as conn:
-            rows = [dict(r) for r in conn.execute("SELECT * FROM tracks")]
+            rows = ownership.only_mine(account_id, [dict(r) for r in conn.execute("SELECT * FROM tracks")])
         with connect() as conn:
             plays = {r["track_id"]: (r["plays"], parse_ts(r["last"])) for r in conn.execute(
                 "SELECT track_id, COUNT(*) AS plays, MAX(played_at) AS last FROM v1_plays"

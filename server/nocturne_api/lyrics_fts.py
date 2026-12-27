@@ -125,8 +125,8 @@ def line_start(synced: Optional[str], toks: list[str]) -> Optional[float]:
     return round(best[1], 2) if best else None
 
 
-def search(q: str, limit: int = 20) -> list[dict]:
-    """[{track_id, snippet, lineStart}] best matches first: the exact phrase, then all words."""
+def search(q: str, limit: int = 20, hidden: frozenset[str] = frozenset()) -> list[dict]:
+    """[{track_id, snippet, lineStart}] best matches first: the exact phrase, then all words. `hidden` songs are left out."""
     toks = query_tokens(q)
     if len(q.strip()) < MIN_QUERY_CHARS or not toks:
         return []
@@ -143,12 +143,12 @@ def search(q: str, limit: int = 20) -> list[dict]:
                 rows = conn.execute(
                     "SELECT track_id, snippet(v1_lyrics_fts, 1, '«', '»', '…', 14) AS snip "
                     "FROM v1_lyrics_fts WHERE v1_lyrics_fts MATCH ? ORDER BY rank LIMIT ?",
-                    (expr, limit * 2)).fetchall()
+                    (expr, limit * 2 + len(hidden))).fetchall()
             except Exception as exc:
                 logger.warning("lyrics_fts: bad query: %s", type(exc).__name__)
                 continue
             for r in rows:
-                if r["track_id"] in seen:
+                if r["track_id"] in seen or r["track_id"] in hidden:
                     continue
                 row = nova_db.get_track(r["track_id"])
                 if not row:

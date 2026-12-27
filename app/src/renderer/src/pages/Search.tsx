@@ -386,7 +386,7 @@ export function LyricsHitRow({ hit, query }: { hit: LyricsTextHit; query: string
         data-testid="lyrics-hit"
         aria-label={tr('search.lyricsPlay', { title: hit.track.title })}
         onClick={() => playHit(hit, query)}
-        className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-xl p-2 text-left transition hover:bg-white/[0.07] active:scale-[0.99]"
+        className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-[14px] p-2 text-left transition hover:bg-white/[0.07] active:scale-[0.99]"
       >
         <Artwork images={hit.track.artwork} size={48} className="h-12 w-12 shrink-0" rounded="rounded-[10px]" />
         <span className="min-w-0 flex-1">
@@ -502,7 +502,7 @@ function TopResult({ best, play }: { best: Best; play: () => void }): ReactNode 
       <h2 className="title-section mb-4">{tr('search.topResult')}</h2>
       <div className="field relative rounded-3xl" style={field} data-testid="top-result">
         <button type="button" data-result onClick={open} className="block w-full rounded-3xl p-5 text-left">
-          <Artwork images={best.item.artwork} size={120} round={best.kind === 'artist'} className="mb-4 h-28 w-28" rounded="rounded-2xl" />
+          <Artwork images={best.item.artwork} size={120} round={best.kind === 'artist'} className="mb-4 h-28 w-28" rounded="rounded-[18px]" />
           <span className="flex items-center gap-2 pr-14 text-[28px] leading-tight font-bold tracking-tight">
             <span className="truncate">{title}</span>
             {best.kind === 'playlist' && best.item.smart && <SmartMark className="!h-5 !w-5" />}

@@ -14,7 +14,9 @@ import { useT } from '../i18n'
 import { Artwork, EmptyState, ErrorState, IconButton, SectionHeader, Spinner } from '../components/common'
 import { AddFriendDialog } from '../components/FriendDialogs'
 import { PersonAvatar, PersonRow } from '../components/people'
+import { TogetherButton, TogetherInvites } from '../components/Together'
 import { Equalizer } from '../components/TrackList'
+import { OpenPlaylistsLink } from './OpenPlaylists'
 import { Page, PageTitle } from './Page'
 
 const MAX_CARDS = 3
@@ -116,7 +118,7 @@ function Received({ items }: { items: SongMessage[] }): ReactNode {
       <SectionHeader title={tr('friends.received')} />
       <ul className="grid grid-cols-1 gap-3">
         {items.map((m) => (
-          <li key={m.id} className="rounded-[20px] bg-white/[0.07] p-4">
+          <li key={m.id} className="rounded-[18px] bg-white/[0.07] p-4">
             <div className="flex items-center gap-3.5">
               <Artwork images={m.track.artwork} size={56} className="h-14 w-14 shrink-0" rounded="rounded-[10px]" />
               <div className="min-w-0 flex-1">
@@ -205,6 +207,7 @@ export function FriendsPage(): ReactNode {
             <button type="button" onClick={() => go({ name: 'privacy' })} aria-label={tr(secret ? 'priv.session' : 'priv.title')} className={`btn max-md:btn-icon ${secret ? 'btn-light' : 'btn-quiet'}`}>
               <Lock /> <span className="max-md:hidden">{tr(secret ? 'priv.session' : 'priv.title')}</span>
             </button>
+            <TogetherButton />
             <button type="button" onClick={() => setAdding(true)} aria-label={tr('friends.add')} className="btn btn-main max-md:btn-icon">
               <Plus /> <span className="max-md:hidden">{tr('friends.add')}</span>
             </button>
@@ -240,8 +243,10 @@ export function FriendsPage(): ReactNode {
               </ul>
             </section>
           )}
+          <OpenPlaylistsLink className="mt-6" />
           <div className="friends-columns">
             <div className="friends-aside">
+              <TogetherInvites />
               <Requests data={data} />
               <Received items={songs.data ?? []} />
             </div>

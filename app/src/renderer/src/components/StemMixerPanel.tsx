@@ -76,9 +76,9 @@ function Faders(): ReactNode {
   const toggleMute = useStems((s) => s.toggleMute)
   const toggleSolo = useStems((s) => s.toggleSolo)
   const reset = useStems((s) => s.resetMixer)
-  const chip = 'inline-flex h-7 w-7 items-center justify-center rounded-md text-xs font-bold transition'
+  const chip = 'relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold transition after:absolute after:-inset-1.5'
   return (
-    <div role="group" aria-label={tr('stems.panel')} className="g-fs-panel rounded-2xl bg-black/25 p-3 backdrop-blur-md">
+    <div role="group" aria-label={tr('stems.panel')} className="g-fs-panel rounded-[18px] bg-black/25 p-3 backdrop-blur-md">
       <ul className="flex flex-col gap-2">
         {MIXER_STEMS.map((n) => {
           const c = mixer[n]
@@ -94,7 +94,8 @@ function Faders(): ReactNode {
                 value={Math.round(c.gain * 100)}
                 aria-label={tr('stems.fader', { name })}
                 onChange={(e) => setFader(n, Number(e.target.value) / 100)}
-                className="h-1.5 min-w-0 flex-1 accent-[rgb(var(--accent-rgb))]"
+                style={{ ['--fill' as string]: `${c.gain * 100}%` }}
+                className="range min-w-0 flex-1"
               />
               <button
                 type="button"
@@ -118,7 +119,7 @@ function Faders(): ReactNode {
           )
         })}
       </ul>
-      <button type="button" onClick={reset} className="mt-2 text-xs text-fg-muted underline hover:text-fg">
+      <button type="button" onClick={reset} className="text-action mt-3 !text-[13px]">
         {tr('stems.reset')}
       </button>
     </div>

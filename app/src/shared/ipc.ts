@@ -12,6 +12,8 @@ export const IPC = {
   appInfo: 'app:info',
   openExternal: 'shell:open-external',
   notifyUpdate: 'app:notify-update',
+  linkTake: 'link:take',
+  linkArrived: 'link:arrived',
   imageSave: 'image:save',
   imageCopy: 'image:copy',
   offlineList: 'offline:list',
@@ -108,6 +110,13 @@ export interface NocturneBridge {
      * Optional so older preloads / test fakes stay valid.
      */
     notifyUpdate?(info: { version: string; url: string; locale?: string }): Promise<boolean>
+  }
+  /** Links of ours that the system opened the app with (see shared/appLinks.ts). Optional as above. */
+  links?: {
+    /** The last one, once: null when there is none left. */
+    take(): Promise<string | null>
+    /** Tells that there is one to take. */
+    onArrival(listener: () => void): () => void
   }
   /** Desktop offline audio store (optional so older preloads / fakes stay valid). */
   offline?: {

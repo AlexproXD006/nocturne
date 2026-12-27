@@ -23,7 +23,7 @@ from .auth import require_user, optional_user
 from .mapping import albums_to_wire, artist_to_wire, playlist_to_wire, tracks_to_wire, user_to_wire
 from .db import connect
 from .ids import artist_entity, ensure_many
-from . import catalog, clips, config, lyrics_publish, pulse, registration, search_index, settings_store, sound, stems
+from . import catalog, clips, config, lyrics_publish, ownership, pulse, registration, search_index, settings_store, sound, stems
 
 import database as nova_db
 
@@ -59,6 +59,10 @@ async def server_info():
             "social": True,
             "youtubeVideo": True,
             "playlistSharing": True,
+            "songScope": True,
+            "openPlaylists": True,
+            "playlistEditors": True,
+            "listenTogether": True,
             "openSubsonic": True,
             "trackPulse": pulse.available(),
             "trackClips": clips.available(),
@@ -105,7 +109,8 @@ def home(account: dict = Depends(require_user)):
 
     liked = _liked_set(account["id"])
 
-    new_tracks = nova_db.get_new_tracks(days=30, limit=20)
+    hidden = ownership.hidden_from(account["id"])
+    new_tracks = [t for t in nova_db.get_new_tracks(days=30, limit=20 + len(hidden)) if t["id"] not in hidden][:20]
 
     # History is per account: what this one played, not the library-wide counters.
     with connect() as conn:
@@ -138,7 +143,7 @@ def home(account: dict = Depends(require_user)):
         conn = nova_db.connect()
         try:
             songs = conn.execute("SELECT * FROM tracks ORDER BY title")
-            unplayed = list(islice((dict(t) for t in songs if t["id"] not in library), 20))
+            unplayed = list(islice((dict(t) for t in songs if t["id"] not in library and t["id"] not in hidden), 20))
         finally:
             conn.close()
 
@@ -214,7 +219,7 @@ def search(
     from .routes_library import _liked_set
 
     liked = _liked_set(account["id"])
-    visible = {row["id"]: (row, meta) for row, meta in _pl.visible_rows(account)}
+    visible = {row["id"]: (row, meta) for row, meta in _pl.searchable_rows(account)}
     smart_lists = {row["id"]: row for row in smart.rows(account["id"])}
     titles = [(pid, row.get("name") or "") for pid, (row, _) in visible.items()]
     titles += [(pid, row["name"]) for pid, row in smart_lists.items()]
@@ -226,16 +231,13 @@ def search(
     ensure_many([artist_entity(name) for name in found.artists])
 
     page = [visible[pid] for pid in found.playlists if pid in visible]
-    summaries = _pl._summaries([row["id"] for row, _ in page])
-    names = _pl._account_names(_pl.owner_of(meta) for _, meta in page)
-    shares = _pl.share_tokens(row["id"] for row, _ in page)
-    wires = {row["id"]: _pl.to_wire(row, meta, account, summaries[row["id"]], names, shares) for row, meta in page}
+    wires = {w["id"]: w for w in _pl.wires(account, page)}
     wires.update((w["id"], w) for w in smart.summaries(
         account, [smart_lists[pid] for pid in found.playlists if pid in smart_lists]))
 
     result = {
         "tracks": tracks,
-        "albums": albums_to_wire([a for a in map(catalog.current().album, found.albums) if a]),
+        "albums": albums_to_wire([a for a in map(ownership.library(account["id"]).album, found.albums) if a]),
         "artists": [artist_to_wire(name) for name in found.artists],
         "playlists": [wires[pid] for pid in found.playlists],
         "top": found.top,

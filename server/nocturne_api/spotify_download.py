@@ -15,6 +15,7 @@ import re
 from typing import Awaitable, Callable, Optional
 
 from . import config
+from . import ownership
 from . import spotify
 from . import spotify_catalog as sc
 from . import spotify_import as si
@@ -132,6 +133,8 @@ async def download_ref(value: str, dm=None, *, on_title: Optional[Callable[[str]
             try:
                 tid, new = await si.download_spotify_track(m, dm)
                 ids.append(tid)
+                if who := ownership.adder():
+                    await asyncio.to_thread(ownership.hold, who.user_id, [tid], who.source)
                 downloaded += int(new)
             except si.DownloadFailed as e:
                 failures.append({"title": m.get("name"), "reason": str(e)})

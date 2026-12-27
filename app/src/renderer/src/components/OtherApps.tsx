@@ -94,7 +94,7 @@ function CreateDialog({ online, onCreated, onClose }: { online: boolean; onCreat
               ref={copyRef}
               type="button"
               onClick={() => void copy(password)}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-ink-950 hover:brightness-110"
+              className="btn btn-main"
             >
               <Copy className="h-4 w-4" aria-hidden /> {tr('oa.copy')}
             </button>
@@ -112,7 +112,7 @@ function CreateDialog({ online, onCreated, onClose }: { online: boolean; onCreat
       }
     >
       {password ? (
-        <code className="block rounded-xl bg-white/[0.06] px-3 py-4 text-center font-mono text-xl font-semibold [overflow-wrap:anywhere] select-all sm:text-2xl">
+        <code className="block rounded-[14px] bg-white/[0.06] px-3 py-4 text-center font-mono text-xl font-semibold [overflow-wrap:anywhere] select-all sm:text-2xl">
           {password}
         </code>
       ) : (
@@ -219,7 +219,7 @@ export function OtherAppsSettings(): ReactNode {
 
       {data && data.items.length === 0 && <p className="text-sm text-fg-muted">{tr('oa.empty')}</p>}
       {data && data.items.length > 0 && (
-        <ul aria-label={tr('oa.list')} className="divide-y divide-line rounded-xl bg-white/[0.03] px-4">
+        <ul aria-label={tr('oa.list')} className="divide-y divide-line rounded-[14px] bg-white/[0.03] px-4">
           {data.items.map((p) => (
             <li key={p.id} className="flex items-center justify-between gap-3 py-3">
               <div className="min-w-0">

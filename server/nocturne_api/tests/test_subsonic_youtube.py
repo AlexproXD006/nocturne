@@ -54,7 +54,7 @@ async def _entries(rest, user, playlist_id) -> list[str]:  # noqa: F811
 
 async def test_the_search_adds_the_songs_of_youtube(rest, listener):  # noqa: F811
     [song] = await _found(rest, listener)
-    assert (song["id"], song["title"], song["artist"], song["album"]) == (SONG, "Unique Song", "Nobody", "YouTube")
+    assert (song["id"], song["title"], song["artist"], song["album"]) == (SONG, "Unique Song", "Nobody", "STREAM")
     assert song["duration"] == 222 and song["size"] > 0 and song["coverArt"] == SONG
     legacy = await _ok(rest, listener, "search2", query="unique song")
     assert [s["id"] for s in legacy["searchResult2"]["song"]] == [SONG]
@@ -153,7 +153,7 @@ async def test_a_failed_save_changes_nothing_and_says_so(rest, listener, monkeyp
     await _found(rest, listener)
     playlist = await _playlist(rest, listener, songId="sub01")
     body = await _call(rest, listener, "updatePlaylist", playlistId=playlist, songIndexToRemove=0, songIdToAdd=SONG)
-    assert body["status"] == "failed" and "YouTube" in body["error"]["message"]
+    assert body["status"] == "failed" and "STREAM" in body["error"]["message"]
     assert await _entries(rest, listener, playlist) == ["sub01"]
     assert (await _call(rest, listener, "createPlaylist", name="Other", songId=SONG))["status"] == "failed"
     names = [p["name"] for p in (await _ok(rest, listener, "getPlaylists"))["playlists"]["playlist"]]

@@ -815,6 +815,60 @@ _MIGRATIONS: list[tuple[int, str]] = [
         );
         CREATE INDEX IF NOT EXISTS idx_v1_song_messages_to ON v1_song_messages(to_id, created_at);
     """),
+    # 31: whose library each song is in and who added it (nocturne_api/ownership.py); playlists open to every
+    # account and playlists several people fill (nocturne_api/playlist_access.py)
+    (31, """
+        -- A song without a row here is in everybody's library, like all there were before.
+        CREATE TABLE IF NOT EXISTS v1_song_scope (
+            track_id TEXT PRIMARY KEY,
+            shared   INTEGER NOT NULL DEFAULT 0,        -- 1: in everybody's library
+            added_by TEXT,                              -- NULL: the account was deleted
+            added_at TEXT NOT NULL,
+            source   TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS v1_song_holders (
+            user_id  TEXT NOT NULL,
+            track_id TEXT NOT NULL,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, track_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_song_holders_track ON v1_song_holders(track_id);
+        CREATE TABLE IF NOT EXISTS v1_library_prefs (
+            user_id   TEXT PRIMARY KEY,
+            share_new INTEGER NOT NULL DEFAULT 0        -- what they add goes to everybody
+        );
+        CREATE TABLE IF NOT EXISTS v1_song_log (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            at       TEXT NOT NULL,
+            user_id  TEXT,
+            action   TEXT NOT NULL,                     -- added, joined, shared, unshared, removed
+            source   TEXT,
+            track_id TEXT NOT NULL,
+            title    TEXT NOT NULL DEFAULT '',          -- as it was then, for songs that are gone
+            artist   TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_song_log_user ON v1_song_log(user_id, id);
+        CREATE INDEX IF NOT EXISTS idx_v1_song_log_track ON v1_song_log(track_id, id);
+        CREATE TABLE IF NOT EXISTS v1_open_playlists (
+            playlist_id TEXT PRIMARY KEY,
+            owner_id    TEXT NOT NULL,
+            opened_at   TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS v1_playlist_editors (
+            playlist_id TEXT NOT NULL,
+            user_id     TEXT NOT NULL,
+            added_at    TEXT NOT NULL,
+            PRIMARY KEY (playlist_id, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_playlist_editors_user ON v1_playlist_editors(user_id);
+        CREATE TABLE IF NOT EXISTS v1_playlist_entry_by (
+            entry_id TEXT PRIMARY KEY,
+            user_id  TEXT NOT NULL
+        );
+        -- The service has a name of its own now.
+        UPDATE v1_spotify_imports SET failures=replace(replace(failures, ' en YouTube', ' en STREAM'), '[youtube] ', '')
+            WHERE failures LIKE '%youtube%';
+    """),
 ]
 
 def migrate(path: str | None = None) -> None:

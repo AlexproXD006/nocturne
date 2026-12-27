@@ -166,7 +166,7 @@ def similar_tracks(account: dict, seed_id: str, limit: int, exclude: set[str],
     """(seed row, ranked rows, liked set) or None when the seed doesn't exist."""
     import database as nova_db
     from .db import connect
-    from . import playlists as pl, sound
+    from . import ownership, playlists as pl, sound
 
     seed = nova_db.get_track(seed_id)
     if not seed:
@@ -174,7 +174,7 @@ def similar_tracks(account: dict, seed_id: str, limit: int, exclude: set[str],
     now = now or datetime.now(timezone.utc)
     conn = nova_db.connect()
     try:
-        cands = [dict(r) for r in conn.execute("SELECT * FROM tracks")]
+        cands = ownership.only_mine(account["id"], [dict(r) for r in conn.execute("SELECT * FROM tracks")])
         visible = {row["id"] for row, _ in pl.visible_rows(account)}
         pls: dict[str, list[str]] = {}
         for r in conn.execute("SELECT playlist_id, track_id FROM playlist_tracks"):

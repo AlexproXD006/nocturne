@@ -34,12 +34,12 @@ function TrackRow({ t, now, onHide, onEditLyrics, onEditData }: RowProps): React
   const manageLyrics = (): void => useNav.getState().go({ name: 'admin', tab: 'lyrics' })
   const play = (): void => void playback.playTracks([t], 0, { type: 'tracks', name: 'Admin library' })
   return (
-    <li className="flex items-center gap-3 rounded-xl p-2 hover:bg-white/[0.04]">
+    <li className="flex items-center gap-3 rounded-[14px] p-2 hover:bg-white/[0.04]">
       <button
         type="button"
         onClick={play}
         aria-label={tr('card.play', { title: t.title })}
-        className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-lg"
+        className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-[10px]"
       >
         <Artwork images={t.artwork} size={44} className="h-11 w-11" />
         <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
@@ -141,8 +141,8 @@ function HiddenList({ onRecover }: { onRecover: (t: AdminTrack) => Promise<void>
     <>
       <ul>
         {paged.items.map((t) => (
-          <li key={t.id} className="flex items-center gap-3 rounded-xl p-2 hover:bg-white/[0.04]">
-            <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0 rounded-lg" />
+          <li key={t.id} className="flex items-center gap-3 rounded-[14px] p-2 hover:bg-white/[0.04]">
+            <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0 rounded-[10px]" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold" title={t.title}>{t.title}</p>
               <p className="truncate text-[13px] text-fg-muted">
@@ -215,13 +215,18 @@ export function LibraryTab(): ReactNode {
   }
 
   return (
-    <Card id="library-title" title={tr('albl.title')} action={<span className="text-[13px] text-fg-muted tabular-nums">{showHidden || (paged.loading && items.length === 0) ? '' : tr('albl.trackCount', { count: total })}</span>}>
-      <div className="mb-3 flex justify-end">
-        <Button className="h-11" variant={showHidden ? 'primary' : 'secondary'} icon={<EyeOff />} aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
-          {tr('albl.hiddenFilter')}
-        </Button>
-      </div>
-
+    <Card
+      id="library-title"
+      title={tr('albl.title')}
+      action={
+        <div className="flex items-center gap-3">
+          <span className="text-[13px] text-fg-muted tabular-nums">{showHidden || (paged.loading && items.length === 0) ? '' : tr('albl.trackCount', { count: total })}</span>
+          <Button className="h-11" variant={showHidden ? 'primary' : 'secondary'} icon={<EyeOff />} aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
+            {tr('albl.hiddenFilter')}
+          </Button>
+        </div>
+      }
+    >
       {showHidden ? (
         <HiddenList onRecover={undoOrRecover} />
       ) : (
@@ -232,7 +237,7 @@ export function LibraryTab(): ReactNode {
               type="search"
               role="searchbox"
               aria-label={tr('albl.searchLabel')}
-              className={`${inputClass} pl-11`}
+              className={`${inputClass} !pl-11`}
               placeholder={tr('albl.searchPlaceholder')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -254,7 +259,7 @@ export function LibraryTab(): ReactNode {
             <EmptyState icon={<Music className="h-8 w-8" strokeWidth={1.5} />} title={q ? tr('albl.noMatch') : tr('albl.empty')} hint={q ? tr('albl.nothingMatched', { q }) : tr('albl.addFromTab')} />
           ) : (
             <>
-              <ul>
+              <ul className="-mx-2">
                 {items.map((t) => (
                   <TrackRow key={t.id} t={t.id in lyricsFormat ? { ...t, lyrics: lyricsFormat[t.id] } : t} now={now} onHide={() => setPending(t)} onEditLyrics={() => setEditLyrics(t)} onEditData={canEditData ? () => setEditData(t) : undefined} />
                 ))}

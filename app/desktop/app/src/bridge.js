@@ -12,7 +12,7 @@
   addEventListener('contextmenu', (event) => event.preventDefault())
 
   const call = (command, args, options) => window.__TAURI_INTERNALS__.invoke(command, args, options)
-  const listeners = { state: new Set(), offline: new Set(), update: new Set() }
+  const listeners = { state: new Set(), link: new Set(), offline: new Set(), update: new Set() }
   const listen = (event) => (listener) => {
     listeners[event].add(listener)
     return () => listeners[event].delete(listener)
@@ -41,6 +41,10 @@
       info: () => call('app_info'),
       openExternal: (url) => call('open_external', { url }),
       notifyUpdate: (info) => call('notify_update', { info })
+    },
+    links: {
+      take: () => call('link_take'),
+      onArrival: listen('link')
     },
     offline: {
       urls: { stored: address('nocturne-offline'), stream: address('nocturne-stream') },

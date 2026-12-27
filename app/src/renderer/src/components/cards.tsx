@@ -185,7 +185,7 @@ export function CardSkeletonGrid({ count = 12 }: { count?: number }): ReactNode 
     <div className="-mx-2.5 grid grid-cols-2 gap-x-1 gap-y-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="p-2.5">
-          <div className="skeleton mb-3 aspect-square rounded-lg" />
+          <div className="skeleton mb-3 aspect-square rounded-[14px]" />
           <div className="skeleton mb-2 h-3.5 w-3/4 rounded" />
           <div className="skeleton h-3 w-1/2 rounded" />
         </div>

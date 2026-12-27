@@ -3,6 +3,7 @@ import { platform } from './platform'
 import { createSessionStore } from './store/session'
 import { createPlayerStore } from './store/player'
 import { createConnectStore } from './store/connect'
+import { createTogetherStore } from './store/together'
 import { bindRemoteControl } from './platform/remoteControl'
 import { onIos } from './lib/ios'
 import { AudioEngine } from './player/engine'
@@ -204,6 +205,9 @@ let nativeEngine: NativeEngine | null = null
 const volumeSaver = createLastValueSaver<{ volume: number; muted: boolean }>((v) => useSettings.getState().update(v))
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pagehide', volumeSaver.flush)
 
+const inGroup = (): boolean => useTogether.getState().room !== null
+const isGuest = (): boolean => useTogether.getState().room?.me === 'guest'
+
 export const usePlayer = createPlayerStore({
   native: nativePlayer ?? undefined,
   onNativeTime: (position, duration) => nativeEngine?.mirror(position, duration),
@@ -234,14 +238,18 @@ export const usePlayer = createPlayerStore({
     if (!scrobbleOff() && !isStreamed({ id: listen.trackId })) playQueue.save(listen)
   },
   dropListen: (playId) => playQueue.drop(playId),
-  getCrossfade: () => (engineRef?.canCrossfade === false ? 0 : useSettings.getState().crossfade),
+  // In a group everybody changes song at the same moment.
+  getCrossfade: () => (engineRef?.canCrossfade === false || inGroup() ? 0 : useSettings.getState().crossfade),
   getLevelling: () => useSettings.getState().levelling,
-  getAutomix: () => engineRef?.canCrossfade === true && useSettings.getState().automix,
+  getAutomix: () => engineRef?.canCrossfade === true && useSettings.getState().automix && !inGroup(),
   prefetchNative: (trackId) => void platform.offline?.native?.prefetch?.(trackId),
-  getAutoplay: () => useSettings.getState().autoplay,
+  getAutoplay: () => useSettings.getState().autoplay && !isGuest(),
   fetchAutoplay: async (seedId, exclude) => (useSession.getState().server?.capabilities?.radio === false ? [] : api.radio(seedId, exclude, 20)),
   loadSession: loadSavedSession,
-  saveSession: storeSavedSession,
+  // What a group plays is not this person's queue: theirs is still the one saved.
+  saveSession: (saved) => {
+    if (!isGuest()) storeSavedSession(saved)
+  },
   initialVolume: useSettings.getState().volume,
   initialMuted: useSettings.getState().muted,
   onNativeSynced: () => void useConnect.getState().resume(),
@@ -252,7 +260,7 @@ export const usePlayer = createPlayerStore({
 platform.nativePlayer?.setSound(useSettings.getState())
 useSettings.subscribe((s, prev) => {
   if (s.levelling === prev.levelling && s.automix === prev.automix) return
-  platform.nativePlayer?.setSound(s)
+  platform.nativePlayer?.setSound({ levelling: s.levelling, automix: s.automix && !inGroup() })
   usePlayer.getState().relevel()
 })
 
@@ -295,7 +303,10 @@ export const useConnect = createConnectStore({
   platform: platform.kind,
   resolveTracks: (ids, context, known) => resolveTracks(ids, api, { context, known, catalog: useSession.getState().server?.capabilities?.catalog === true, lookup: useSession.getState().server?.capabilities?.trackLookup === true }),
   notify: (message, tone) => useUi.getState().toast(message, tone),
-  onSocial: () => resources.invalidate('friends:'),
+  onSocial: (what) => {
+    resources.invalidate('friends:')
+    if (what === 'together') useUi.getState().toast(tr('together.invited'), 'info', { action: { label: tr('together.see'), run: () => useTogether.getState().show() } })
+  },
   native: nativePlayer?.connect && {
     ...nativePlayer.connect,
     onEvent: (listener) => void nativePlayer.on((e) => {
@@ -304,8 +315,40 @@ export const useConnect = createConnectStore({
   }
 })
 
+/** Listening together: this device leads a group or follows one. */
+export const useTogether = createTogetherStore({
+  api,
+  player: usePlayer,
+  connect: useConnect,
+  position: () => engineRef?.currentTime ?? nativeEngine?.currentTime ?? usePlayer.getState().position,
+  canRate: () => engineRef?.canSetRate === true,
+  setRate: (rate) => engineRef?.setRate(rate),
+  notify: (message, tone, opts) => useUi.getState().toast(message, tone, opts)
+})
+useTogether.subscribe((s, prev) => {
+  if ((s.room === null) === (prev.room === null)) return
+  resources.invalidate('friends:together')
+  const { levelling, automix } = useSettings.getState()
+  platform.nativePlayer?.setSound({ levelling, automix: automix && s.room === null })
+})
+// Before the player forgets its queue, below.
+useSession.subscribe((s, prev) => {
+  if (s.status !== prev.status || s.ended !== prev.ended || switchedAccount(s, prev)) {
+    if (s.status !== 'signedIn' || s.ended || switchedAccount(s, prev)) useTogether.getState().drop()
+  }
+})
+
 /** Routes play / transport actions to the local player or the controlled Connect device. */
-export const playback = createPlayback({ player: usePlayer, connect: useConnect })
+export const playback = createPlayback({
+  player: usePlayer,
+  connect: useConnect,
+  led: () => {
+    const { room, leave } = useTogether.getState()
+    if (room?.me !== 'guest') return false
+    useUi.getState().toast(tr('together.hostPicks', { name: room.host.name }), 'info', { action: { label: tr('together.leave'), run: leave } })
+    return true
+  }
+})
 
 // Renaming this device in the devices panel updates the live session too.
 useSettings.subscribe((s, prev) => {

@@ -91,7 +91,7 @@ export function LinkImport({ sources, upsert }: { sources: AdminSource[]; upsert
         <LinkForm id={linkId} label={tr('link.songLabel')} placeholder="https://open.spotify.com/track/…" buttonLabel={tr('link.download')} icon={<Link2 />} form={link} />
       </Card>
       <Card id="import-title" title={tr('link.importTitle')}>
-        <LinkForm id={importId} label={tr('link.playlistLabel')} placeholder="https://music.youtube.com/playlist?list=…" buttonLabel={tr('link.import')} icon={<ListPlus />} form={playlist} />
+        <LinkForm id={importId} label={tr('link.playlistLabel')} placeholder="https://…/playlist?list=…" buttonLabel={tr('link.import')} icon={<ListPlus />} form={playlist} />
       </Card>
     </div>
   )

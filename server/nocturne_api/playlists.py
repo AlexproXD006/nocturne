@@ -12,6 +12,11 @@ Rules
     admin through NOVA): visible to everyone, editable only by admins.
   * owner_id set                   -> private playlist: visible to its owner and to
     admins, editable by the same people.
+  * Open, or with editors (playlist_access.py) -> also visible to every account, or to
+    its editors.
+  * Two levels: changing its songs (can_edit: owner, editors, admins) and managing it
+    (can_manage: name, description, deleting, link: owner and admins). Opening it, its
+    editors and publishing it on a profile are for its owner alone.
   * A row in v1_playlist_shares -> public: anyone with its link can see it (read only).
 """
 from __future__ import annotations
@@ -22,9 +27,9 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from datetime import datetime, timezone
-from typing import Iterable, Optional
+from typing import Container, Iterable, Optional
 
-from . import config
+from . import config, playlist_access
 from .db import connect
 from .mapping import _art_images
 
@@ -116,7 +121,9 @@ def owner_of(meta: Optional[dict]) -> Optional[str]:
 
 def can_view(account: dict, meta: Optional[dict]) -> bool:
     owner = owner_of(meta)
-    return owner is None or owner == account["id"] or is_admin(account)
+    return (owner is None or owner == account["id"] or is_admin(account)
+            or playlist_access.is_open_to(account["id"], meta["playlist_id"])
+            or playlist_access.is_editor(account["id"], meta["playlist_id"]))
 
 
 def share_tokens(playlist_ids: Iterable[str]) -> dict[str, str]:
@@ -131,11 +138,20 @@ def share_tokens(playlist_ids: Iterable[str]) -> dict[str, str]:
     return out
 
 
-def can_edit(account: dict, meta: Optional[dict]) -> bool:
+def can_manage(account: dict, meta: Optional[dict]) -> bool:
+    """Its name, its description, deleting it and its link."""
     owner = owner_of(meta)
-    if is_admin(account):
+    return is_admin(account) or (owner is not None and owner == account["id"])
+
+
+def can_edit(account: dict, meta: Optional[dict], editing: Optional[Container[str]] = None) -> bool:
+    """Its songs. `editing`: the playlists of others this account fills, when they are already known."""
+    if can_manage(account, meta):
         return True
-    return owner is not None and owner == account["id"]
+    if owner_of(meta) is None:
+        return False
+    playlist_id = meta["playlist_id"]
+    return playlist_access.is_editor(account["id"], playlist_id) if editing is None else playlist_id in editing
 
 
 # ---------------------------------------------------------------------------
@@ -199,11 +215,12 @@ def _insert_entries(playlist_id: str, track_ids: list[str], *, replace: bool = F
 
 
 def append_tracks(playlist_id: str, track_ids: list[str],
-                  allow_duplicates: bool = False) -> tuple[list[str], list[str]]:
+                  allow_duplicates: bool = False, by: Optional[str] = None) -> tuple[list[str], list[str]]:
     """Append tracks in the given order. Returns (added, skipped).
     Unknown ids are always skipped. Without `allow_duplicates`, ids already in the
     playlist (or repeated in the request) are skipped too; with it they are appended
-    again as extra occurrences. One NOVA backup for the whole batch."""
+    again as extra occurrences. `by`: the account that adds them, remembered for each
+    entry. One NOVA backup for the whole batch."""
     current = set(playlist_track_ids(playlist_id)) if not allow_duplicates else set()
     known = existing_track_ids(track_ids)
     added: list[str] = []
@@ -215,14 +232,27 @@ def append_tracks(playlist_id: str, track_ids: list[str],
             continue
         seen.add(tid)
         added.append(tid)
-    _insert_entries(playlist_id, added)
+    entry_ids = _insert_entries(playlist_id, added)
+    if by:
+        playlist_access.note_added(playlist_id, dict.fromkeys(entry_ids, by))
     return added, skipped
 
 
-def replace_tracks(playlist_id: str, track_ids: list[str]) -> None:
-    """These songs in place of the ones it has; unknown ids are left out, repeats are kept."""
+def replace_tracks(playlist_id: str, track_ids: list[str], by: Optional[str] = None) -> None:
+    """These songs in place of the ones it has; unknown ids are left out, repeats are kept. The ones that
+    were there are still of whoever added them, the rest are of `by`."""
     known = existing_track_ids(track_ids)
-    _insert_entries(playlist_id, [t for t in track_ids if t in known], replace=True)
+    track_ids = [t for t in track_ids if t in known]
+    before = playlist_entries(playlist_id)
+    who = playlist_access.added_by(e for e, _ in before)
+    adders: dict[str, list[Optional[str]]] = {}
+    for entry_id, track_id in before:
+        adders.setdefault(track_id, []).append(who.get(entry_id))
+    entry_ids = _insert_entries(playlist_id, track_ids, replace=True)
+    playlist_access.note_added(playlist_id, {e: adders[t].pop(0) if adders.get(t) else by
+                                             for e, t in zip(entry_ids, track_ids)})
+    with connect() as conn:
+        playlist_access.forget_entries(conn, who)
 
 
 def set_order(playlist_id: str, ordered_ids: list[str]) -> None:
@@ -235,7 +265,22 @@ def set_entry_order(playlist_id: str, entry_ids: list[str]) -> None:
 
 
 def remove_entry(playlist_id: str, entry_id: str) -> bool:
-    return nova_db.remove_playlist_entry(playlist_id, entry_id)
+    if not nova_db.remove_playlist_entry(playlist_id, entry_id):
+        return False
+    with connect() as conn:
+        playlist_access.forget_entries(conn, [entry_id])
+    return True
+
+
+def remove_track(playlist_id: str, track_id: str) -> bool:
+    """Every occurrence of the track. False if there was none."""
+    entry_ids = [e for e, t in playlist_entries(playlist_id) if t == track_id]
+    if not entry_ids:
+        return False
+    nova_db.remove_track_from_playlist(playlist_id, track_id)
+    with connect() as conn:
+        playlist_access.forget_entries(conn, entry_ids)
+    return True
 
 
 def playlist_entries_full(playlist_id: str) -> list[tuple[str, str, Optional[str]]]:
@@ -370,6 +415,7 @@ def create(name: str, owner_id: Optional[str], description: Optional[str] = None
 
 
 def delete(playlist_id: str) -> None:
+    entry_ids = [e for e, _ in playlist_entries(playlist_id)]
     nova_db.clear_playlist_tracks(playlist_id)
     nova_db.delete_playlist(playlist_id)
     with connect() as conn:
@@ -377,6 +423,7 @@ def delete(playlist_id: str) -> None:
         conn.execute("DELETE FROM v1_playlist_shares WHERE playlist_id=?", (playlist_id,))
         from .social import forget_playlist
         forget_playlist(conn, playlist_id)
+        playlist_access.forget_playlist(conn, playlist_id, entry_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -427,7 +474,10 @@ def _artwork(covers: list[tuple[str, str]]) -> list[dict]:
 
 def to_wire(row: dict, meta: Optional[dict], account: dict, summary: Optional[dict] = None,
             names: Optional[dict] = None, shares: Optional[dict] = None,
-            on_profile: Optional[set] = None) -> dict:
+            on_profile: Optional[set] = None, access: Optional[playlist_access.Access] = None) -> dict:
+    """What is not given is asked for: lists go through `wires`, which asks once for all of them."""
+    if access is None:
+        access = playlist_access.access(account["id"])
     if summary is None:
         summary = _summaries([row["id"]])[row["id"]]
     owner = owner_of(meta)
@@ -436,12 +486,19 @@ def to_wire(row: dict, meta: Optional[dict], account: dict, summary: Optional[di
         "name": row.get("name") or "",
         "artwork": _artwork(summary["covers"]),
         "trackCount": summary["count"],
-        "editable": can_edit(account, meta),
+        "editable": can_edit(account, meta, access.editing),
+        "manageable": can_manage(account, meta),
+        "role": ("owner" if owner and owner == account["id"]
+                 else "editor" if row["id"] in access.editing else "viewer"),
     }
     desc = (meta or {}).get("description")
     if desc:
         obj["description"] = desc
-    if obj["editable"]:
+    if obj["role"] == "owner" or row["id"] in access.open:
+        obj["open"] = row["id"] in access.open
+    if access.editors.get(row["id"]):
+        obj["editors"] = access.editors[row["id"]]
+    if obj["manageable"]:
         token = (share_tokens([row["id"]]) if shares is None else shares).get(row["id"])
         obj["public"] = token is not None
         if token:
@@ -461,11 +518,15 @@ def to_wire(row: dict, meta: Optional[dict], account: dict, summary: Optional[di
 
 
 def visible_rows(account: dict) -> list[tuple[dict, Optional[dict]]]:
-    """Own playlists (newest first) then shared ones (newest first)."""
+    """Own playlists (newest first), those of others this account fills, then shared ones (newest first)."""
     metas = _all_meta()
+    editing = dict.fromkeys(playlist_access.editing_ids(account["id"]))
     own, shared = [], []
     for row in nova_db.get_playlists():
         meta = metas.get(row["id"])
+        if row["id"] in editing:
+            editing[row["id"]] = (row, meta)
+            continue
         owner = owner_of(meta)
         if owner is None:
             shared.append((row, meta))
@@ -474,7 +535,23 @@ def visible_rows(account: dict) -> list[tuple[dict, Optional[dict]]]:
 
     own.sort(key=_created, reverse=True)
     shared.sort(key=_created, reverse=True)
-    return own + shared
+    return own + [item for item in editing.values() if item] + shared
+
+
+def _rows(playlist_ids: Iterable[str]) -> list[tuple[dict, Optional[dict]]]:
+    """The ones that exist, in the same order."""
+    rows, metas = {r["id"]: r for r in nova_db.get_playlists()}, _all_meta()
+    return [(rows[i], metas.get(i)) for i in playlist_ids if i in rows]
+
+
+def searchable_rows(account: dict) -> list[tuple[dict, Optional[dict]]]:
+    """visible_rows, then what it follows and the open playlists of others: what a search can find."""
+    from . import social
+    items = visible_rows(account)
+    more = dict.fromkeys([*social.followed_ids(account["id"]), *(i for i, _ in playlist_access.opened(account["id"]))])
+    for row, _ in items:
+        more.pop(row["id"], None)
+    return items + _rows(more)
 
 
 def _created(item: tuple[dict, Optional[dict]]) -> str:
@@ -482,23 +559,39 @@ def _created(item: tuple[dict, Optional[dict]]) -> str:
     return (meta or {}).get("created_at") or row.get("created_at") or ""
 
 
+def wires(account: dict, items: list[tuple[dict, Optional[dict]]]) -> list[dict]:
+    """The wire of each (row, meta), with the same few queries however many there are."""
+    from .social import published_ids
+    ids = [r["id"] for r, _ in items]
+    summaries, names, shares = _summaries(ids), _account_names(owner_of(m) for _, m in items), share_tokens(ids)
+    on_profile, access = published_ids(account["id"]), playlist_access.access(account["id"])
+    return [to_wire(r, m, account, summaries[r["id"]], names, shares, on_profile, access) for r, m in items]
+
+
 def list_wire(account: dict, offset: int = 0, limit: Optional[int] = None) -> tuple[list[dict], int]:
-    """Like visible_rows, with the account's smart playlists among its own and those followed from friends after them."""
+    """Like visible_rows, with the account's smart playlists among its own and those it follows before the shared ones."""
     from . import smart_playlists as smart, social
     items = visible_rows(account)
-    own = [item for item in items if owner_of(item[1])]
+    own = [item for item in items if owner_of(item[1]) == account["id"]]
     own += [(row, None) for row in smart.rows(account["id"])]
     own.sort(key=_created, reverse=True)
-    followed = [(row, get_meta(i)) for i in social.followed_ids(account["id"]) if (row := nova_db.get_playlist(i))]
-    items = own + followed + [item for item in items if not owner_of(item[1])]
+    editing = [item for item in items if owner_of(item[1]) not in (None, account["id"])]
+    there = {row["id"] for row, _ in editing}
+    followed = _rows(i for i in social.followed_ids(account["id"]) if i not in there)
+    items = own + editing + followed + [item for item in items if not owner_of(item[1])]
     total = len(items)
     page = items[offset:] if limit is None else items[offset:offset + limit]
-    normal = [(r, m) for r, m in page if not smart.is_smart(r["id"])]
-    summaries = _summaries([r["id"] for r, _ in normal])
-    names = _account_names(owner_of(m) for _, m in normal)
-    shares = share_tokens(r["id"] for r, _ in normal)
-    on_profile = social.published_ids(account["id"])
-    wires = {r["id"]: to_wire(r, m, account, summaries[r["id"]], names, shares, on_profile) for r, m in normal}
-    wires.update((w["id"], w) for w in smart.summaries(
+    found = {w["id"]: w for w in wires(account, [(r, m) for r, m in page if not smart.is_smart(r["id"])])}
+    found.update((w["id"], w) for w in smart.summaries(
         account, [r for r, _ in page if smart.is_smart(r["id"])]))
-    return [wires[r["id"]] for r, _ in page], total
+    return [found[r["id"]] for r, _ in page], total
+
+
+def open_wire(account: dict, offset: int, limit: int) -> tuple[list[dict], int]:
+    """The open playlists of everybody, its own included, the last one opened first."""
+    from . import social
+    opened = dict(playlist_access.opened(account["id"]))
+    items = _rows(opened)
+    kept = set(social.kept_ids(account["id"]))
+    return [{**w, "openedAt": opened[w["id"]], "followed": w["id"] in kept}
+            for w in wires(account, items[offset:offset + limit])], len(items)

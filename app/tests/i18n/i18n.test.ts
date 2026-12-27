@@ -29,6 +29,12 @@ describe('catalogues', () => {
     }
   })
 
+  it('calls the streaming service STREAM, never by its brand', () => {
+    for (const catalogue of [en, es]) {
+      expect(Object.entries(catalogue).filter(([, text]) => /youtube/i.test(String(text)))).toEqual([])
+    }
+  })
+
   it('uses the agreed Spanish terminology', () => {
     expect(es['nav.libraryShort']).toBe('Biblioteca')
     expect(es['nav.likedSongs']).toBe('Canciones que te gustan')

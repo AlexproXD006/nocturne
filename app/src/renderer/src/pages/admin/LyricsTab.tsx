@@ -26,7 +26,7 @@ function play(t: AdminTrack, name: string): void {
 function Row({ track, format, children }: { track: AdminTrack; format?: LyricsFormat | null; children: ReactNode }): ReactNode {
   const tr = useT()
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl p-2 hover:bg-white/[0.04]" data-testid="lyrics-row">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[14px] p-2 hover:bg-white/[0.04]" data-testid="lyrics-row">
       <Artwork images={track.artwork} size={44} className="h-11 w-11 shrink-0" />
       <div className="min-w-0 flex-1 basis-40">
         <p className="truncate text-sm font-semibold" title={track.title}>{track.title}</p>
@@ -53,7 +53,7 @@ function SearchBox({ value, onChange, label }: { value: string; onChange: (v: st
         type="search"
         role="searchbox"
         aria-label={label}
-        className={`${inputClass} pl-11`}
+        className={`${inputClass} !pl-11`}
         placeholder={tr('ly.searchPlaceholder')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -199,7 +199,7 @@ function Coverage({ nonce }: { nonce: number }): ReactNode {
     <div data-testid="lyrics-coverage">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm">
-          <span className="text-2xl font-extrabold tabular-nums">{formatNumber(cov.withLyrics)}</span>{' '}
+          <span className="text-2xl font-bold tabular-nums">{formatNumber(cov.withLyrics)}</span>{' '}
           <span className="text-fg-muted">{tr('ly.ofTotal', { total })}</span>
         </p>
         <p className="text-[13px] text-fg-muted tabular-nums">{tr('ly.missingCount', { count: cov.none })}</p>
@@ -247,10 +247,10 @@ function RetryStatus({ nonce }: { nonce: number }): ReactNode {
   return (
     <p className="mt-2 text-[12px] text-fg-subtle tabular-nums" data-testid="lyrics-retry-status">
       {tr('ly.retryLine', {
-        last: st.lastRun ? formatDateTime(st.lastRun) : tr('ly.retryNever'),
-        next: st.nextRun ? formatDateTime(st.nextRun) : tr('ly.retryNone'),
-        checked: st.checked,
-        found: st.found
+        last: st.lastRun ? formatDateTime(st.lastRun.startedAt) : tr('ly.retryNever'),
+        next: st.nextRunAt ? formatDateTime(st.nextRunAt) : tr('ly.retryNone'),
+        checked: st.lastRun?.checked ?? 0,
+        found: st.lastRun?.found ?? 0
       })}
     </p>
   )
@@ -358,14 +358,14 @@ export function LyricsTab(): ReactNode {
       </Card>
 
       <Card id="lyrics-missing-title" title={tr('ly.missingTitle')}>
-        <div role="group" aria-label={tr('ly.filterLabel')} className="mb-3 inline-flex rounded-full bg-white/[0.08] p-0.5 text-[13px] font-semibold">
+        <div role="group" aria-label={tr('ly.filterLabel')} className="mb-3 flex flex-wrap gap-2">
           {(['missing', 'unsynced'] as const).map((f) => (
             <button
               key={f}
               type="button"
               aria-pressed={missingFilter === f}
               onClick={() => setMissingFilter(f)}
-              className={`rounded-full px-3 py-1 ${missingFilter === f ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'}`}
+              className="chip"
             >
               {tr(f === 'missing' ? 'ly.filterMissing' : 'ly.filterUnsynced')}
             </button>

@@ -10,15 +10,15 @@ export function OfflineBanner(): ReactNode {
   const ended = useSession((s) => s.ended)
   if (ended) {
     return (
-      <div className="offline-banner relative z-20 shrink-0 px-3 pt-2 pb-1" role="status" data-testid="offline-banner">
-        <div className="flex min-h-14 items-center gap-2 rounded-3xl border border-line bg-ink-900/90 py-1.5 pr-1.5 pl-4 text-[13px] shadow-lg backdrop-blur-xl">
+      <div className="offline-banner relative z-20 shrink-0 px-3 pt-2 pb-1 md:px-2" role="status" data-testid="offline-banner">
+        <div className="flex min-h-14 items-center gap-2 rounded-[18px] bg-ink-800 py-1.5 pr-2.5 pl-4 text-[13px]">
           <LogIn className="h-4 w-4 shrink-0 text-accent" aria-hidden />
           <p className="min-w-0 flex-1 font-medium">{t(`session.${ended}`)}</p>
           {ended !== 'disabled' && (
             <button
               type="button"
               onClick={() => useSession.getState().openLogin()}
-              className="min-h-11 shrink-0 rounded-full bg-white/[0.08] px-4 text-xs font-semibold hover:bg-white/[0.14]"
+              className="btn btn-quiet btn-small"
             >
               {t('login.submit')}
             </button>
@@ -29,14 +29,14 @@ export function OfflineBanner(): ReactNode {
   }
   if (online) return null
   return (
-    <div className="offline-banner relative z-20 shrink-0 px-3 pt-2 pb-1" role="status" data-testid="offline-banner">
-      <div className="flex min-h-10 items-center gap-2 rounded-full border border-line bg-ink-900/90 py-1 pr-1.5 pl-4 text-[13px] shadow-lg backdrop-blur-xl">
+    <div className="offline-banner relative z-20 shrink-0 px-3 pt-2 pb-1 md:px-2" role="status" data-testid="offline-banner">
+      <div className="flex min-h-10 items-center gap-2 rounded-full bg-ink-800 py-1 pr-1 pl-4 text-[13px]">
         <WifiOff className="h-4 w-4 shrink-0 text-accent" aria-hidden />
         <p className="min-w-0 flex-1 truncate font-medium">{t('offline.banner')}</p>
         <button
           type="button"
           onClick={() => void useConnectivity.getState().probe()}
-          className="shrink-0 rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-semibold hover:bg-white/[0.14]"
+          className="btn btn-quiet btn-small"
         >
           {t('offline.retry')}
         </button>

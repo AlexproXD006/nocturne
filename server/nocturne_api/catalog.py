@@ -57,12 +57,13 @@ class Artist(NamedTuple):
 
 class Catalog:
     def __init__(self, songs: dict[str, Song], albums: dict[str, Album], artists: dict[str, Artist],
-                 genres: dict[str, int], aliases: dict[str, str]):
+                 genres: dict[str, int], aliases: dict[str, str], rows: dict[str, dict]):
         self.songs = songs
         self.albums = albums
         self.artists = artists
         self.genres = genres
         self.aliases = aliases  # ids used before the catalogue -> the ones it uses now
+        self.rows = rows  # what it was built from
 
     def song(self, row) -> Song:
         found = self.songs.get(row["id"])
@@ -329,8 +330,37 @@ def build(rows: list[dict], track_facts: dict[str, dict], album_facts: dict[int,
         if aid not in artists:
             artists[aid] = Artist(aid, albums[keys[0]].artists[0], (), newest_first(keys), ())
 
-    genre_counts = Counter(g for song in songs_out.values() for g in dict.fromkeys(song.genres))
-    return Catalog(songs_out, albums, artists, dict(genre_counts), _aliases(entries, album_of, artists))
+    return Catalog(songs_out, albums, artists, _genre_counts(songs_out), _aliases(entries, album_of, artists),
+                   {r["id"]: r for r in rows})
+
+
+def _genre_counts(songs: dict[str, Song]) -> dict[str, int]:
+    return dict(Counter(g for song in songs.values() for g in dict.fromkeys(song.genres)))
+
+
+def without(cat: Catalog, hidden: frozenset[str]) -> Catalog:
+    """The same catalogue, ids included, with some songs left out, and the albums and artists left with none."""
+    songs = {t: song for t, song in cat.songs.items() if t not in hidden}
+    albums: dict[str, Album] = {}
+    for key, album in cat.albums.items():
+        kept = tuple(t for t in album.songs if t not in hidden)
+        if len(kept) == len(album.songs):
+            albums[key] = album
+        elif kept:
+            rows = [cat.rows[t] for t in kept]
+            art = next((r for r in rows if r["id"] == album.art_id), None) or next((r for r in rows if r["cover_path"]), rows[0])
+            albums[key] = album._replace(
+                songs=kept, art_id=art["id"], cover_path=album.cover_path if art["id"] == album.art_id else art["cover_path"],
+                added_at=max(r["added_at"] or "" for r in rows), duration=sum(r["duration"] or 0 for r in rows))
+    artists: dict[str, Artist] = {}
+    for key, artist in cat.artists.items():
+        kept = tuple(t for t in artist.songs if t not in hidden)
+        sung_on = {songs[t].album_id for t in kept}
+        left = artist._replace(songs=kept, albums=tuple(a for a in artist.albums if a in albums),
+                               appears_on=tuple(a for a in artist.appears_on if a in sung_on))
+        if left.songs or left.albums:
+            artists[key] = left
+    return Catalog(songs, albums, artists, _genre_counts(songs), cat.aliases, cat.rows)
 
 
 def _aliases(entries: list[_Entry], album_of: dict[str, str], artists: dict[str, Artist]) -> dict[str, str]:

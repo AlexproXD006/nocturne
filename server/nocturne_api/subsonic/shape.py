@@ -16,7 +16,7 @@ from typing import Iterable, Optional
 
 import database as nova_db
 
-from .. import catalog, mapping, sound
+from .. import catalog, mapping, ownership, sound
 from ..db import connect
 from ..ids import artist_id
 from ..media import _AUDIO_TYPES
@@ -56,7 +56,8 @@ def _refs(names: Iterable[str]) -> list[dict]:
 class Library:
     def __init__(self, account: dict):
         self.account = account
-        self.cat = catalog.current()
+        self.whole = catalog.current()
+        self.cat = ownership.library(account["id"])
         self._versions: dict[str, Optional[str]] = {}
 
     # ── read once ───────────────────────────────────────────────────────────
@@ -66,6 +67,16 @@ class Library:
         with nova_db.connect() as conn:
             return {r["id"]: dict(r) for r in conn.execute(
                 "SELECT id, title, artist, album, duration, file_path, cover_path, added_at, play_count FROM tracks")}
+
+    @cached_property
+    def mine(self) -> list[str]:
+        """The songs of this account's library. `rows` has them all: a playlist may bring one of somebody else."""
+        hidden = ownership.hidden_from(self.account["id"])
+        return [t for t in self.rows if t not in hidden]
+
+    @cached_property
+    def _reach(self) -> catalog.Catalog:
+        return ownership.reachable(self.account)
 
     @cached_property
     def plays(self) -> dict[str, tuple[int, str]]:
@@ -87,7 +98,7 @@ class Library:
     def _loose(self) -> dict[str, catalog.Album]:
         """artist id -> the album of their songs that have none."""
         songs: dict[str, list[str]] = {}
-        for track_id in sorted(self.rows, key=self.title_order):
+        for track_id in sorted(self.mine, key=self.title_order):
             song = self.cat.song(self.rows[track_id])
             if not song.album_id and song.artists:
                 songs.setdefault(artist_id(song.artists[0]), []).append(track_id)
@@ -118,28 +129,29 @@ class Library:
         return fold(self.rows[track_id]["title"]), track_id
 
     def album(self, album_id: str) -> Optional[catalog.Album]:
-        return self.albums.get(album_id) or self.cat.album(album_id)
+        return self.albums.get(album_id) or self.cat.album(album_id) or self._reach.album(album_id)
 
     def artist(self, artist_id_: str) -> Optional[catalog.Artist]:
-        return self.cat.artist(artist_id_)
+        return self.cat.artist(artist_id_) or self._reach.artist(artist_id_)
 
     def album_of(self, track_id: str) -> Optional[catalog.Album]:
-        song = self.cat.song(self.rows[track_id])
+        song = self.whole.song(self.rows[track_id])
         if song.album_id:
-            return self.cat.albums.get(song.album_id)
+            return self.cat.albums.get(song.album_id) or self.whole.albums.get(song.album_id)
         return self._loose.get(artist_id(song.artists[0])) if song.artists else None
 
     def albums_of(self, artist: catalog.Artist) -> tuple[list[catalog.Album], list[catalog.Album]]:
         """(their albums, those they only appear on)."""
-        own = [self.cat.albums[a] for a in artist.albums]
+        cat = self.cat if self.cat.artist(artist.id) else self._reach
+        own = [cat.albums[a] for a in artist.albums]
         if artist.id in self._loose:
             own.append(self._loose[artist.id])
-        return own, [self.cat.albums[a] for a in artist.appears_on]
+        return own, [cat.albums[a] for a in artist.appears_on]
 
     def album_genres(self, album: catalog.Album) -> tuple[str, ...]:
         if album.genres:
             return album.genres
-        found = Counter(g for t in album.songs if t in self.rows for g in self.cat.song(self.rows[t]).genres)
+        found = Counter(g for t in album.songs if t in self.rows for g in self.whole.song(self.rows[t]).genres)
         return tuple(g for g, _ in found.most_common())
 
     def album_plays(self, album: catalog.Album) -> tuple[int, str]:
@@ -167,7 +179,7 @@ class Library:
     def song(self, track_id: str) -> dict:
         """A `Child`."""
         row = self.rows[track_id]
-        song = self.cat.song(row)
+        song = self.whole.song(row)
         album = self.album_of(track_id)
         names = list(song.artists)
         album_artists = list(album.artists) if album else []

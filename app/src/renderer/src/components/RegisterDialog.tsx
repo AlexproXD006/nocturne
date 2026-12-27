@@ -40,7 +40,6 @@ export function RegisterDialog({ serverUrl, onClose }: { serverUrl: string; onCl
     }
   }
 
-  const input = 'w-full rounded-xl border border-line bg-ink-850 px-4 py-3 text-[15px] outline-none focus:border-accent/70'
   const label = 'mb-1.5 block text-xs font-semibold text-fg-muted'
   const hint = (bad: boolean): string => cx('mt-1.5 text-xs', bad ? 'text-[#ff9b9b]' : 'text-fg-muted')
 
@@ -51,11 +50,11 @@ export function RegisterDialog({ serverUrl, onClose }: { serverUrl: string; onCl
       onClose={onClose}
       footer={
         pending ? (
-          <button type="button" onClick={onClose} className="h-11 rounded-full bg-accent px-5 text-sm font-bold text-ink-950">{tr('forgot.close')}</button>
+          <button type="button" onClick={onClose} className="btn btn-main">{tr('forgot.close')}</button>
         ) : (
           <>
-            <button type="button" disabled={busy} onClick={onClose} className="h-11 rounded-full bg-white/[0.08] px-5 text-sm font-semibold hover:bg-white/[0.14]">{tr('common.cancel')}</button>
-            <button type="submit" form={`${ids}-form`} disabled={busy} className="flex h-11 items-center justify-center rounded-full bg-accent px-5 text-sm font-bold text-ink-950 disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={onClose} className="btn btn-quiet">{tr('common.cancel')}</button>
+            <button type="submit" form={`${ids}-form`} disabled={busy} className="btn btn-main">
               {busy ? <Spinner className="h-4 w-4 text-ink-950" /> : tr('reg.submit')}
             </button>
           </>
@@ -68,17 +67,17 @@ export function RegisterDialog({ serverUrl, onClose }: { serverUrl: string; onCl
         <form id={`${ids}-form`} onSubmit={(e) => void submit(e)} className="space-y-4 pb-2" noValidate>
           <div>
             <label className={label} htmlFor={`${ids}-u`}>{tr('login.username')}</label>
-            <input id={`${ids}-u`} data-autofocus className={input} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={24} aria-describedby={`${ids}-uh`} aria-invalid={(tried && badName) || undefined} />
+            <input id={`${ids}-u`} data-autofocus className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={24} aria-describedby={`${ids}-uh`} aria-invalid={(tried && badName) || undefined} />
             <p id={`${ids}-uh`} className={hint(tried && badName)}>{tr('reg.usernameHint')}</p>
           </div>
           <div>
             <label className={label} htmlFor={`${ids}-p`}>{tr('login.password')}</label>
-            <input id={`${ids}-p`} type="password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" aria-describedby={`${ids}-ph`} aria-invalid={(tried && badPassword) || undefined} />
+            <input id={`${ids}-p`} type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" aria-describedby={`${ids}-ph`} aria-invalid={(tried && badPassword) || undefined} />
             <p id={`${ids}-ph`} className={hint(tried && badPassword)}>{tr('reg.passwordHint', { count: MIN_PASSWORD })}</p>
           </div>
           <div>
             <label className={label} htmlFor={`${ids}-e`}>{tr('reg.email')}</label>
-            <input id={`${ids}-e`} type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" spellCheck={false} aria-describedby={`${ids}-eh`} />
+            <input id={`${ids}-e`} type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" spellCheck={false} aria-describedby={`${ids}-eh`} />
             <p id={`${ids}-eh`} className={hint(false)}>{tr('reg.emailHint')}</p>
           </div>
           {/* Hidden from people and assistive technology; form-filling bots give themselves away here. */}

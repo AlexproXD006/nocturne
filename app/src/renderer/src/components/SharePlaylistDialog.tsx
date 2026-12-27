@@ -1,32 +1,101 @@
-import { useState, type ReactNode } from 'react'
-import { Check, Copy, Globe, Lock, Share2 } from 'lucide-react'
-import type { Playlist } from '../api/types'
+import { useRef, useState, type ReactNode } from 'react'
+import { Check, Copy, Globe, Link2, Lock, Share2, UserRound } from 'lucide-react'
+import type { Playlist, SocialSettings } from '../api/types'
 import { describeError } from '../api/errors'
-import { api, platform } from '../services'
+import { api, platform, useSession } from '../services'
+import { FRIENDS, useSocial } from '../hooks/useFriends'
+import { useResource } from '../hooks/useResource'
 import { canNativeShareText, copyText, nativeShareText } from '../lib/shareText'
+import { useNav } from '../store/nav'
+import { canManage, ownsPlaylist } from '../store/playlists'
 import { useUi } from '../store/ui'
-import { useT } from '../i18n'
+import { useT, type MessageKey } from '../i18n'
+import { Toggle } from '../pages/SettingsControls'
 import { Modal } from './Modal'
 import { cx } from './common'
 
-/** Private / public switch of a playlist and, when public, its Nocturne link. */
-export function SharePlaylistDialog({ playlist, onChange, onClose }: { playlist: Playlist; onChange: (p: Playlist) => void; onClose: () => void }): ReactNode {
+/** The ways a playlist can be seen by others. Each is on or off by itself; with none, only its owner sees it. */
+type Audience = 'profile' | 'open' | 'link'
+export type PlaylistSeen = Pick<Playlist, 'onProfile' | 'open' | 'public' | 'shareUrl'>
+
+const AUDIENCES: Record<Audience, { icon: ReactNode; label: MessageKey; hint: MessageKey; short: MessageKey; on: (p: Playlist) => boolean }> = {
+  profile: { icon: <UserRound />, label: 'seen.profile', hint: 'seen.profileHint', short: 'seen.isProfile', on: (p) => p.onProfile === true },
+  open: { icon: <Globe />, label: 'seen.open', hint: 'seen.openHint', short: 'seen.isOpen', on: (p) => p.open === true },
+  link: { icon: <Link2 />, label: 'seen.link', hint: 'seen.linkHint', short: 'seen.isLink', on: (p) => p.public === true }
+}
+
+/** What this account may decide about who sees the playlist; empty when there is nothing to show. */
+export function useAudiences(p: Playlist | undefined): Audience[] {
+  const social = useSocial()
+  const openOn = useSession((s) => s.server?.capabilities?.openPlaylists === true)
+  const linkOn = useSession((s) => s.server?.capabilities?.playlistSharing === true)
+  const user = useSession((s) => s.session?.user)
+  // The server refuses all of it to a limited account; a smart playlist cannot be shared.
+  if (!p || p.smart || user?.limited || !canManage(p)) return []
+  const out: Audience[] = []
+  if (social && p.onProfile !== undefined) out.push('profile') // only sent to its owner
+  if (openOn && ownsPlaylist(p, user?.id)) out.push('open')
+  if (linkOn) out.push('link')
+  return out
+}
+
+/** In the header of my playlist: who sees it now, in icons and words. Opens the dialog that changes it. */
+export function SeenBy({ playlist, audiences, onOpen }: { playlist: Playlist; audiences: Audience[]; onOpen: () => void }): ReactNode {
+  const tr = useT()
+  const on = audiences.map((a) => AUDIENCES[a]).filter((a) => a.on(playlist))
+  const shown = on.length > 0 ? on : [{ icon: <Lock />, short: 'seen.isPrivate' as const }]
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`${tr('seen.title')}: ${shown.map((s) => tr(s.short)).join(', ')}`}
+      // The ::after extends the hit area to 44px tall without changing the look.
+      className="relative flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg text-fg after:absolute after:-inset-x-2 after:-inset-y-3 hover:underline md:justify-start"
+    >
+      {shown.map((s) => (
+        <span key={s.short} className="inline-flex items-center gap-1.5 [&>svg]:h-4 [&>svg]:w-4">
+          {s.icon} {tr(s.short)}
+        </span>
+      ))}
+    </button>
+  )
+}
+
+/** Everything about who can see a playlist, in one place; the link is below its switch. */
+export function SharePlaylistDialog({ playlist, audiences, onChange, onClose }: { playlist: Playlist; audiences: Audience[]; onChange: (p: PlaylistSeen) => void; onClose: () => void }): ReactNode {
   const tr = useT()
   const toast = useUi((s) => s.toast)
-  const [busy, setBusy] = useState(false)
+  const go = useNav((s) => s.go)
+  const userId = useSession((s) => s.session?.user.id)
+  // Shown ahead of the server's answer, and taken back if it says no.
+  const [ahead, setAhead] = useState<Partial<Record<Audience, boolean>>>({})
   const [copied, setCopied] = useState(false)
-  const url = playlist.public ? playlist.shareUrl : undefined
+  const busy = useRef(false)
+  const isOn = (a: Audience): boolean => ahead[a] ?? AUDIENCES[a].on(playlist)
+  const onProfile = audiences.includes('profile') && isOn('profile')
+  // On a profile that nobody can see, the playlist is not seen either.
+  const settings = useResource<SocialSettings>(onProfile ? `${FRIENDS}settings` : null, (s) => api.socialSettings(s))
+  const url = isOn('link') && playlist.public ? playlist.shareUrl : undefined
+  const seen = audiences.some(isOn)
 
-  const set = async (isPublic: boolean): Promise<void> => {
-    if (busy || isPublic === (playlist.public === true)) return
-    setBusy(true)
+  const send = async (a: Audience, on: boolean): Promise<PlaylistSeen> => {
+    if (a === 'profile') return api.publishPlaylist(playlist.id, on).then(() => ({ onProfile: on }))
+    if (a === 'open') return api.setPlaylistOpen(playlist.id, on).then(() => ({ open: on }))
+    const p = await api.sharePlaylist(playlist.id, on)
+    return { public: p.public, shareUrl: p.shareUrl }
+  }
+  const set = async (which: Audience[], on: boolean): Promise<void> => {
+    if (busy.current) return
+    busy.current = true
+    setAhead(Object.fromEntries(which.map((a) => [a, on])))
     try {
-      onChange(await api.sharePlaylist(playlist.id, isPublic))
+      for (const a of which) onChange(await send(a, on))
       setCopied(false)
     } catch (err) {
       toast(describeError(err), 'error')
     } finally {
-      setBusy(false)
+      busy.current = false
+      setAhead({})
     }
   }
 
@@ -50,36 +119,60 @@ export function SharePlaylistDialog({ playlist, onChange, onClose }: { playlist:
     }
   }
 
-  const option = (isPublic: boolean, icon: ReactNode, title: string, hint: string): ReactNode => {
-    const on = isPublic === (playlist.public === true)
-    return (
-      <button
-        type="button"
-        role="radio"
-        aria-checked={on}
-        disabled={busy}
-        onClick={() => void set(isPublic)}
-        className={cx(
-          'flex w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left transition-colors disabled:opacity-60',
-          on ? 'bg-white/12 ring-2 ring-accent ring-inset' : 'bg-white/5 hover:bg-white/8'
-        )}
-      >
-        <span className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-full', on ? 'bg-accent text-ink-950' : 'bg-white/10 text-fg')}>{icon}</span>
-        <span className="min-w-0">
-          <span className="block font-semibold">{title}</span>
-          <span className="block text-sm text-fg-muted">{hint}</span>
-        </span>
-      </button>
-    )
-  }
+  const row = (on: boolean, icon: ReactNode, title: string, hint: string, end: ReactNode): ReactNode => (
+    <div className={cx('flex min-h-16 items-center gap-3.5 rounded-[14px] px-4 py-3 transition-colors', on ? 'bg-white/12 ring-2 ring-accent ring-inset' : 'bg-white/5')}>
+      <span className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-full [&>svg]:h-5 [&>svg]:w-5', on ? 'bg-accent text-ink-950' : 'bg-white/10 text-fg')} aria-hidden>
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{title}</span>
+        <span className="block text-sm text-fg-muted">{hint}</span>
+      </span>
+      {end}
+    </div>
+  )
 
-  const btn = 'inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition active:scale-[0.97]'
   return (
-    <Modal title={tr('sp.title')} description={playlist.name} onClose={onClose}>
-      <div role="radiogroup" aria-label={tr('sp.title')} className="flex flex-col gap-2">
-        {option(false, <Lock className="h-5 w-5" />, tr('sp.private'), tr('sp.privateHint'))}
-        {option(true, <Globe className="h-5 w-5" />, tr('sp.public'), tr('sp.publicHint'))}
-      </div>
+    <Modal title={tr('seen.title')} description={playlist.name} onClose={onClose}>
+      <ul className="flex flex-col gap-2">
+        {/* An administrator does not know how somebody else's playlist is seen, only its link. */}
+        {ownsPlaylist(playlist, userId) && (
+          <li>
+            {row(
+              !seen,
+              <Lock />,
+              tr('seen.me'),
+              tr(playlist.editors ? 'seen.meEditors' : 'seen.meHint'),
+              seen ? (
+                <button type="button" onClick={() => void set(audiences.filter(isOn), false)} className="btn btn-quiet">
+                  {tr('seen.makePrivate')}
+                </button>
+              ) : (
+                <Check className="h-5 w-5 shrink-0 text-accent" role="img" aria-label={tr('seen.now')} />
+              )
+            )}
+          </li>
+        )}
+        {audiences.map((a) => {
+          const { icon, label, hint } = AUDIENCES[a]
+          return <li key={a}>{row(isOn(a), icon, tr(label), tr(hint), <Toggle checked={isOn(a)} label={tr(label)} onChange={(on) => void set([a], on)} />)}</li>
+        })}
+      </ul>
+      {onProfile && settings.data?.showProfile === false && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[14px] bg-accent/20 px-4 py-3">
+          <p className="min-w-0 flex-1 basis-40 text-sm">{tr('profile.hidden')}</p>
+          <button
+            type="button"
+            onClick={() => {
+              onClose()
+              go({ name: 'privacy' })
+            }}
+            className="btn btn-quiet"
+          >
+            {tr('profile.choose')}
+          </button>
+        </div>
+      )}
       {url && (
         <div className="mt-4">
           <input
@@ -87,15 +180,15 @@ export function SharePlaylistDialog({ playlist, onChange, onClose }: { playlist:
             value={url}
             aria-label={tr('sp.link')}
             onFocus={(e) => e.currentTarget.select()}
-            className="h-11 w-full truncate rounded-xl border border-line bg-white/5 px-3.5 text-sm text-fg"
+            className="input truncate"
           />
-          <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => void copy()} className={cx(btn, 'bg-accent text-ink-950')}>
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {tr('share.copyLink')}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => void copy()} className="btn btn-main !flex-1">
+              {copied ? <Check /> : <Copy />} {tr('share.copyLink')}
             </button>
             {canNativeShareText(platform.kind) && (
-              <button type="button" onClick={() => void share()} className={cx(btn, 'bg-white/10 text-fg hover:bg-white/14')}>
-                <Share2 className="h-4 w-4" /> {tr('share.shareLink')}
+              <button type="button" onClick={() => void share()} className="btn btn-quiet !flex-1">
+                <Share2 /> {tr('share.shareLink')}
               </button>
             )}
           </div>

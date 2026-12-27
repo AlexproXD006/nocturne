@@ -33,8 +33,13 @@ duration of the song that is playing.
 - **Nocturne Connect**: see your other devices (browser, desktop, phone) and control playback on
   any of them from any other.
 - **Friends and profiles**: add people on your server, see what they are listening to, send them songs,
-  publish playlists on your profile and play a mix for the two of you. Everything is off until you turn
-  it on, with a private session and blocking. Administrators get no access to anyone's activity.
+  publish playlists on your profile, play a mix for the two of you and **listen together** in sync. Everything
+  is off until you turn it on, with a private session and blocking. Administrators get no access to what
+  anyone listens to.
+- **A library for each account**: what you add is only in your own library until you share it with everybody.
+  The same song added by two people is one file. Administrators have a log of who added each song.
+- **Public and shared playlists**: open a playlist to every account of the server, or let friends fill it with you.
+- **Links that open the app**: friend, playlist and group links open the installed app (`nocturne://`).
 - **Apps**: hosted web app served by the server itself, **Android** (Capacitor), **Windows** (Rust, Tauri)
   and **Linux** (Electron) apps with media keys, keyboard shortcuts, lock-screen and notification controls.
 - **In-app updates** with **stable** and **beta** channels (fed by your server). On Windows the app only
@@ -267,7 +272,7 @@ Nocturne is not affiliated with Spotify, YouTube, LRCLIB or any streaming servic
 **Nocturne** es un servidor de música autoalojado con apps limpias y sin anuncios: web, Android y
 Windows/Linux. Biblioteca, búsqueda, letras sincronizadas (y para compartir unas líneas como
 imagen, vídeo o audio), temas (incluidos Nocturne, OLED y Adaptativo), amigos y perfiles (todo privado hasta que
-tú lo actives), **Nocturne Connect** para controlar la reproducción entre tus dispositivos, actualizaciones dentro de la app con canales estable y beta, y panel de
+tú lo actives), escuchar juntos, una biblioteca para cada cuenta, playlists públicas y compartidas, **Nocturne Connect** para controlar la reproducción entre tus dispositivos, actualizaciones dentro de la app con canales estable y beta, y panel de
 administración para añadir música (Spotify/YouTube o subida de archivos), usuarios y copias de seguridad.
 
 **Arranque rápido con Docker:**

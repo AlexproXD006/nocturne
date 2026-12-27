@@ -2,6 +2,31 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 2.1.0 — 2026-12-27
+
+**Tu biblioteca, playlists públicas y escuchar juntos** · web, android, windows, linux, ios
+
+### Novedades
+
+- Cada cuenta tiene su biblioteca: lo que añades solo sale en la tuya, y tú decides qué canciones compartes con todos. Las que ya estaban siguen siendo de todos
+- «Añadidas por mí», en Ajustes › Cuenta: todo lo que has traído, con un interruptor en cada canción para compartirla. También puedes compartir siempre lo que añadas
+- Playlists públicas: ábrelas a todas las cuentas del servidor, y encuentra y guarda las de los demás
+- Playlists entre varios: deja que tus amigos añadan canciones a una lista. Cada canción dice quién la puso
+- «Quién puede verla»: solo tú, tu perfil, todo el servidor o quien tenga el enlace, en un mismo sitio
+- Escuchar juntos: crea un grupo y todos oís lo mismo a la vez. Los invitados pueden proponer canciones
+- Los enlaces de amigo, de listas y de grupo pueden abrir la app instalada, en el móvil y en el ordenador
+- Administración › Registro: quién ha añadido cada canción, de dónde y cuándo
+- La búsqueda de canciones fuera de tu biblioteca se llama ahora STREAM
+- Mismas formas en todos los temas: ventanas, menús, campos y botones redondeados también en Adaptativo, Oscuro, OLED y los demás
+- Dispositivos, Cola y «Tus listas» rediseñados, igual que la barra de la letra, la pantalla de entrada y varias de administración
+
+### Correcciones
+
+- Vídeo: ya no se ve mal encajado en el reproductor a pantalla completa
+- Letra: el ajuste de tiempo y los botones quedan en la misma fila en el móvil y en el panel lateral
+- La pantalla de entrada usa el color de tu tema
+- Copias de seguridad: en el móvil ya no se amontonan el texto y los botones
+
 ## 2.0.0 — 2026-12-27
 
 **Nuevo diseño, amigos y app de Windows renovada** · web, android, windows, linux, ios
@@ -29,7 +54,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 - Android: con la música sonando y la app cerrada, tus otros dispositivos siguen viendo qué suena y controlándolo, y lo que añaden a la cola ya no se pierde
 - Ordenador: la barra espaciadora siempre pausa o continúa la canción, en vez de pulsar el último botón
 - Las portadas de la cola ya no desaparecen al cabo de unos días
-- Si YouTube no deja reproducir un vídeo, se prueba con otra subida de la misma canción; si no la hay, se explica por qué
+- Si no se puede reproducir un vídeo, se prueba con otra subida de la misma canción; si no la hay, se explica por qué
 - La web carga cada parte cuando la necesitas
 - Las apps conectadas por Subsonic enseñan el nombre visible de tus amigos, no su usuario
 - Servidor: una instalación nueva ya no falla al arrancar por una dependencia sin declarar (httpx)
@@ -47,11 +72,11 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 ## 1.4.0 — 2026-12-25
 
-**YouTube en Amperfy** · android, windows, linux, ios
+**STREAM en Amperfy** · android, windows, linux, ios
 
 ### Novedades
 
-- Amperfy y otras apps compatibles: el buscador enseña también las canciones de YouTube, y al añadir una a una lista se guarda antes en la biblioteca
+- Amperfy y otras apps compatibles: el buscador enseña también las canciones de STREAM, y al añadir una a una lista se guarda antes en la biblioteca
 
 ### Correcciones
 
@@ -145,7 +170,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 ### Novedades
 
 - Vídeo: el videoclip oficial mientras suena la canción, sincronizado aunque tenga intro, también a pantalla completa
-- Streaming desde YouTube (lo activa el administrador): busca, escucha al momento y guarda lo que te guste
+- STREAM (lo activa el administrador): busca, escucha al momento y guarda lo que te guste
 - Karaoke y mezclador de voz, batería, bajo y otros, también en Android, con una separación de mucha más calidad y más rápida
 - Tema Clear Glass, claro u oscuro, con el color de la portada
 - Listas públicas o privadas: compártelas con un enlace
@@ -160,7 +185,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 - Las canciones empiezan antes, sobre todo con datos móviles
 - El karaoke ya no se corta ni da tirones
-- Títulos y artistas invertidos al guardar desde YouTube
+- Títulos y artistas invertidos al guardar desde STREAM
 - La web ya no se queda en blanco tras actualizar el servidor
 - Textos partidos, solapados o descentrados en varias pantallas
 
@@ -187,10 +212,10 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 ### Novedades
 
-- Ver el vídeo de las canciones de YouTube mientras suenan, también a pantalla completa y con calidad automática
+- Ver el vídeo de las canciones de STREAM mientras suenan, también a pantalla completa y con calidad automática
 - Listas públicas o privadas: comparte un enlace de Nocturne y deja de funcionar si la vuelves privada
 - Las animaciones siguen el ritmo real de cada canción, también en Android
-- Qué probar en esta beta: el vídeo de una canción de YouTube, compartir una lista y las animaciones al ritmo
+- Qué probar en esta beta: el vídeo de una canción de STREAM, compartir una lista y las animaciones al ritmo
 - Tarjeta de letra nueva, con los colores vivos de la portada
 
 ### Correcciones
@@ -251,7 +276,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 ### Novedades
 
 - Stems de mucha más calidad: la voz y el instrumental (karaoke) se separan con Mel-Band RoFormer de Kimberley Jensen (MIT); batería, bajo y otros siguen con Demucs.
-- Resultados de YouTube: al pasar el ratón o empezar a pulsar uno, el servidor lo prepara para que empiece antes.
+- Resultados de STREAM: al pasar el ratón o empezar a pulsar uno, el servidor lo prepara para que empiece antes.
 - Créditos de los modelos de separación en Ajustes → Acerca de.
 
 ### Correcciones
@@ -273,7 +298,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 ### Novedades
 
 - Precarga por intención: al pasar el ratón por una canción (PC) o al empezar a pulsarla (móvil), ya se descarga su principio, así que suena casi al instante.
-- YouTube: el servidor prepara en segundo plano los primeros resultados de cada búsqueda; al tocar uno empieza mucho antes.
+- STREAM: el servidor prepara en segundo plano los primeros resultados de cada búsqueda; al tocar uno empieza mucho antes.
 
 ### Correcciones
 
@@ -281,12 +306,12 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 ## 1.1.6-beta.1 — 2026-12-13
 
-**Clear Glass y streaming desde YouTube** · android, windows, linux, ios
+**Clear Glass y STREAM** · android, windows, linux, ios
 
 ### Novedades
 
 - Nuevo tema Clear Glass (claro, oscuro o según el sistema): paneles de cristal casi transparentes, color de énfasis sacado de la carátula y brillo que late al ritmo. En Windows 11 se ve el escritorio a través de la ventana.
-- Streaming desde YouTube (opcional, lo activa el admin): busca en «En YouTube», escucha al momento y añádela a tu biblioteca si te gusta.
+- STREAM (opcional, lo activa el admin): busca en «STREAM», escucha al momento y añádela a tu biblioteca si te gusta.
 - Ajustes de transparencia, fondo (carátula o fondos incluidos), «Reducir transparencia» y «Brillo al ritmo».
 
 ### Correcciones
@@ -368,7 +393,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 - Modo sin conexión: las últimas 30 canciones que escuchas se guardan solas (ajustable en Ajustes).
 - Descargas al estilo Netflix de playlists, álbumes, mixes y canciones, con progreso, pausa y sincronización; pantalla «Descargas» en la Biblioteca y en Android Auto.
 - Aviso de «Sin conexión», canciones disponibles marcadas con ⬇ y filtro «Disponibles sin conexión»; escuchas y Me gusta se envían al volver la conexión.
-- Compartir canción: tarjeta con la portada, imagen y enlace universal para abrirla en Spotify, Apple Music, YouTube Music y más.
+- Compartir canción: tarjeta con la portada, imagen y enlace universal para abrirla en Spotify, Apple Music y más.
 - Historia de Instagram: comparte la tarjeta de letras, el resumen o una canción como pegatina en tus historias (Android e iPhone).
 - Los usuarios que crea un admin eligen su propia contraseña al entrar por primera vez; «Cambiar contraseña» en Ajustes → Cuenta.
 
@@ -402,7 +427,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 ### Novedades
 
-- Compartir canción desde el menú de la canción o el reproductor: tarjeta con la portada (historia o cuadrada), historia de Instagram, guardar o compartir la imagen y enlace universal para abrirla en Spotify, Apple Music, YouTube Music y más.
+- Compartir canción desde el menú de la canción o el reproductor: tarjeta con la portada (historia o cuadrada), historia de Instagram, guardar o compartir la imagen y enlace universal para abrirla en Spotify, Apple Music y más.
 
 ## 1.1.2-beta.2 — 2026-11-28
 
@@ -741,7 +766,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 - Crea tus propias playlists: añade canciones desde cualquier lista, el reproductor o un álbum entero; renombra, reordena y quita canciones.
 - Importa tus playlists de Spotify: conecta tu cuenta, elige la playlist y Nocturne reconoce las canciones que ya tienes y descarga las que faltan, en el mismo orden.
-- Letras sincronizadas automáticas también para canciones con títulos de YouTube (unas 400 canciones de la biblioteca ganan letra).
+- Letras sincronizadas automáticas también para canciones con títulos de STREAM (unas 400 canciones de la biblioteca ganan letra).
 - Aviso de nueva versión con notificación del sistema en Android (aunque la app esté cerrada) y en escritorio.
 - Instalador de Windows y versiones para Linux (AppImage, .deb y .rpm) publicados en GitHub.
 
@@ -776,11 +801,11 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 ### Correcciones
 
-- Las descargas se quedaban en cola para siempre y YouTube las rechazaba (error 403).
+- Las descargas se quedaban en cola para siempre y se rechazaban (error 403).
 - Subir archivos desde el panel de administración fallaba siempre.
 - El botón Admin desaparecía en Android al cabo de unas horas hasta volver a iniciar sesión.
 - La cola del reproductor se salía de la pantalla con títulos largos en el móvil.
-- Las descargas de YouTube se guardaban con la extensión duplicada (canción.opus.opus).
+- Las descargas de STREAM se guardaban con la extensión duplicada (canción.opus.opus).
 - El índice de búsqueda de la biblioteca estaba dañado e impedía editar algunas canciones.
 - Los controles deslizantes eran invisibles en pantallas táctiles y algunas hojas inferiores quedaban pegadas a la barra de gestos.
 

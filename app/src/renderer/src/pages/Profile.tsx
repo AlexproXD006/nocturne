@@ -32,7 +32,7 @@ function NowPlaying({ track }: { track: Track }): ReactNode {
         <Equalizer /> {tr('friends.nowTitle')}
       </p>
       <div className="mt-3 flex items-center gap-3.5">
-        <Artwork images={track.artwork} size={64} className="h-16 w-16 shrink-0" rounded="rounded-xl" />
+        <Artwork images={track.artwork} size={64} className="h-16 w-16 shrink-0" rounded="rounded-[14px]" />
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{track.title}</p>
           <p className="truncate text-sm text-fg-muted">{artistNames(track.artists)}</p>
@@ -112,7 +112,7 @@ function BioDialog({ bio, onClose }: { bio: string; onClose: () => void }): Reac
           value={text}
           aria-label={tr('profile.bio')}
           onChange={(e) => setText(e.target.value)}
-          className="block w-full resize-none rounded-xl border border-line bg-white/5 p-3.5 text-[15px] outline-none focus:border-accent"
+          className="input block resize-none"
         />
         <p className="mt-1.5 text-right text-[13px] text-fg-muted tabular-nums">{`${text.length} / ${BIO_MAX}`}</p>
       </form>
@@ -203,7 +203,7 @@ export function ProfilePage({ id }: { id: string }): ReactNode {
         {p.now && <NowPlaying track={p.now} />}
       </header>
       {p.me && mine.data && !mine.data.showProfile && (
-        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[20px] bg-white/[0.07] px-5 py-4">
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[18px] bg-white/[0.07] px-5 py-4">
           <p className="min-w-0 flex-1 basis-64 text-[15px]">{tr('profile.hidden')}</p>
           <button type="button" onClick={() => go({ name: 'privacy' })} className="btn btn-main">
             {tr('profile.choose')}

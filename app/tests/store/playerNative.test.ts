@@ -376,3 +376,20 @@ describe('queueFromNative', () => {
     expect(back.context).toEqual({ type: 'playlist', id: 'p' })
   })
 })
+
+describe('a queue set aside and put back', () => {
+  it('goes to native paused where it was, without emptying it first', async () => {
+    const c = setup()
+    await c.s().playTracks(tracks(3), 1)
+    const { queue } = c.s()
+    await c.s().playTracks(tracks(1, 'other'), 0, null, { startAt: 12, autoplay: false })
+    expect(c.n.setQueue.mock.calls.at(-1)![2]).toMatchObject({ play: false, startAt: 12 })
+    c.n.setQueue.mockClear()
+    c.s().restoreQueue(queue, 40)
+    await Promise.resolve()
+    expect(c.n.stop).not.toHaveBeenCalled()
+    expect(c.n.setQueue).toHaveBeenCalledTimes(1)
+    expect(c.n.setQueue.mock.calls[0]).toMatchObject([toNativeItems(queue), 1, { play: false, startAt: 40, reset: true }])
+    expect([c.s().status, c.s().position]).toEqual(['paused', 40])
+  })
+})

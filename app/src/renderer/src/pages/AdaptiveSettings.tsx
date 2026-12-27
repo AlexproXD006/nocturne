@@ -153,7 +153,7 @@ export function AdaptiveSettingsPanel(): ReactNode {
   const autoReason = env.reducedMotion ? tr('ad.reasonReduced') : isLowEndAndroid(env) ? tr('ad.reasonLowEnd') : null
 
   return (
-    <div className="space-y-5 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-inset ring-line" aria-label={tr('ad.title')} role="group">
+    <div className="space-y-5 rounded-[14px] bg-white/[0.06] p-4" aria-label={tr('ad.title')} role="group">
       <div>
         <h3 className="text-[15px] font-semibold">{tr('ad.title')}</h3>
         <p className="mt-0.5 text-[13px] text-fg-muted">{tr('ad.intro')}</p>
@@ -189,7 +189,7 @@ export function AdaptiveSettingsPanel(): ReactNode {
       </div>
 
       <div
-        className="relative isolate h-40 overflow-hidden rounded-xl ring-1 ring-inset ring-line sm:h-48"
+        className="relative isolate h-40 overflow-hidden rounded-[14px] ring-1 ring-inset ring-line sm:h-48"
         data-testid="adaptive-preview"
       >
         <AdaptiveBackdrop variant="preview" settings={a} />
@@ -234,7 +234,7 @@ export function AdaptiveSettingsPanel(): ReactNode {
         aria-expanded={more}
         aria-controls={moreId}
         onClick={() => setMore((m) => !m)}
-        className="flex min-h-11 w-full items-center justify-between rounded-xl px-1 text-[15px] font-semibold"
+        className="flex min-h-11 w-full items-center justify-between rounded-[14px] px-1 text-[15px] font-semibold"
       >
         {tr('ad.more')} <ChevronDown className={cx('h-5 w-5 transition-transform', more && 'rotate-180')} />
       </button>
@@ -296,7 +296,7 @@ export function AdaptiveSettingsPanel(): ReactNode {
           <button
             type="button"
             onClick={() => useSettings.getState().update({ adaptive: DEFAULT_ADAPTIVE })}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-sm font-semibold hover:bg-white/[0.14]"
+            className="btn btn-quiet"
           >
             <RotateCcw className="h-4 w-4" /> {tr('ad.reset')}
           </button>

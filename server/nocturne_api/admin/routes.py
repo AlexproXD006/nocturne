@@ -29,7 +29,7 @@ from ..db import connect
 from ..mapping import avatar_images, track_to_wire, user_to_wire
 from ..auth import create_account, get_account_by_id
 from ..passwords import hash_password, MIN_PASSWORD_LEN
-from .. import backups, catalog, catalog_sync, cleanup, config, sound, spotify
+from .. import backups, catalog, catalog_sync, cleanup, config, ownership, sound, spotify
 from ..routes_spotify import rate_limited_error
 
 import database as nova_db
@@ -270,7 +270,7 @@ async def search_sources(
                 ]
             }
         except Exception as e:
-            raise HTTPException(status_code=503, detail={"message": f"YouTube search unavailable: {e}", "code": "source_error"})
+            raise HTTPException(status_code=503, detail={"message": f"STREAM search unavailable: {e}", "code": "source_error"})
     else:
         raise HTTPException(status_code=400, detail={"message": "Unknown source.", "code": "bad_request"})
 
@@ -389,9 +389,11 @@ async def start_download(body: DownloadBody, account: dict = Depends(require_adm
 
     try:
         if body.source == "youtube" or (body.url and ("youtube" in body.url or "youtu.be" in body.url)):
-            nova_job_id = await download_manager.download_youtube(target, "", "")
+            with ownership.adding_as(account["id"], "youtube"):
+                nova_job_id = await download_manager.download_youtube(target, "", "")
         else:
-            nova_job_id = await download_manager.download_track(target, "", "")
+            with ownership.adding_as(account["id"], "spotify"):
+                nova_job_id = await download_manager.download_track(target, "", "")
     except Exception as e:
         raise HTTPException(status_code=503, detail={"message": str(e), "code": "download_error"})
 
@@ -424,7 +426,8 @@ async def import_playlist(body: ImportBody, account: dict = Depends(require_admi
         raise HTTPException(status_code=400, detail={"message": "url is required.", "code": "bad_request"})
 
     try:
-        nova_job_id = await download_manager.download_track(body.url, "", "")
+        with ownership.adding_as(account["id"], "spotify"):
+            nova_job_id = await download_manager.download_track(body.url, "", "")
     except Exception as e:
         raise HTTPException(status_code=503, detail={"message": str(e), "code": "import_error"})
 
@@ -695,7 +698,7 @@ def undo_cleanup(body: CleanupUndoBody, account: dict = Depends(require_admin)):
 _scan_lock = threading.Lock()
 
 
-def _scan_library(job_id: str) -> dict:
+def _scan_library(job_id: str, user_id: str) -> dict:
     import downloader as nova_dl
 
     def progress(done: int, total: int) -> None:
@@ -704,6 +707,7 @@ def _scan_library(job_id: str) -> dict:
 
     errors: list[str] = []
     added = nova_dl.scan_and_upsert(config.MUSIC_ROOT, on_progress=progress, errors=errors)
+    ownership.found_by_scan(user_id, added)
     # Songs whose file is gone are only counted: nothing is removed.
     missing = sum(1 for r in nova_db.get_all_tracks() if not os.path.isfile(r.get("file_path") or ""))
     return {
@@ -718,7 +722,7 @@ def _scan_library(job_id: str) -> dict:
 async def rescan_library(account: dict = Depends(require_admin)):
     if not _scan_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail={"message": "A scan is already running.", "code": "conflict"})
-    return _start_job("rescan", "Library rescan", account, _scan_library, release=_scan_lock.release)
+    return _start_job("rescan", "Library rescan", account, lambda job_id: _scan_library(job_id, account["id"]), release=_scan_lock.release)
 
 
 # ---------------------------------------------------------------------------
@@ -789,6 +793,7 @@ async def upload_track(
             "file_path": str(dest),
             "cover_path": cover_path,
         }
+        ownership.announce(ownership.Adder(account["id"], "upload"), track)
         nova_db.upsert_track(track)
         if not cover_path:
             # No embedded/sidecar art: look up official cover art in the background
@@ -1226,6 +1231,7 @@ async def delete_user(user_id: str, account: dict = Depends(require_admin)):
     delete_smart_playlists(user_id)
     from ..social import forget_account
     forget_account(user_id)
+    ownership.forget_account(user_id)
     from ..avatars import remove_file
     remove_file(target.get("avatar"))
     return Response(status_code=204)

@@ -14,7 +14,7 @@ from rapidfuzz.distance import OSA
 
 import database as nova_db
 
-from . import catalog
+from . import catalog, ownership
 from .db import connect
 from .ids import artist_id
 from .names import fold
@@ -272,15 +272,23 @@ def _top(hits: Iterable[Hit]) -> Optional[dict]:
     return {"kind": best.doc.kind, "id": best.doc.id} if best else None
 
 
+def within(hits: list[Hit], cat: catalog.Catalog) -> list[Hit]:
+    """Only what is in this catalogue: an account's library."""
+    if cat is catalog.current():
+        return hits
+    known = {"track": cat.songs, "artist": cat.artists, "album": cat.albums}
+    return [h for h in hits if h.doc.id in known[h.doc.kind]]
+
+
 def search(query: str, user_id: str, playlists: list[tuple[str, str]], limit: int) -> Results:
     """`playlists` are the (id, name) pairs this account may see."""
-    index = library_index()
+    index, cat = library_index(), ownership.library(user_id)
     lists = Index([Doc("playlist", pid, name) for pid, name in playlists])
     plays = play_counts(user_id)
-    hits = index.search(query, plays)
+    hits = within(index.search(query, plays), cat)
     list_hits = lists.search(query)
     if not hits and not list_hits:
-        hits = index.search(query, plays, allow_miss=True)
+        hits = within(index.search(query, plays, allow_miss=True), cat)
         list_hits = lists.search(query, allow_miss=True)
 
     by_kind: dict[str, list[Hit]] = {"track": [], "album": [], "artist": []}

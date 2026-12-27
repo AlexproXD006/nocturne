@@ -49,7 +49,7 @@ function YoutubeRow({ r, onPlay }: { r: YoutubeResult; onPlay: () => void }): Re
     }
   ]
   return (
-    <li className="group flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[0.07]" data-testid="yt-row" onContextMenu={(e) => (e.preventDefault(), open(e.clientX, e.clientY))}>
+    <li className="group flex items-center gap-3 rounded-[14px] p-2 transition hover:bg-white/[0.07]" data-testid="yt-row" onContextMenu={(e) => (e.preventDefault(), open(e.clientX, e.clientY))}>
       <button
         type="button"
         aria-label={tr('yt.play', { title: r.title })}

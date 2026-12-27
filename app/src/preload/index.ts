@@ -25,6 +25,14 @@ const bridge: NocturneBridge = {
     openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url),
     notifyUpdate: (info) => ipcRenderer.invoke(IPC.notifyUpdate, info)
   },
+  links: {
+    take: () => ipcRenderer.invoke(IPC.linkTake),
+    onArrival: (listener) => {
+      const wrapped = (): void => listener()
+      ipcRenderer.on(IPC.linkArrived, wrapped)
+      return () => ipcRenderer.removeListener(IPC.linkArrived, wrapped)
+    }
+  },
   offline: {
     list: () => ipcRenderer.invoke(IPC.offlineList),
     store: (id, url, opts) => ipcRenderer.invoke(IPC.offlineStore, id, url, opts),

@@ -17,11 +17,11 @@ import { formatNumber } from '../../i18n/format'
 function Tile({ icon, label, value }: { icon: ReactNode; label: string; value: number }): ReactNode {
   const tr = useT()
   return (
-    <div className="g-card fade-up rounded-2xl bg-ink-850 p-4">
+    <div className="g-card fade-up bg-ink-850 p-4">
       <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-fg-muted [&>svg]:h-4 [&>svg]:w-4" aria-hidden>
         {icon}
       </span>
-      <p className="mt-3 text-2xl font-extrabold tracking-tight tabular-nums">{formatNumber(value)}</p>
+      <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums">{formatNumber(value)}</p>
       <p className="truncate text-[13px] text-fg-muted" title={label}>{label}</p>
     </div>
   )
@@ -33,14 +33,14 @@ function StorageCard({ stats }: { stats: AdminStats }): ReactNode {
   const pct = fraction === null ? null : Math.round(fraction * 100)
   return (
     <Card id="storage-title" title={tr('adm.ov.storage')}>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+      <div className="grid grid-cols-2 gap-4">
         <div>
-          <p className="text-2xl font-extrabold tracking-tight tabular-nums">{formatBytes(stats.storageBytes)}</p>
+          <p className="text-2xl font-bold tracking-tight tabular-nums">{formatBytes(stats.storageBytes)}</p>
           <p className="text-[13px] text-fg-muted">{tr('adm.ov.used')}</p>
         </div>
         {stats.freeBytes !== undefined && (
-          <div className="text-right">
-            <p className="text-2xl font-extrabold tracking-tight tabular-nums">{formatBytes(stats.freeBytes)}</p>
+          <div className="sm:text-right">
+            <p className="text-2xl font-bold tracking-tight tabular-nums">{formatBytes(stats.freeBytes)}</p>
             <p className="text-[13px] text-fg-muted">{tr('adm.ov.free')}</p>
           </div>
         )}

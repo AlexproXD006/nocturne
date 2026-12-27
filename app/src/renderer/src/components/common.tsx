@@ -21,7 +21,7 @@ export const Artwork = memo(function Artwork({
   size,
   alt = '',
   className,
-  rounded = 'rounded-lg',
+  rounded = 'rounded-[10px]',
   round = false,
   eager = false
 }: {
@@ -136,9 +136,9 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
       {onRetry && (
         <button
           onClick={onRetry}
-          className="mt-1 inline-flex items-center gap-2 rounded-full bg-white/8 px-4 py-2 text-sm font-medium hover:bg-white/12"
+          className="btn btn-quiet mt-1"
         >
-          <RotateCcw className="h-4 w-4" /> {t('ui.tryAgain')}
+          <RotateCcw /> {t('ui.tryAgain')}
         </button>
       )}
     </div>

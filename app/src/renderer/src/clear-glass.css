@@ -305,6 +305,10 @@
 :root[data-theme='clear'] .cg-iconbtn:hover:not(:disabled) {
   background: var(--cg-hover);
 }
+/* Over the head of a page, whatever its colour. */
+:root[data-theme='clear'] .top-strip:not(.g-top) .cg-iconbtn {
+  background: rgb(var(--cg-fill-rgb) / 0.86);
+}
 /* The now-playing dock floats at the bottom as its own island. */
 :root[data-theme='clear'] .g-chrome {
   margin: 0 8px 8px;
@@ -513,11 +517,11 @@
 :root[data-theme='clear'] input[type='search'] {
   border-radius: 999px;
 }
-:root[data-theme='clear'] input:not([type='range']):focus,
+:root[data-theme='clear'] input:not([type='range'], [type='checkbox'], [type='radio']):focus,
 :root[data-theme='clear'] textarea:focus {
-  border-color: var(--cg-sel-line);
+  border-color: transparent;
   background: var(--cg-field);
-  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.2);
+  box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb));
 }
 :root[data-theme='clear'] ::placeholder {
   color: var(--color-fg-subtle);
@@ -556,6 +560,10 @@
   background-repeat: no-repeat;
   background-color: rgb(var(--cg-ink-rgb) / 0.05);
   border-radius: var(--cg-r-sm);
+}
+:root[data-theme='clear'] .lyric-active-fill {
+  background-image: linear-gradient(90deg, var(--cg-lyric-on) var(--p, 0%), var(--cg-lyric-dim) calc(var(--p, 0%) + 8%));
+  color: var(--cg-lyric-on);
 }
 :root[data-theme='clear'] .lyric-live .lyric-word {
   color: var(--cg-lyric-dim);

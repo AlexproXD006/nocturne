@@ -21,8 +21,8 @@ from fastapi.responses import FileResponse
 
 import database as nova_db
 
-from .. import (autoplay, avatars, media, playlists as pl, routes_youtube, search_index, smart_playlists as smart,
-                youtube as yt)
+from .. import (autoplay, avatars, media, playlist_access, playlists as pl, routes_youtube, search_index,
+                smart_playlists as smart, youtube as yt)
 from ..artist_images import get_artist_image
 from ..db import connect
 from ..lyrics_translate import lines_from_payload
@@ -137,9 +137,7 @@ def get_user(call: Call) -> dict:
 
 
 def scan_status(call: Call) -> dict:
-    with nova_db.connect() as conn:
-        count = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
-    return {"scanStatus": {"scanning": False, "count": count}}
+    return {"scanStatus": {"scanning": False, "count": len(call.library().mine)}}
 
 
 def get_avatar(call: Call) -> Response:
@@ -317,7 +315,7 @@ def _has_genre(lib: Library, track_id: str, genre: str) -> bool:
 
 def get_random_songs(call: Call) -> dict:
     lib = call.library()
-    ids = list(lib.rows)
+    ids = list(lib.mine)
     genre = call.get("genre")
     if genre:
         ids = [t for t in ids if _has_genre(lib, t, genre)]
@@ -331,7 +329,7 @@ def get_random_songs(call: Call) -> dict:
 def get_songs_by_genre(call: Call) -> dict:
     lib = call.library()
     genre = call.required("genre")
-    ids = sorted((t for t in lib.rows if _has_genre(lib, t, genre)), key=lib.title_order)
+    ids = sorted((t for t in lib.mine if _has_genre(lib, t, genre)), key=lib.title_order)
     offset = call.number("offset", 0)
     return {"songsByGenre": {"song": lib.songs(ids[offset : offset + call.number("count", 10, MAX_PAGE)])}}
 
@@ -394,11 +392,12 @@ def _search(call: Call, lib: Library) -> tuple[list, list, list]:
     if query in ("", '""'):
         artists = sorted(lib.cat.artists.values(), key=lambda a: (fold(a.name), a.id))
         albums = sorted(lib.albums.values(), key=lambda a: (fold(a.title), a.id))
-        songs = sorted(lib.rows, key=lib.title_order)
+        songs = sorted(lib.mine, key=lib.title_order)
     else:
         index = search_index.library_index()
         plays = {t: n for t, (n, _) in lib.plays.items()}
-        hits = index.search(query, plays) or index.search(query, plays, allow_miss=True)
+        hits = (search_index.within(index.search(query, plays), lib.cat)
+                or search_index.within(index.search(query, plays, allow_miss=True), lib.cat))
         artists = [a for h in hits if h.doc.kind == "artist" and (a := lib.artist(h.doc.id))]
         albums = [a for h in hits if h.doc.kind == "album" and (a := lib.album(h.doc.data))]
         songs = [h.doc.id for h in hits if h.doc.kind == "track" and h.doc.id in lib.rows]
@@ -461,13 +460,14 @@ def _playlists_wire(call: Call, lib: Library, rows: list[tuple[dict, Optional[di
         names = {r["id"]: public_name(r) for r in conn.execute("SELECT id, username, display_name FROM v1_accounts")}
     names[call.account["id"]] = call.account["username"]   # the login name is only for its owner
     shares = pl.share_tokens(r["id"] for r, _ in rows)
+    editing = playlist_access.editing_ids(call.account["id"])
     filled = smart.track_ids(call.account["id"], [r for r, _ in rows if smart.is_smart(r["id"])])
     out = []
     for row, meta in rows:
         ids = filled[row["id"]] if row["id"] in filled else pl.playlist_track_ids(row["id"])
         songs = [t for t in ids if t in lib.rows]
         owner = pl.owner_of(meta)
-        editable = row["id"] not in filled and pl.can_edit(call.account, meta)
+        editable = row["id"] not in filled and pl.can_edit(call.account, meta, editing)
         created = (meta or {}).get("created_at") or row.get("created_at") or ""
         cover = next((t for t in songs if lib.rows[t]["cover_path"]), None)
         wire = {
@@ -475,7 +475,7 @@ def _playlists_wire(call: Call, lib: Library, rows: list[tuple[dict, Optional[di
             "name": row.get("name") or "",
             "comment": (meta or {}).get("description"),
             "owner": names.get(owner) or None,
-            "public": editable and row["id"] in shares,
+            "public": row["id"] in shares and pl.can_manage(call.account, meta),
             "songCount": len(songs),
             "duration": sum(lib.rows[t]["duration"] or 0 for t in songs),
             "created": created,
@@ -511,6 +511,16 @@ def get_playlist(call: Call) -> dict:
     return _playlist_answer(call, playlist_id)
 
 
+def _load_to_change(call: Call, playlist_id: str) -> None:
+    """Apps send the name and the comment along with the songs: whoever may only change the songs is refused when
+    they are not the ones it has."""
+    row, meta = _load(playlist_id, call.account, edit=True)
+    name, comment = call.get("name"), call.get("comment")
+    if ((name is not None and name.strip() != row["name"])
+            or (comment is not None and comment.strip() != ((meta or {}).get("description") or ""))):
+        _load(playlist_id, call.account, manage=True)
+
+
 def _create_playlist(call: Call) -> dict:
     songs = _clean_ids(call.all("songId"), required=False, field="songId")
     playlist_id = call.get("playlistId")
@@ -518,10 +528,10 @@ def _create_playlist(call: Call) -> dict:
     if playlist_id is None:
         playlist_id = pl.create(_clean_name(call.required("name")), call.account["id"])["id"]
     else:
-        _load(playlist_id, call.account, edit=True)
+        _load_to_change(call, playlist_id)
         if name is not None:
             pl.rename(playlist_id, _clean_name(name))
-    pl.replace_tracks(playlist_id, songs)
+    pl.replace_tracks(playlist_id, songs, by=call.account["id"])
     pl.touch(playlist_id)
     return _playlist_answer(call, playlist_id)
 
@@ -537,9 +547,9 @@ async def create_playlist(call: Call) -> dict:
         playlist_id = (await run_in_threadpool(_create_playlist, call))["playlist"]["id"]
         call.params["playlistId"] = [playlist_id]
     else:
-        await run_in_threadpool(lambda: _load(playlist_id, call.account, edit=True))
+        await run_in_threadpool(_load_to_change, call, playlist_id)
     try:
-        call.params["songId"] = await online.own(call.account, ids, online.add_late(playlist_id))
+        call.params["songId"] = await online.own(call.account, ids, online.add_late(call.account, playlist_id))
     except Exception:
         if new:
             await run_in_threadpool(pl.delete, playlist_id)
@@ -551,15 +561,15 @@ async def update_playlist(call: Call) -> dict:
     ids = call.all("songIdToAdd")
     if any(map(online.video_of, ids)):
         playlist_id = call.required("playlistId")
-        await run_in_threadpool(lambda: _load(playlist_id, call.account, edit=True))
-        call.params["songIdToAdd"] = await online.own(call.account, ids, online.add_late(playlist_id))
+        await run_in_threadpool(_load_to_change, call, playlist_id)
+        call.params["songIdToAdd"] = await online.own(call.account, ids, online.add_late(call.account, playlist_id))
     return await run_in_threadpool(_update_playlist, call)
 
 
 def _update_playlist(call: Call) -> dict:
     """`public` is ignored: nothing is published from here."""
     playlist_id = call.required("playlistId")
-    _load(playlist_id, call.account, edit=True)
+    _load_to_change(call, playlist_id)
     added = _clean_ids(call.all("songIdToAdd"), required=False, field="songIdToAdd")
     try:
         removed = {int(i) for i in call.all("songIndexToRemove")}
@@ -576,14 +586,14 @@ def _update_playlist(call: Call) -> dict:
     for position, (entry_id, _) in enumerate(pl.playlist_entries(playlist_id)):
         if position in removed:
             pl.remove_entry(playlist_id, entry_id)
-    pl.append_tracks(playlist_id, added, allow_duplicates=True)
+    pl.append_tracks(playlist_id, added, allow_duplicates=True, by=call.account["id"])
     pl.touch(playlist_id)
     return {}
 
 
 def delete_playlist(call: Call) -> dict:
     playlist_id = call.required("id")
-    _load(playlist_id, call.account, edit=True)
+    _load(playlist_id, call.account, manage=True)
     pl.delete(playlist_id)
     return {}
 
@@ -661,7 +671,7 @@ async def get_lyrics(call: Call) -> dict:
 
     def find() -> Optional[tuple[str, dict]]:
         lib = call.library()
-        for track_id in sorted(lib.rows, key=lib.title_order):
+        for track_id in sorted(lib.mine, key=lib.title_order):
             names = lib.cat.song(lib.rows[track_id]).artists
             if title and fold(lib.rows[track_id]["title"]) == title and (
                     not artist or artist in [fold(n) for n in names] + [fold(", ".join(names))]):

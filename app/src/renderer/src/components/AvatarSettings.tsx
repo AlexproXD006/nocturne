@@ -43,7 +43,7 @@ export function AvatarSettings(): ReactNode {
 
   const button = 'inline-flex h-11 items-center justify-center rounded-full px-4 text-sm font-semibold transition active:scale-[0.97] disabled:opacity-50'
   return (
-    <div className="flex items-center gap-4 rounded-xl bg-white/[0.03] px-4 py-3">
+    <div className="flex items-center gap-4 rounded-[14px] bg-white/[0.03] px-4 py-3">
       <UserAvatar user={user} size={64} className="h-16 w-16 text-2xl" />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">{tr('av.title')}</p>

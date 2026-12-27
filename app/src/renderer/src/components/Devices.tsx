@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import {
-  Cast, Check, Laptop, Monitor, MonitorSpeaker, Pause, Pencil, Play, Radio,
+  Check, Laptop, Monitor, MonitorSpeaker, Pause, Pencil, Play, Radio,
   SkipBack, SkipForward, Smartphone, Speaker, X
 } from 'lucide-react'
 import { useLiveGlass } from '../hooks/useLiveGlass'
@@ -12,6 +12,7 @@ import { useSettings } from '../store/settings'
 import { platformLabel, sessionDisplayName } from '../lib/deviceName'
 import { IconButton, cx } from './common'
 import { VolumeControl } from './controls'
+import { TogetherEntry } from './Together'
 import { useOverlay } from '../hooks/useOverlay'
 import { t, useT } from '../i18n'
 
@@ -52,7 +53,6 @@ function SelfRow(): ReactNode {
   const tr = useT()
   const selfName = useConnect((s) => s.selfName)
   const controlling = useConnect((s) => s.controlling)
-  const playHereFrom = useConnect((s) => s.playHereFrom)
   const update = useSettings((s) => s.update)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(selfName)
@@ -64,50 +64,41 @@ function SelfRow(): ReactNode {
   }
 
   return (
-    <li className={cx('rounded-lg border p-2.5', controlling ? 'border-line/60 bg-white/[0.02]' : 'border-accent/40 bg-accent/10')}>
-      <div className="flex items-center gap-2.5">
-        <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', controlling ? 'bg-white/5 text-fg-muted' : 'bg-accent/20 text-accent')}>
-          {platformIcon(platform.kind)}
-        </span>
-        <div className="min-w-0 flex-1">
-          {editing ? (
-            <form onSubmit={(e) => { e.preventDefault(); save() }} className="flex items-center gap-1">
-              <input
-                autoFocus
-                aria-label={tr('dev.name')}
-                maxLength={80}
-                value={draft}
-                onChange={(e) => setDraft(e.currentTarget.value)}
-                onKeyDown={(e) => { e.nativeEvent.stopPropagation(); if (e.key === 'Escape') setEditing(false) }}
-                className="min-w-0 flex-1 rounded-md border border-line bg-ink-900 px-2 py-1 text-sm outline-none focus:border-accent"
-              />
-              <IconButton label={tr('dev.saveName')} size="sm" onClick={save}><Check className="h-4 w-4" /></IconButton>
-            </form>
-          ) : (
-            <p className="flex items-center gap-1 truncate text-sm font-medium">
-              <span className="truncate">{selfName}</span>
-              <span className="shrink-0 text-xs font-normal text-fg-muted">· {tr('dev.thisDevice')}</span>
-              <button type="button" aria-label={tr('dev.rename')} onClick={() => { setDraft(selfName); setEditing(true) }}
-                className="ml-0.5 shrink-0 rounded p-0.5 text-fg-subtle hover:text-fg">
-                <Pencil className="h-3 w-3" />
-              </button>
+    <li className={controlling ? 'dev-row' : 'dev-now'}>
+      <span className="dev-icon">{platformIcon(platform.kind)}</span>
+      {editing ? (
+        <form onSubmit={(e) => { e.preventDefault(); save() }} className="flex min-w-0 flex-1 items-center gap-2">
+          <input
+            autoFocus
+            aria-label={tr('dev.name')}
+            maxLength={80}
+            value={draft}
+            onChange={(e) => setDraft(e.currentTarget.value)}
+            onKeyDown={(e) => { e.nativeEvent.stopPropagation(); if (e.key === 'Escape') setEditing(false) }}
+            className="input min-w-0 flex-1"
+          />
+          <button type="button" aria-label={tr('dev.saveName')} title={tr('dev.saveName')} onClick={save} className="btn btn-main btn-small btn-icon">
+            <Check />
+          </button>
+        </form>
+      ) : (
+        <>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-semibold">{selfName}</p>
+            <p className="truncate text-[13px] text-fg-muted">
+              {controlling ? `${tr('dev.thisDevice')} · ${tr('dev.notHere')}` : tr('dev.listeningHere')}
             </p>
-          )}
-          <p className={cx('truncate text-xs', controlling ? 'text-fg-muted' : 'text-accent')}>
-            {controlling ? tr('dev.notHere') : tr('dev.listeningHere')}
-          </p>
-        </div>
-      </div>
-      {controlling && (
-        <div className="mt-2 flex justify-end">
+          </div>
           <button
             type="button"
-            onClick={() => void playHereFrom(controlling)}
-            className="rounded-full bg-accent px-3 py-1 text-xs font-semibold whitespace-nowrap text-ink-950 hover:brightness-110"
+            aria-label={tr('dev.rename')}
+            title={tr('dev.rename')}
+            onClick={() => { setDraft(selfName); setEditing(true) }}
+            className="btn btn-quiet btn-small btn-icon"
           >
-            {tr('dev.playHere')}
+            <Pencil />
           </button>
-        </div>
+        </>
       )}
     </li>
   )
@@ -139,64 +130,50 @@ function SessionRow({ session }: { session: ConnectSession }): ReactNode {
   }
 
   return (
-    <li className={cx('rounded-lg border p-2.5', isControlled ? 'border-accent/50 bg-accent/10' : 'border-line/60 bg-white/[0.02]')}>
-      <div className="flex items-center gap-2.5">
-        <span className={cx('flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-          isControlled ? 'bg-accent/25 text-accent' : session.online ? 'bg-accent/15 text-accent' : 'bg-white/5 text-fg-subtle')}>
-          {platformIcon(session.platform)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{name}</p>
-          <p className="truncate text-xs text-fg-muted">
-            {platformLabel(session.platform)} · {statusLabel(session)}
-          </p>
-        </div>
-        {session.online && <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" aria-label={tr('dev.online')} />}
+    <li className={cx('flex-wrap', isControlled ? 'dev-now' : 'dev-row')} data-off={!session.online || undefined}>
+      <span className="dev-icon">
+        {platformIcon(session.platform)}
+        {session.online && !isControlled && <span role="img" aria-label={tr('dev.online')} className="dev-on" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[15px] font-semibold">{name}</p>
+        <p className={cx('truncate text-[13px]', session.online && 'text-fg-muted')}>
+          {statusLabel(session)} · {platformLabel(session.platform)}
+        </p>
       </div>
-      {session.online && (
-        <>
-          <div className="mt-2 flex items-center gap-1">
-            <IconButton label={tr('ctl.previous')} size="sm" disabled={!canControl} onClick={() => send('previous')}>
-              <SkipBack className="h-4 w-4" />
-            </IconButton>
-            <IconButton label={playing ? tr('ctl.pause') : tr('ctl.play')} size="sm" disabled={!canControl} onClick={() => send('toggle')}>
-              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            </IconButton>
-            <IconButton label={tr('ctl.next')} size="sm" disabled={!canControl} onClick={() => send('next')}>
-              <SkipForward className="h-4 w-4" />
-            </IconButton>
-            <div className="ml-auto flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!st.track}
-                onClick={() => void playHereFrom(session.id)}
-                className="rounded-full bg-white/8 px-3 py-1 text-xs font-semibold whitespace-nowrap text-fg hover:bg-white/15 disabled:opacity-35"
-              >
-                {tr('dev.playHere')}
-              </button>
-              {isControlled ? (
-                <button
-                  type="button"
-                  onClick={release}
-                  className="rounded-full bg-accent px-3 py-1 text-xs font-semibold whitespace-nowrap text-ink-950 hover:brightness-110"
-                >
-                  {tr('dev.disconnect')}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={!canControl}
-                  onClick={() => control(session.id)}
-                  className="rounded-full bg-accent/15 px-3 py-1 text-xs font-semibold whitespace-nowrap text-accent hover:bg-accent/25 disabled:opacity-35"
-                >
-                  {tr('dev.control')}
-                </button>
-              )}
-            </div>
-          </div>
-          {isControlled && <VolumeControl className="mt-1.5" width="flex-1" />}
-        </>
+      {isControlled ? (
+        <button type="button" onClick={release} className="btn btn-quiet btn-small">
+          {tr('dev.disconnect')}
+        </button>
+      ) : (
+        session.online && (
+          <button type="button" disabled={!canControl} onClick={() => control(session.id)} className="btn btn-quiet btn-small disabled:opacity-40">
+            {tr('dev.control')}
+          </button>
+        )
       )}
+      {(isControlled || (session.online && st.track)) && (
+        <div className="-mt-1 -ml-2 flex w-[calc(100%+8px)] items-center pl-[54px]">
+          <IconButton label={tr('ctl.previous')} disabled={!canControl} onClick={() => send('previous')}>
+            <SkipBack className="h-[18px] w-[18px]" fill="currentColor" />
+          </IconButton>
+          <IconButton label={playing ? tr('ctl.pause') : tr('ctl.play')} disabled={!canControl} onClick={() => send('toggle')}>
+            {playing ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="h-5 w-5" fill="currentColor" />}
+          </IconButton>
+          <IconButton label={tr('ctl.next')} disabled={!canControl} onClick={() => send('next')}>
+            <SkipForward className="h-[18px] w-[18px]" fill="currentColor" />
+          </IconButton>
+          <button
+            type="button"
+            disabled={!st.track}
+            onClick={() => void playHereFrom(session.id)}
+            className={cx('btn btn-small ml-auto disabled:opacity-40', isControlled ? 'btn-main' : 'btn-quiet')}
+          >
+            {tr('dev.playHere')}
+          </button>
+        </div>
+      )}
+      {isControlled && session.online && <VolumeControl className="-mt-2 -ml-2 w-[calc(100%+8px)] pl-[54px]" width="min-w-0 flex-1" />}
     </li>
   )
 }
@@ -204,21 +181,23 @@ function SessionRow({ session }: { session: ConnectSession }): ReactNode {
 function PanelBody(): ReactNode {
   const tr = useT()
   const sessions = useConnect((s) => s.sessions)
+  const controlling = useConnect((s) => s.controlling)
+  // The one that is heard goes first: this device, or the one it controls.
+  const first = sessions.find((s) => s.id === controlling)
   return (
     <>
-      <div className="mb-2 flex items-center gap-2 px-1">
-        <Cast className="h-4 w-4 text-accent" />
-        <h3 className="text-sm font-semibold">{tr('player.devices')}</h3>
-      </div>
-      <ul className="flex flex-col gap-1.5">
-        <SelfRow />
-        {sessions.map((s) => <SessionRow key={s.id} session={s} />)}
+      <h3 className="mb-3.5 px-2 text-lg font-bold tracking-tight">{tr('player.devices')}</h3>
+      <ul className="flex flex-col gap-1">
+        {first && <SessionRow key={first.id} session={first} />}
+        <SelfRow key="self" />
+        {sessions.map((s) => s !== first && <SessionRow key={s.id} session={s} />)}
       </ul>
       {sessions.length === 0 && (
-        <p className="px-1 pb-2 pt-4 text-center text-xs text-fg-muted">
-          {tr('dev.none')}<br />{tr('dev.noneHint')}
+        <p className="px-2 pt-4 pb-2 text-[13px] text-fg-muted">
+          {tr('dev.none')} {tr('dev.noneHint')}
         </p>
       )}
+      <TogetherEntry onOpen={useDevicesUi.getState().hide} />
     </>
   )
 }
@@ -231,7 +210,7 @@ function Popover({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void
 
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect()
-    const width = 340
+    const width = 360
     const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8))
     setPos({ left, bottom: Math.max(8, window.innerHeight - r.top + 8) })
   }, [anchor])
@@ -256,8 +235,8 @@ function Popover({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void
       ref={ref}
       role="dialog"
       aria-label={tr('player.devices')}
-      style={{ left: pos.left, bottom: pos.bottom, width: 340 }}
-      className="fade-up g-pop fixed z-[100] max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-ink-800/95 p-3 shadow-2xl shadow-black/60 backdrop-blur-xl"
+      style={{ left: pos.left, bottom: pos.bottom, width: 360 }}
+      className="fade-up g-pop dev-pop fixed z-[100] max-h-[70vh] overflow-y-auto border border-line"
     >
       <PanelBody />
     </div>,
@@ -292,11 +271,11 @@ export function DevicesSheet(): ReactNode {
       <div
         role="dialog"
         aria-label={tr('player.devices')}
-        className="fade-up g-pop g-sheet relative max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border-t border-line bg-ink-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl"
+        className="fade-up g-pop g-sheet dev-pop relative max-h-[80vh] w-full max-w-lg overflow-y-auto border border-line !pt-3 !pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" aria-hidden />
-        <IconButton label={tr('dev.closeSheet')} size="sm" onClick={hide} className="absolute! right-2 top-2">
-          <X className="h-4 w-4" />
+        <IconButton label={tr('dev.closeSheet')} size="lg" onClick={hide} className="absolute! top-3 right-2">
+          <X className="h-5 w-5" />
         </IconButton>
         <PanelBody />
       </div>
@@ -376,7 +355,7 @@ export function ListeningBar({ className, rounded = '' }: { className?: string; 
         onClick={(e) => { e.stopPropagation(); release() }}
         aria-label={tr('dev.stopControlling')}
         title={tr('dev.disconnect')}
-        className="-mr-1 flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold hover:bg-black/10"
+        className="-mr-1 flex shrink-0 items-center gap-1 min-h-8 rounded-full px-3 text-xs font-semibold hover:bg-black/10"
       >
         <X className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">{tr('dev.disconnect')}</span>
@@ -396,7 +375,7 @@ export function RemoteSuggestion(): ReactNode {
   if (!candidate) return null
   const t = candidate.state.track!
   return (
-    <div className="g-float flex items-center gap-2 rounded-xl bg-ink-700/90 p-2 pl-3 shadow-xl shadow-black/40 backdrop-blur-xl">
+    <div className="g-float flex items-center gap-2 rounded-[18px] bg-ink-700/90 p-2.5 pl-4 shadow-xl shadow-black/40 backdrop-blur-xl">
       <MonitorSpeaker className="h-4 w-4 shrink-0 text-accent" />
       <button type="button" onClick={openDevices} className="min-w-0 flex-1 text-left">
         <p className="truncate text-sm font-semibold">{t.title}</p>
@@ -405,7 +384,7 @@ export function RemoteSuggestion(): ReactNode {
       <button
         type="button"
         onClick={() => control(candidate.id)}
-        className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-ink-950"
+        className="btn btn-main btn-small"
       >
         {tr('dev.control')}
       </button>

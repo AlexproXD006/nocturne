@@ -54,9 +54,9 @@ const TEMPLATE_ICONS: Record<TemplateId, LucideIcon> = {
   blank: Wand2
 }
 
-const control = cx(inputClass, 'min-h-11')
+const control = 'input'
 // Narrow side padding, so the longest field and operator fit in one row.
-const select = cx(control, '!pr-2 !pl-3')
+const select = 'input'
 
 export interface SmartValues {
   name: string
@@ -198,9 +198,9 @@ export function SmartPlaylistDialog({
                     // The genre template needs the genres to pick the biggest one.
                     disabled={id === 'genre' && !genres.data && !genres.error}
                     onClick={() => choose(id)}
-                    className="flex h-full min-h-16 w-full items-center gap-3 rounded-xl border border-line bg-white/[0.03] px-3 py-2.5 text-left transition hover:bg-white/[0.07] disabled:opacity-50"
+                    className="flex h-full min-h-16 w-full items-center gap-3 rounded-[14px] bg-white/[0.06] px-3 py-2.5 text-left transition hover:bg-white/[0.07] disabled:opacity-50"
                   >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
                       <Icon className="h-5 w-5" aria-hidden />
                     </span>
                     <span className="min-w-0">
@@ -316,7 +316,7 @@ function Fields({ form, genres, busy, onChange }: { form: Form; genres: LibraryG
           focus.current = 'last'
           set({ rows: [...form.rows, row(newDraft('genre'))] })
         }}
-        className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-sm font-semibold hover:bg-white/[0.14] disabled:opacity-40"
+        className="btn btn-quiet"
       >
         <Plus className="h-4 w-4" aria-hidden /> {tr('smart.addRule')}
       </button>
@@ -408,7 +408,7 @@ function RuleRow({
     <div
       role="group"
       aria-label={tr('smart.rule', { n })}
-      className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-start gap-2 rounded-xl border border-line bg-white/[0.02] p-3 md:grid-cols-[11rem_12rem_minmax(0,1fr)_2.75rem] md:p-2"
+      className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-start gap-2 rounded-[14px] bg-white/[0.06] p-3 md:grid-cols-[11rem_12rem_minmax(0,1fr)_2.75rem] md:p-2"
     >
       <select aria-label={tr('smart.field')} className={select} value={rule.field} disabled={busy} onChange={(e) => onChange(newDraft(e.target.value as SmartField))}>
         {SMART_FIELDS.map((f) => (
@@ -655,10 +655,10 @@ function ArtistPicker({ picked, busy, onChange }: { picked: string[]; busy: bool
         (suggestions.length === 0 ? (
           <p className="px-1 py-2 text-sm text-fg-muted">{tr('smart.noArtists')}</p>
         ) : (
-          <ul className="rounded-xl border border-line bg-ink-900 p-1">
+          <ul className="rounded-[14px] bg-white/[0.06] p-1">
             {suggestions.map((name) => (
               <li key={name}>
-                <button type="button" disabled={busy} onClick={() => add(name)} className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm hover:bg-white/[0.06]">
+                <button type="button" disabled={busy} onClick={() => add(name)} className="flex min-h-11 w-full items-center rounded-[10px] px-3 text-left text-sm hover:bg-white/[0.06]">
                   <span className="truncate">{name}</span>
                 </button>
               </li>
@@ -740,7 +740,7 @@ function Preview({ problem, state }: { problem: string | null; state: PreviewSta
             <ol className="space-y-1.5">
               {data.items.slice(0, PREVIEW_ROWS).map((t) => (
                 <li key={t.id} className="flex items-center gap-2.5">
-                  <Artwork images={t.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-md" />
+                  <Artwork images={t.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-[10px]" />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{t.title}</span>
                     <span className="block truncate text-xs text-fg-muted">{artistNames(t.artists)}</span>
@@ -754,7 +754,7 @@ function Preview({ problem, state }: { problem: string | null; state: PreviewSta
     )
   }
   return (
-    <section aria-label={tr('smart.preview')} aria-live="polite" className="min-w-0 rounded-xl bg-white/[0.04] p-3 lg:sticky lg:top-0">
+    <section aria-label={tr('smart.preview')} aria-live="polite" className="min-w-0 inset-box lg:sticky lg:top-0">
       <h3 className="mb-2 text-xs font-semibold tracking-wide text-fg-subtle uppercase">{tr('smart.preview')}</h3>
       {content}
     </section>
@@ -786,8 +786,10 @@ export function SmartPlaylistTile({ onClick }: { onClick: () => void }): ReactNo
       onClick={onClick}
       className="group w-full rounded-[var(--radius-card)] p-2.5 text-left transition-colors duration-200 hover:bg-white/[0.045] focus-visible:bg-white/[0.045]"
     >
-      <span className="mb-3 flex aspect-square w-full items-center justify-center rounded-lg border-2 border-dashed border-line bg-white/[0.03] text-fg-muted transition-colors group-hover:border-accent/60 group-hover:text-accent">
-        <Sparkles className="h-10 w-10" strokeWidth={1.6} aria-hidden />
+      <span className="mb-3 flex aspect-square w-full items-center justify-center rounded-[14px] bg-white/[0.06] text-fg-muted transition-colors group-hover:bg-white/[0.11] group-hover:text-accent">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/[0.11]">
+          <Sparkles className="h-7 w-7" strokeWidth={1.6} aria-hidden />
+        </span>
       </span>
       <span className="block truncate text-[15px] font-semibold">{tr('smart.kind')}</span>
       <span className="mt-0.5 block truncate text-[13px] text-fg-muted">{tr('smart.tileHint')}</span>

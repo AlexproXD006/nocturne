@@ -55,8 +55,8 @@ export function LyricsReportDialog({ track, onClose }: { track: Pick<Track, 'id'
         <fieldset className="space-y-1.5">
           <legend className="sr-only">{tr('lrep.reasons')}</legend>
           {REPORT_REASONS.map((r) => (
-            <label key={r} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white/[0.05] px-3 py-2 text-sm hover:bg-white/[0.09]">
-              <input type="radio" name={name} value={r} checked={reason === r} onChange={() => setReason(r)} className="h-4 w-4 accent-[var(--color-accent)]" data-autofocus={r === 'wrong_song' || undefined} />
+            <label key={r} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-[14px] bg-white/[0.05] px-3 py-2 text-sm hover:bg-white/[0.09]">
+              <input type="radio" name={name} value={r} checked={reason === r} onChange={() => setReason(r)} className="check" data-autofocus={r === 'wrong_song' || undefined} />
               {tr(`lrep.reason.${r}` as MessageKey)}
             </label>
           ))}
