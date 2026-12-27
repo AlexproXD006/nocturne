@@ -76,7 +76,8 @@ writeFileSync(join(data, 'offline', 'audio', file), wav)
 writeFileSync(join(data, 'offline', 'index.json'), JSON.stringify({ [id]: { bytes: wav.length, pinned: true, lastPlayed: 1, mime: 'audio/wav' } }))
 
 // 2. The new one over it, with what the old one passes, and open again at the end.
-process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+// By policy: the environment variable is not heeded in a program with administrator rights, as everything is here.
+execFileSync('reg', ['add', 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments', '/v', 'Nocturne.exe', '/d', '--remote-debugging-port=9333', '/f'])
 execFileSync(join(app, 'release', `Nocturne-Setup-${version}-x64.exe`), ['/S', '--updated', '--force-run'])
 check('nothing of the old version is left', !existsSync(join(dir, 'resources')) && existsSync(exe), existsSync(dir) && readdirSync(dir))
 await until('the new version to open by itself', running)
