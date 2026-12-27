@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Flag, Languages, MoreVertical, Mic2, Pencil, Share2, Timer, X } from 'lucide-react'
+import { Flag, Languages, MoreVertical, Mic2, Pencil, RotateCcw, Share2, Timer, X } from 'lucide-react'
 import type { Track } from '../api/types'
 import { useLyrics } from '../hooks/useLyrics'
 import { useLyricsOffset } from '../hooks/useLyricsOffset'
@@ -375,7 +375,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   return (
     <div className={cx('@container relative flex h-full flex-col', reduced && 'lyrics-reduced')} data-controls={auto.visible ? 'shown' : 'hidden'} {...auto.rootProps}>
     {/* Reserved strip for the overlay controls (offset pill, share): lines never scroll under it. */}
-    <div className="h-14 shrink-0 @max-md:h-24" aria-hidden data-testid="lyrics-controls-strip" />
+    <div className="h-14 shrink-0 @max-[21rem]:h-26" aria-hidden data-testid="lyrics-controls-strip" />
     <div
       ref={containerRef}
       onWheel={() => (userScrollUntil.current = Date.now() + 3500)}
@@ -427,27 +427,27 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
 
 
       {/* Top toolbar: offset pill (left) and More / Edit / Share (right) in ONE flex row, so they can never overlap.
-          In a narrow container (the lyrics side panel) the buttons sit on the first row and the pill on a second one. */}
-      <div data-testid="lyrics-toolbar" className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2 @max-md:flex-col-reverse @max-md:items-stretch">
-        <div className="flex min-w-0 items-center @max-md:justify-start">
+          A narrow container (a phone, the lyrics side panel) has a smaller pill; only a very narrow one needs a second row. */}
+      <div data-testid="lyrics-toolbar" className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-center justify-between gap-2 @max-[21rem]:flex-col-reverse @max-[21rem]:items-end">
+        <div className="flex min-w-0 items-center">
       {/* Timing offset (synced lyrics only): shared per track on the server. */}
       {synced && !selecting && (
         <div
           role="group"
           aria-label={tr('lyr.offsetGroup')}
           {...auto.controlProps}
-          className={cx(ctlCls, 'lyr-ctl pointer-events-auto inline-flex shrink-0 items-center @max-md:self-start rounded-full text-[13px]')}
+          className={cx(ctlCls, 'lyr-ctl pointer-events-auto inline-flex shrink-0 items-center rounded-full text-[13px]')}
         >
           <button
             type="button"
             aria-label={tr('lyr.earlierLabel')}
             title={tr('lyr.earlier')}
             onClick={() => nudge(-OFFSET_STEP_MS)}
-            className="h-11 rounded-full px-3 font-semibold tabular-nums transition-colors hover:bg-white/10 active:scale-95 md:h-10"
+            className="h-11 rounded-full px-3 font-semibold tabular-nums transition-colors hover:bg-white/10 active:scale-95 @max-md:px-1.5 md:h-10"
           >
             {formatOffset(-OFFSET_STEP_MS)}
           </button>
-          <span data-testid="lyrics-offset" aria-live="polite" className="min-w-[3.2rem] text-center font-semibold tabular-nums text-fg">
+          <span data-testid="lyrics-offset" aria-live="polite" className="min-w-[3.2rem] text-center @max-md:min-w-10 font-semibold tabular-nums text-fg">
             {formatOffset(offsetMs)}
           </span>
           <button
@@ -455,7 +455,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
             aria-label={tr('lyr.laterLabel')}
             title={tr('lyr.later')}
             onClick={() => nudge(OFFSET_STEP_MS)}
-            className="h-11 rounded-full px-3 font-semibold tabular-nums transition-colors hover:bg-white/10 active:scale-95 md:h-10"
+            className="h-11 rounded-full px-3 font-semibold tabular-nums transition-colors hover:bg-white/10 active:scale-95 @max-md:px-1.5 md:h-10"
           >
             {formatOffset(OFFSET_STEP_MS)}
           </button>
@@ -465,14 +465,18 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
             title={tr('lyr.resetTitle')}
             disabled={offsetMs === 0}
             onClick={reset}
-            className="h-11 rounded-full px-3 font-semibold transition-colors hover:bg-white/10 disabled:text-fg-muted disabled:hover:bg-transparent md:h-10"
+            className={cx(
+              'h-11 rounded-full px-3 font-semibold transition-colors hover:bg-white/10 disabled:text-fg-muted disabled:hover:bg-transparent @max-md:px-2 md:h-10',
+              offsetMs === 0 && '@max-md:hidden'
+            )}
           >
-            {tr('lyr.reset')}
+            <RotateCcw className="hidden h-4 w-4 @max-md:block" aria-hidden />
+            <span className="@max-md:hidden">{tr('lyr.reset')}</span>
           </button>
         </div>
       )}
         </div>
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-2 @max-[23rem]:gap-1">
       {/* More: translate, sync, fine-tune, report. */}
       {!selecting && moreItems.length > 0 && (
         <button

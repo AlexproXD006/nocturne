@@ -1037,7 +1037,8 @@ async def download_candidate(dm, cand: ca.Candidate, known_before: set[str], cla
                 return None, "Cancelada"
             await asyncio.sleep(POLL_INTERVAL)
         if job.get("status") != "done":
-            err = (job.get("error") or job.get("status") or "error").strip().splitlines()[-1][:200]
+            err = (job.get("error") or job.get("status") or "error").strip().splitlines()[-1]
+            err = err.replace("[youtube] ", "")[:200]
             reason = f"Falló la descarga: {err}"
             if _is_throttled(reason):
                 return None, reason

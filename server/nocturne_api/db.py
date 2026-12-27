@@ -866,8 +866,8 @@ _MIGRATIONS: list[tuple[int, str]] = [
             user_id  TEXT NOT NULL
         );
         -- The service has a name of its own now.
-        UPDATE v1_spotify_imports SET failures=replace(failures, 'de Spotify en YouTube', 'de Spotify en STREAM')
-            WHERE failures LIKE '%de Spotify en YouTube%';
+        UPDATE v1_spotify_imports SET failures=replace(replace(failures, ' en YouTube', ' en STREAM'), '[youtube] ', '')
+            WHERE failures LIKE '%youtube%';
     """),
 ]
 
