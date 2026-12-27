@@ -33,8 +33,10 @@ final class SessionStore {
         @Nullable final String trackJson;
         /** How it sounds. */
         @Nullable final SongFacts facts;
+        /** Its part of the queue. */
+        final PlayOrder.Entry order;
 
-        Entry(String uid, String trackId, String title, String artist, String album, String artworkUrl, long durationMs, @Nullable String trackJson, @Nullable SongFacts facts) {
+        Entry(String uid, String trackId, String title, String artist, String album, String artworkUrl, long durationMs, @Nullable String trackJson, @Nullable SongFacts facts, PlayOrder.Entry order) {
             this.uid = uid;
             this.trackId = trackId;
             this.title = title;
@@ -44,6 +46,7 @@ final class SessionStore {
             this.durationMs = durationMs;
             this.trackJson = trackJson;
             this.facts = facts;
+            this.order = order;
         }
     }
 
@@ -54,14 +57,17 @@ final class SessionStore {
         final String repeat;
         final boolean shuffle;
         final String contextName;
+        /** What it plays from (type, id, name), as the app tells it. */
+        @Nullable final JSONObject context;
 
-        Restored(List<Entry> entries, int index, long positionMs, String repeat, boolean shuffle, String contextName) {
+        Restored(List<Entry> entries, int index, long positionMs, String repeat, boolean shuffle, String contextName, @Nullable JSONObject context) {
             this.entries = entries;
             this.index = index;
             this.positionMs = positionMs;
             this.repeat = repeat;
             this.shuffle = shuffle;
             this.contextName = contextName;
+            this.context = context;
         }
     }
 
@@ -77,6 +83,10 @@ final class SessionStore {
         copy.put("items", out);
         copy.put("index", index - cut);
         return copy;
+    }
+
+    static PlayOrder.Entry orderOf(JSONObject item) {
+        return new PlayOrder.Entry(item.optString("uid", ""), item.optBoolean("queued", false), item.optBoolean("autoplay", false), item.optInt("place", -1));
     }
 
     /** Parses a stored session; anything malformed or empty gives null (never throws). */
@@ -108,7 +118,8 @@ final class SessionStore {
                     it.optString("artworkUrl", ""),
                     Math.round(it.optDouble("duration", 0) * 1000),
                     track == null ? null : track.toString(),
-                    facts != null ? facts : SongFacts.fromTrack(track)));
+                    facts != null ? facts : SongFacts.fromTrack(track),
+                    orderOf(it)));
             }
             if (entries.isEmpty()) return null;
             if (newIndex < 0) newIndex = Math.min(Math.max(0, index), entries.size() - 1);
@@ -120,7 +131,8 @@ final class SessionStore {
                 Math.max(0, Math.round(o.optDouble("position", 0) * 1000)),
                 repeat,
                 o.optBoolean("shuffle", false),
-                o.optString("contextName", ""));
+                o.optString("contextName", ""),
+                o.optJSONObject("context"));
         } catch (JSONException e) {
             return null;
         }

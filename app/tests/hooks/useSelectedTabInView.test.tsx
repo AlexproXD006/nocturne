@@ -10,7 +10,7 @@ function layout(): void {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const at = IDS.findIndex((id) => this.id.endsWith(id))
     if (at < 0) return new DOMRect(0, 0, 250, 40)
-    return new DOMRect(at * 100 - this.closest('.overflow-x-auto')!.scrollLeft, 0, 100, 40)
+    return new DOMRect(at * 100 - this.closest('.chips')!.scrollLeft, 0, 100, 40)
   })
 }
 
@@ -26,9 +26,9 @@ describe('tabs that scroll sideways', () => {
   it('shows the selected one, also when the page opens on it', () => {
     layout()
     const { rerender } = render(bar('four'))
-    expect(scrolled()).toBe(166)
+    expect(scrolled()).toBe(170)
     rerender(bar('two'))
-    expect(scrolled()).toBe(84)
+    expect(scrolled()).toBe(80)
   })
 
   it('does not move when it is already in view', () => {

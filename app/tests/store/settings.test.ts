@@ -55,13 +55,13 @@ describe('sanitizeSettings', () => {
     expect(r.volume).toBe(DEFAULT_SETTINGS.volume)
   })
 
-  it.each(['aurora', 'spectrum', 'minimal'])('accepts visualizer %s', (v) => {
+  it.each(['none', 'aurora', 'spectrum', 'minimal'])('accepts visualizer %s', (v) => {
     expect(sanitizeSettings({ visualizer: v }).visualizer).toBe(v)
   })
 
   it('rejects unknown visualizers and motion prefs', () => {
-    expect(sanitizeSettings({ visualizer: 'disco' }).visualizer).toBe('aurora')
-    expect(sanitizeSettings({ visualizer: 5 }).visualizer).toBe('aurora')
+    expect(sanitizeSettings({ visualizer: 'disco' }).visualizer).toBe('none')
+    expect(sanitizeSettings({ visualizer: 5 }).visualizer).toBe('none')
     expect(sanitizeSettings({ motion: 'turbo' }).motion).toBe('system')
   })
 
@@ -117,7 +117,7 @@ describe('useSettings', () => {
 
   it('rejects invalid patches by falling back to defaults per field', () => {
     useSettings.getState().update({ visualizer: 'nope' as never, crossfade: Number.NaN })
-    expect(useSettings.getState()).toMatchObject({ visualizer: 'aurora', crossfade: 0 })
+    expect(useSettings.getState()).toMatchObject({ visualizer: 'none', crossfade: 0 })
   })
 
   it('persists only settings, not actions', () => {
@@ -205,8 +205,8 @@ describe('adaptive settings', () => {
   })
 })
 
-describe('Midnight Glass default theme (1.1.0)', () => {
-  const MIG = 'nocturne.theme-migrated.v110'
+describe('Nocturne default theme (2.0)', () => {
+  const MIG = 'nocturne.theme-migrated.v200'
   const load = async () => {
     vi.resetModules()
     const mod = await import('@/store/settings')
@@ -214,24 +214,30 @@ describe('Midnight Glass default theme (1.1.0)', () => {
   }
 
   it('is the default for new installs', async () => {
-    expect(DEFAULT_SETTINGS.theme).toBe('glass')
+    expect(DEFAULT_SETTINGS).toMatchObject({ theme: 'nocturne', accent: 'moon', visualizer: 'none' })
     const mod = await load()
-    expect(mod.useSettings.getState().theme).toBe('glass')
+    expect(mod.useSettings.getState().theme).toBe('nocturne')
     vi.resetModules()
   })
 
-  it('moves an old saved Dark (the previous default) to Midnight Glass once and persists it', async () => {
-    localStorage.setItem(KEY, JSON.stringify({ theme: 'dark', volume: 0.3 }))
+  it('moves the previous default look once, persists it and leaves the rest of the settings', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ theme: 'glass', accent: 'adaptive', visualizer: 'aurora', volume: 0.3 }))
     const mod = await load()
-    expect(mod.useSettings.getState().theme).toBe('glass')
-    expect(mod.useSettings.getState().volume).toBe(0.3)
-    expect(JSON.parse(localStorage.getItem(KEY)!).theme).toBe('glass')
+    expect(mod.useSettings.getState()).toMatchObject({ theme: 'nocturne', accent: 'moon', visualizer: 'none', volume: 0.3 })
+    expect(JSON.parse(localStorage.getItem(KEY)!).theme).toBe('nocturne')
     expect(localStorage.getItem(MIG)).toBe('true')
     vi.resetModules()
   })
 
+  it('keeps an accent and a visualizer that were chosen', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ theme: 'glass', accent: 'teal', visualizer: 'spectrum' }))
+    const mod = await load()
+    expect(mod.useSettings.getState()).toMatchObject({ theme: 'nocturne', accent: 'teal', visualizer: 'spectrum' })
+    vi.resetModules()
+  })
+
   it('keeps explicit non-default themes untouched', async () => {
-    for (const theme of ['adaptive', 'nord', 'oled']) {
+    for (const theme of ['adaptive', 'nord', 'oled', 'dark', 'clear']) {
       localStorage.clear()
       localStorage.setItem(KEY, JSON.stringify({ theme }))
       const mod = await load()
@@ -240,11 +246,11 @@ describe('Midnight Glass default theme (1.1.0)', () => {
     vi.resetModules()
   })
 
-  it('respects choosing Dark again after the migration ran', async () => {
+  it('respects choosing Midnight Glass again after the migration ran', async () => {
     localStorage.setItem(MIG, 'true')
-    localStorage.setItem(KEY, JSON.stringify({ theme: 'dark' }))
+    localStorage.setItem(KEY, JSON.stringify({ theme: 'glass', accent: 'adaptive' }))
     const mod = await load()
-    expect(mod.useSettings.getState().theme).toBe('dark')
+    expect(mod.useSettings.getState()).toMatchObject({ theme: 'glass', accent: 'adaptive' })
     vi.resetModules()
   })
 

@@ -34,6 +34,28 @@ describe('windowIds', () => {
   })
 })
 
+describe('restart', () => {
+  const local = (status: string) => {
+    const s = setup(false)
+    return { ...s, player: Object.assign(s.player, { status, seek: vi.fn(), play: vi.fn() }) }
+  }
+  it('goes to the beginning, and plays if it was paused', () => {
+    const paused = local('paused')
+    paused.pb.restart()
+    expect(paused.player.seek).toHaveBeenCalledWith(0)
+    expect(paused.player.play).toHaveBeenCalledOnce()
+    const playing = local('playing')
+    playing.pb.restart()
+    expect(playing.player.seek).toHaveBeenCalledWith(0)
+    expect(playing.player.play).not.toHaveBeenCalled()
+  })
+  it('does it in the device being controlled', () => {
+    const { pb, connect } = setup(true, { status: 'paused' })
+    pb.restart()
+    expect(connect.remoteCommand.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['seek', 'play'])
+  })
+})
+
 describe('playback router', () => {
   it('local: delegates to the player untouched', async () => {
     const { pb, player, connect } = setup(false)

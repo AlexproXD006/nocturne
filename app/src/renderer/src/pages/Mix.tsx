@@ -12,7 +12,7 @@ import { TrackList } from '../components/TrackList'
 import { AddToPlaylistButton, usePlaylistsEnabled } from '../components/Playlists'
 import { DownloadButton } from '../components/DownloadButton'
 import { formatTotal, plural } from '../lib/format'
-import { HeroHeader, Page, PlayButtons, useTint } from './Page'
+import { HeroHeader, Page, PlayButtons } from './Page'
 import { PageSkeleton } from './Album'
 import { useT } from '../i18n'
 
@@ -25,7 +25,6 @@ export function MixPage({ id }: { id: string }): ReactNode {
   const tr = useT()
   const res = useResource<PlaylistDetail>(`mix:${id}`, (s) => collectionWithOffline('mix', id, () => api.mix(id, s)))
   const mix = res.data
-  const tint = useTint(mix?.artwork)
   const context = useMemo(() => ({ type: 'tracks' as const, id: `mix:${id}`, name: mix?.name ?? '' }), [id, mix?.name])
   const enabled = usePlaylistsEnabled()
   const go = useNav((s) => s.go)
@@ -58,7 +57,7 @@ export function MixPage({ id }: { id: string }): ReactNode {
 
   const meta = (
     <div className="flex flex-col items-center gap-2 md:items-start">
-      {mix.description && <p className="line-clamp-2 max-w-xl break-words text-fg-muted">{mix.description}</p>}
+      {mix.description && <p className="line-clamp-2 max-w-xl break-words">{mix.description}</p>}
       <p>
         {plural(mix.tracks.length)}
         {total > 0 && <span className="text-fg-muted">, {formatTotal(total)}</span>}
@@ -67,7 +66,7 @@ export function MixPage({ id }: { id: string }): ReactNode {
   )
 
   return (
-    <Page tint={tint}>
+    <Page>
       <HeroHeader images={mix.artwork} kind={tr('mix.kind')} title={mix.name} meta={meta} />
       <PlayButtons tracks={mix.tracks} context={context}>
         <IconButton
@@ -88,9 +87,9 @@ export function MixPage({ id }: { id: string }): ReactNode {
             type="button"
             disabled={saving || mix.tracks.length === 0}
             onClick={() => void save()}
-            className="ml-auto inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-sm font-semibold text-fg transition hover:bg-white/[0.14] active:scale-[0.97] disabled:opacity-40"
+            className="btn btn-quiet ml-auto"
           >
-            <Save className="h-4 w-4" />
+            <Save />
             {saving ? tr('mix.saving') : tr('mix.saveAs')}
           </button>
         )}

@@ -46,9 +46,7 @@ export async function playCollection(card: CardItem): Promise<void> {
 function subtitle(card: CardItem, catalog: boolean): string {
   switch (card.kind) {
     case 'album': {
-      if (catalog && card.item.year) return `${card.item.year} · ${artistNames(card.item.artists)}`
-      const kind = card.item.type && card.item.type !== 'album' ? card.item.type.toUpperCase() : null
-      return [card.item.year, kind ?? artistNames(card.item.artists)].filter(Boolean).join(' • ')
+      return [card.item.year, artistNames(card.item.artists)].filter(Boolean).join(' · ')
     }
     case 'playlist':
       if (card.item.mix && card.item.description) return card.item.description
@@ -71,11 +69,11 @@ export function MediaCard({ card, className }: { card: CardItem; className?: str
       role="link"
       tabIndex={0}
       onClick={open}
-      onKeyDown={(e) => e.key === 'Enter' && open()}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
       className={cx('group w-full cursor-pointer rounded-[var(--radius-card)] p-2.5 transition-colors duration-200 hover:bg-white/[0.045] focus-visible:bg-white/[0.045]', className)}
     >
       <div className="relative mb-3 aspect-square w-full">
-        <Artwork images={card.item.artwork} size={200} round={round} alt="" className="h-full w-full shadow-lg shadow-black/40" />
+        <Artwork images={card.item.artwork} size={200} round={round} alt="" className="h-full w-full" rounded="rounded-[14px]" />
         <button
           type="button"
           aria-label={t('card.play', { title })}
@@ -84,11 +82,11 @@ export function MediaCard({ card, className }: { card: CardItem; className?: str
             void playCollection(card)
           }}
           className={cx(
-            'absolute right-2 bottom-2 flex h-11 w-11 items-center justify-center rounded-full bg-accent text-ink-950 shadow-xl shadow-black/40',
-            'translate-y-2 opacity-0 transition-all duration-200 ease-[var(--ease-out-soft)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 hover:scale-105'
+            'play-dot absolute right-2 bottom-2 h-11 w-11',
+            'translate-y-2 opacity-0 transition-all duration-200 ease-[var(--ease-out-soft)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100'
           )}
         >
-          <Play className="h-5 w-5" fill="currentColor" />
+          <Play className="is-play h-5 w-5" fill="currentColor" />
         </button>
       </div>
       <p className={cx('truncate text-[15px] font-semibold', round && 'text-center', smart && 'flex items-center gap-1.5')}>
@@ -157,11 +155,11 @@ export function Shelf({ title, cards }: { title: string; cards: CardItem[] }): R
   if (cards.length === 0) return null
   const arrow = 'rounded-full p-1.5 text-fg-muted hover:bg-white/6 hover:text-fg disabled:pointer-events-none disabled:opacity-30'
   return (
-    <section className="mb-8 fade-up">
-      <div className="mb-2 flex items-end justify-between">
-        <h2 className="text-xl font-bold tracking-tight">{title}</h2>
+    <section className="page-section">
+      <div className="mb-1.5 flex min-h-8 items-center justify-between gap-4">
+        <h2 className="title-section min-w-0 truncate">{title}</h2>
         {(left || right) && (
-          <div className="hidden gap-1 md:flex">
+          <div className="-mr-2 hidden md:flex">
             <button aria-label={t('ui.scrollLeft')} disabled={!left} onClick={() => scroll(-1)} className={arrow}>
               <ChevronLeft className="h-5 w-5" />
             </button>

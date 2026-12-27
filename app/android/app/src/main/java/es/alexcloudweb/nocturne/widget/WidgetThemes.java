@@ -36,6 +36,8 @@ public final class WidgetThemes {
     }
 
     private static final Theme[] TABLE = {
+        new Theme("nocturne", 0x0A0F1D, 0xEEF1FA, 0x8FB2FF),
+        new Theme("glass27", 0x1C1C1E, 0xF0F0F0, 0x8FB2FF),
         new Theme(GLASS, 0x0D1424, 0xEEF2FA, 0x8FB4FF),
         new Theme("clear", 0x1E1E25, 0xF3F3F7, 0xB8A3FF),
         new Theme(DARK, 0x0E0E12, 0xF3F3F6, 0xFF7A5C),
@@ -59,7 +61,7 @@ public final class WidgetThemes {
 
     private WidgetThemes() {}
 
-    /** Unknown ids (and the cover-driven "adaptive" app theme without a cover) fall back to Midnight Glass. */
+    /** Unknown ids (and the cover-driven "adaptive" app theme without a cover) fall back to the default one. */
     public static Theme byId(@Nullable String id) {
         for (Theme t : TABLE) if (t.id.equals(id)) return t;
         return TABLE[0];

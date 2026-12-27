@@ -1,6 +1,7 @@
 """Tests for /connect/* — session registration, state, commands, RBAC."""
 from __future__ import annotations
 
+import json
 import pytest
 pytestmark = pytest.mark.asyncio
 
@@ -297,3 +298,92 @@ async def test_rename_session(client, user_token, admin_token):
     r = await client.patch(f"/connect/sessions/{s['id']}", json={"name": "x"},
                            headers={"Authorization": f"Bearer {admin_token}"})
     assert r.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Commands missed while the stream was down
+# ---------------------------------------------------------------------------
+
+class _Request:
+    """As much of a request as the event stream needs."""
+
+    def __init__(self, token, last_event_id=None):
+        self.headers = {"Authorization": f"Bearer {token}"}
+        if last_event_id is not None:
+            self.headers["Last-Event-ID"] = str(last_event_id)
+        self.cookies = {}
+
+    async def is_disconnected(self):
+        return False
+
+
+async def _open(sid, token, last_event_id=None):
+    import nocturne_api.routes_connect as rc
+    stream = (await rc.session_events(sid, _Request(token, last_event_id))).body_iterator
+    assert (await anext(stream)).startswith(": connected")
+    return stream
+
+
+def _parse(chunk):
+    fields = dict(line.split(": ", 1) for line in chunk.strip().splitlines())
+    return int(fields["id"]), json.loads(fields["data"]) if "data" in fields else None
+
+
+async def test_commands_sent_during_a_reconnection_arrive(client, user_token):
+    sid = (await _register(client, user_token))["id"]
+    first = await _open(sid, user_token)
+    start, nothing = _parse(await anext(first))
+    assert nothing is None
+    await first.aclose()
+
+    # The stream has just ended: still online, and the command waits.
+    listed = (await client.get("/connect/sessions", headers={"Authorization": f"Bearer {user_token}"})).json()["sessions"]
+    assert next(s for s in listed if s["id"] == sid)["online"] is True
+    assert (await _cmd(client, user_token, sid, "addToQueue", {"trackIds": ["a"]})).status_code == 202
+
+    again = await _open(sid, user_token)
+    number, event = _parse(await anext(again))
+    assert number > start and event["payload"] == {"trackIds": ["a"]}
+    await again.aclose()
+
+    # Once received it is not sent again, whether the device says so or not.
+    third = await _open(sid, user_token, number)
+    assert _parse(await anext(third))[1] is None
+    await third.aclose()
+    fourth = await _open(sid, user_token)
+    assert _parse(await anext(fourth))[1] is None
+    await fourth.aclose()
+
+
+async def test_a_command_lost_in_a_dead_stream_is_sent_again(client, user_token):
+    """The phone changed network: the server had not noticed yet when it wrote to the old stream."""
+    sid = (await _register(client, user_token))["id"]
+    dead = await _open(sid, user_token)
+    seen, _ = _parse(await anext(dead))
+    assert (await _cmd(client, user_token, sid, "next")).status_code == 202
+
+    alive = await _open(sid, user_token, seen)
+    assert _parse(await anext(alive))[1]["kind"] == "next"
+    await alive.aclose()
+    await dead.aclose()
+
+
+async def test_a_device_that_does_not_return_is_offline(client, user_token, monkeypatch):
+    import nocturne_api.routes_connect as rc
+    sid = (await _register(client, user_token))["id"]
+    stream = await _open(sid, user_token)
+    await stream.aclose()
+    monkeypatch.setattr(rc, "GRACE_SECONDS", 0)
+    r = await _cmd(client, user_token, sid, "pause")
+    assert r.status_code == 409 and r.json()["code"] == "offline"
+
+
+async def test_old_commands_are_not_sent(client, user_token, monkeypatch):
+    import nocturne_api.routes_connect as rc
+    sid = (await _register(client, user_token))["id"]
+    await (await _open(sid, user_token)).aclose()
+    assert (await _cmd(client, user_token, sid, "pause")).status_code == 202
+    monkeypatch.setattr(rc, "REPLAY_SECONDS", -1)
+    late = await _open(sid, user_token)
+    assert _parse(await anext(late))[1] is None
+    await late.aclose()

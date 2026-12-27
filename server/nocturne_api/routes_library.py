@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 from datetime import datetime, timezone
 
 from .auth import require_user
@@ -18,7 +18,7 @@ from .mapping import track_to_wire, tracks_to_wire, album_to_wire, albums_to_wir
 from .ids import artist_entity, ensure_many
 from .db import connect
 from .names import fold
-from . import catalog
+from . import catalog, sound
 
 from .artist_images import get_artist_image
 
@@ -127,18 +127,41 @@ def list_liked_tracks(
     return {"items": tracks, "offset": offset, "limit": limit, "total": total}
 
 
+SongSort = Literal["title", "added", "plays", "energy"]
+
+
+def _ordered_songs(conn, sort: str, user_id: str) -> list[str]:
+    """Every song: the newest first, what this account plays most, or the liveliest. Ties by title."""
+    if sort == "added":
+        return [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY added_at DESC, title COLLATE NOCASE, rowid")]
+    ids = [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY title COLLATE NOCASE, rowid")]
+    if sort == "plays":
+        with connect() as own:
+            plays = dict(own.execute("SELECT track_id, COUNT(*) FROM v1_plays WHERE user_id=? GROUP BY track_id", (user_id,)).fetchall())
+        return sorted(ids, key=lambda t: -plays.get(t, 0))
+    known = sound.current().wire
+    return sorted(ids, key=lambda t: -known.get(t, {}).get("energy", -1))
+
+
 @router.get("/library/songs")
 def list_all_songs(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=BULK_LIMIT),
     genre: Optional[str] = Query(None, max_length=100),
+    sort: SongSort = Query("title"),
     account: dict = Depends(require_user),
 ):
-    """All songs in the library (not just liked) — alphabetical by title."""
+    """All songs in the library (not just liked) — alphabetical by title unless `sort` says otherwise."""
     liked_set = _liked_set(account["id"])
     conn = nova_db.connect()
     try:
-        if genre:
+        if sort != "title":
+            ids = _ordered_songs(conn, sort, account["id"])
+            if genre:
+                songs, wanted = catalog.current().songs, genre.casefold()
+                ids = [t for t in ids if t in songs and any(g.casefold() == wanted for g in songs[t].genres)]
+            total, rows = len(ids), _rows_of(ids[offset : offset + limit])
+        elif genre:
             cat = catalog.current()
             wanted = genre.casefold()
             ids = [r["id"] for r in conn.execute("SELECT id FROM tracks ORDER BY title COLLATE NOCASE, rowid")]
@@ -187,6 +210,18 @@ def list_genres(account: dict = Depends(require_user)):
     ordered = sorted(cat.genres.items(), key=lambda x: (-x[1], fold(x[0]), x[0]))
     artwork = _genre_artwork(cat, [name for name, _ in ordered])
     return {"items": [{"name": name, "trackCount": n, "artwork": artwork[name]} for name, n in ordered]}
+
+
+class TrackIdsBody(BaseModel):
+    trackIds: list[str] = Field(max_length=500)
+
+
+@router.post("/library/tracks/lookup")
+async def lookup_tracks(body: TrackIdsBody, account: dict = Depends(require_user)):
+    """Up-to-date data (fresh cover links included) of songs the app already knows, e.g. a queue saved days ago."""
+    ids = list(dict.fromkeys(body.trackIds))
+    rows = nova_db.get_tracks_by_ids(ids)
+    return {"items": tracks_to_wire([rows[i] for i in ids if i in rows], _liked_set(account["id"]))}
 
 
 @router.get("/library/tracks/{track_id}")

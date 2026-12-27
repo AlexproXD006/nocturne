@@ -5,11 +5,13 @@ import { pulseReader, readPulse } from '../player/pulse'
 import { prefersReducedMotion } from '../store/settings'
 import { useNowTrack } from '../hooks/useNowPlaying'
 import { pickImage } from '../lib/url'
-import { CG_LOOK, resolveScheme, scrimFor, WALLPAPER_LUM, wallpaperCss, type WallpaperId } from '../lib/clearGlass'
+import { CG_LOOK, isClearTheme, resolveScheme, resolveSolid, scrimFor, WALLPAPER_LUM, wallpaperCss, type WallpaperId } from '../lib/clearGlass'
+import { washFor } from '../lib/glass27/look'
 import { cachedPalette, extractPalette } from '../lib/color'
 import { useClearEnv } from '../hooks/useClearGlass'
 import { useSettings } from '../store/settings'
 import { cx } from './common'
+import { Glass27Stage } from './Glass27Stage'
 
 /** Keeps the previous layer underneath while the new one fades in (max two layers). */
 function useLayers(key: string | undefined): string[] {
@@ -30,20 +32,43 @@ function useLayers(key: string | undefined): string[] {
  * Renders nothing when the OS draws the backdrop (Electron acrylic / mica / vibrancy) or in solid mode.
  */
 export const ClearBackdrop = memo(function ClearBackdrop(): ReactNode {
-  const active = useSettings((s) => s.theme === 'clear')
+  const active = useSettings((s) => isClearTheme(s.theme))
+  const real = useSettings((s) => s.theme === 'glass27')
+  const solid = useSettings((s) => s.clear.reduceTransparency)
+  const env = useClearEnv()
+  const [failed, setFailed] = useState(false)
   const wallpaper = useSettings((s) => s.clear.wallpaper)
   if (!active) return null
+  if (real && !failed && !resolveSolid({ reduceTransparency: solid }, env)) return <Glass27 wallpaper={wallpaper} onFail={() => setFailed(true)} />
   return <Layer wallpaper={wallpaper} />
 })
 
-function Layer({ wallpaper }: { wallpaper: string }): ReactNode {
+/** Glass27: the panes are drawn too, with the wallpaper bent and frosted by each. */
+function Glass27({ wallpaper, onFail }: { wallpaper: WallpaperId; onFail: () => void }): ReactNode {
+  const artwork = useNowTrack()?.artwork
+  const src = wallpaper === 'cover' ? pickImage(artwork, 640) : undefined
+  const small = wallpaper === 'cover' ? pickImage(artwork, 160) : undefined
+  const clear = useSettings((s) => s.clear)
+  const reduced = prefersReducedMotion(useSettings((s) => s.motion))
+  const { systemDark } = useClearEnv()
+  const scheme = resolveScheme(clear.scheme, systemDark)
+  const lum = Math.min(1, useWallLum(small, wallpaper === 'cover' ? 'lilac' : wallpaper) + (clear.beatGlow ? 0.06 : 0))
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      <Glass27Stage cover={src} wallpaper={wallpaper} scheme={scheme} wash={washFor(lum, scheme, clear.transparency / 100)} reduced={reduced} onFail={onFail} />
+      <BeatGlow />
+    </div>
+  )
+}
+
+function Layer({ wallpaper }: { wallpaper: WallpaperId }): ReactNode {
   const artwork = useNowTrack()?.artwork
   const src = pickImage(artwork, 160)
   const useCover = wallpaper === 'cover' && Boolean(src)
   const layers = useLayers(useCover ? src : undefined)
   // Without a cover (or a non-cover choice) the built-in wallpaper shows; "cover" falls back to the lilac haze (grey ribbons read as "off").
-  const css = wallpaperCss(wallpaper === 'cover' ? 'lilac' : (wallpaper as Parameters<typeof wallpaperCss>[0]))
-  const veil = useVeil(useCover ? src : undefined, wallpaper === 'cover' ? 'lilac' : (wallpaper as Exclude<WallpaperId, 'cover'>))
+  const css = wallpaperCss(wallpaper === 'cover' ? 'lilac' : wallpaper)
+  const veil = useVeil(useCover ? src : undefined, wallpaper === 'cover' ? 'lilac' : wallpaper)
   return (
     <div aria-hidden data-testid="clear-backdrop" data-wallpaper={useCover ? 'cover' : wallpaper} className="cg-wp pointer-events-none fixed inset-0 -z-10 overflow-hidden">
       {!useCover && <div className="cg-wp-fill absolute inset-0" style={{ background: css ?? undefined }} />}

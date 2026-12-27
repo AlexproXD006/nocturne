@@ -5,7 +5,7 @@
  *  - Web Audio graph: decks -> master gain -> 10-band equalizer (bypassed when off) -> analyser -> output.
  *    The analyser drives the visualizer. Requires CORS on the stream (the Nocturne server sends it); if a
  *    server doesn't, we transparently fall back to plain playback (no equalizer, no visualizer).
- *  - iOS silences Web Audio when the screen locks or Safari leaves the front, but not an <audio> of its own:
+ *  - iOS silences Web Audio when the screen locks or the app leaves the front, but not an <audio> of its own:
  *    in `direct` mode one element plays every track (iOS may not let another one start by itself) and the graph only
  *    exists while an equalizer curve or the stem mixer need it.
  */
@@ -30,7 +30,7 @@ export interface EngineOptions {
   AudioContextCtor?: typeof AudioContext | null
   /** Short fades on play/pause avoid clicks. */
   microFadeSec?: number
-  /** Play straight from an <audio> element (iOS browsers): sound with the screen locked, no crossfade or analyser. */
+  /** Play straight from an <audio> element (iOS, browsers and app): sound with the screen locked, no crossfade or analyser. */
   direct?: boolean
 }
 
@@ -410,7 +410,7 @@ export class AudioEngine {
     this.mixerBus?.gain.setTargetAtTime(deck.level, this.ctx!.currentTime, 0.05)
   }
 
-  /** iOS browsers don't let a page set the volume: there every song sounds as it is, also through the graph. */
+  /** iOS doesn't let a page set the volume: there every song sounds as it is, also through the graph. */
   private levelFor(gainDb = 0): number {
     return this.direct ? 1 : 10 ** (gainDb / 20)
   }

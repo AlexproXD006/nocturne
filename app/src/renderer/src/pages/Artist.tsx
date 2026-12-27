@@ -8,7 +8,7 @@ import { loadArtistTracks } from '../lib/playAll'
 import { Shelf, type CardItem } from '../components/cards'
 import { ErrorState, SectionHeader, cx } from '../components/common'
 import { TrackList } from '../components/TrackList'
-import { HeroHeader, Page, PlayButtons, useTint } from './Page'
+import { HeroHeader, Page, PlayButtons } from './Page'
 import { PageSkeleton } from './Album'
 import { useT } from '../i18n'
 
@@ -20,7 +20,6 @@ export function ArtistPage({ id }: { id: string }): ReactNode {
     () => (artist?.artwork.length ? artist.artwork : artist?.image ? [{ url: artist.image, width: 1000 }] : []),
     [artist?.artwork, artist?.image]
   )
-  const tint = useTint(heroImages)
   const [expanded, setExpanded] = useState(false)
   const [bioOpen, setBioOpen] = useState(false)
   const context = useMemo(() => ({ type: 'artist' as const, id, name: artist?.name ?? '' }), [id, artist?.name])
@@ -52,7 +51,7 @@ export function ArtistPage({ id }: { id: string }): ReactNode {
   const longBio = (bio?.length ?? 0) > 280
 
   return (
-    <Page tint={tint}>
+    <Page>
       <HeroHeader
         images={heroImages}
         round
@@ -64,10 +63,10 @@ export function ArtistPage({ id }: { id: string }): ReactNode {
       {res.error && <ErrorState message={res.error} onRetry={res.reload} />}
 
       {artist.topTracks.length > 0 && (
-        <section className="mb-10 fade-up">
+        <section className="page-section">
           <SectionHeader title={tr('artist.popular')} />
           <TrackList tracks={popular} context={context} header={false} />
-          <div className="mt-2 flex flex-wrap items-center gap-x-2">
+          <div className="mt-2 -ml-3 flex flex-wrap items-center gap-x-2">
             {artist.topTracks.length > 5 && (
               <button
                 type="button"
@@ -98,7 +97,7 @@ export function ArtistPage({ id }: { id: string }): ReactNode {
       )}
 
       {bio && (
-        <section className="mb-6 max-w-2xl fade-up">
+        <section className="page-section max-w-2xl">
           <SectionHeader title={tr('artist.about')} />
           <p className={cx('text-sm leading-relaxed whitespace-pre-line text-fg-muted', !bioOpen && 'line-clamp-4')}>{bio}</p>
           {longBio && (

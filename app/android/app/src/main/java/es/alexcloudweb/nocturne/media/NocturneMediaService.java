@@ -73,7 +73,7 @@ import org.json.JSONObject;
  * Like / Shuffle / Repeat buttons.
  */
 @OptIn(markerClass = UnstableApi.class)
-public final class NocturneMediaService extends MediaLibraryService {
+public final class NocturneMediaService extends MediaLibraryService implements ConnectLink.Player {
     private static final String TAG = "NocturneMedia";
 
     static final String ACTION_LIKE = "es.alexcloudweb.nocturne.media.LIKE";
@@ -123,6 +123,19 @@ public final class NocturneMediaService extends MediaLibraryService {
     private boolean externalQueuePending;
     private boolean shuffleOn;
     private String contextName = "";
+    /** What it plays from (type, id, name), as the app tells it. */
+    @Nullable private JSONObject context;
+    /** Which part of the queue each song belongs to, by uid. */
+    private final Map<String, PlayOrder.Entry> order = new HashMap<>();
+    /** The queue changed here while the screen was not in charge: it has to take it when it comes back. */
+    private boolean changedHere;
+    @Nullable private ConnectLink connect;
+    /** Song whose full data has been asked for, to show it in the other devices. */
+    private String askedTrack = "";
+    /** Commands that look songs up, in the order they came. */
+    private final java.util.concurrent.ExecutorService lookups = Executors.newSingleThreadExecutor();
+    /** The latest "play this" of another device; an older one still looking its songs up is dropped. */
+    private int playSeq;
     private final java.util.concurrent.atomic.AtomicLong uidCounter = new java.util.concurrent.atomic.AtomicLong();
 
     /** The 10-band equalizer (see EqAudioProcessor); fed by the plugin's setEq and by the persisted state. */
@@ -278,10 +291,13 @@ public final class NocturneMediaService extends MediaLibraryService {
             if (LyricsPref.get(this)) LyricsPref.set(this, false); // car lyric line retired
             reporter.flush();
             widgets = WidgetUpdater.get(this);
+            connect = ConnectLink.get(this);
+            connect.setPlayer(this);
             EventHub.attach(this);
             scheduleWidgets();
             networkWatch = NetMonitor.watch(this, online -> {
                 if (online) main.post(() -> {
+                    if (connect != null) connect.networkBack();
                     resume.networkBack();
                     scheduleResume();
                 });
@@ -325,6 +341,8 @@ public final class NocturneMediaService extends MediaLibraryService {
         persistSession();
         main.removeCallbacks(widgetPush);
         pushWidgets(true); // the widgets keep showing the last song, paused (play restores the session)
+        if (connect != null) connect.setPlayer(null);
+        connect = null;
         EventHub.detach(this);
         EventHub.dropPending();
         NetMonitor.unwatch(this, networkWatch);
@@ -345,6 +363,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             AppLog.e(TAG, "release failed", t);
         }
         cancelPrefetch();
+        lookups.shutdownNow();
         io.shutdown();
         super.onDestroy();
     }
@@ -354,9 +373,22 @@ public final class NocturneMediaService extends MediaLibraryService {
     // ---------------------------------------------------------------------------------------------
 
     /** Aligns the ExoPlayer playlist with the WebView's queue; keeps the current item playing when it is still there. */
-    void cmdSetQueue(List<MediaItem> itemsIn, Map<String, SongFacts> heard, int index, @Nullable Boolean play, long startMs, boolean reset) {
+    void cmdSetQueue(QueueIn in, int index, @Nullable Boolean play, long startMs, boolean reset) {
         ExoPlayer p = player;
+        List<MediaItem> itemsIn = in.items;
+        Map<String, SongFacts> heard = in.facts;
         if (p == null || itemsIn.isEmpty()) return;
+        if (changedHere && play == null) {
+            // A retouch of a queue that is no longer the one here: the screen takes this one first.
+            emitQueue();
+            return;
+        }
+        order.clear();
+        order.putAll(in.order);
+        context = in.context;
+        contextName = "";
+        changedHere = false;
+        p.setShuffleModeEnabled(false); // the order that comes is the one to play
         if (facts.size() > MAX_FACTS) facts.clear();
         facts.putAll(heard);
         final List<MediaItem> items = withOfflineArt(itemsIn);
@@ -384,6 +416,14 @@ public final class NocturneMediaService extends MediaLibraryService {
         startTicker();
         persistSession();
         scheduleWidgets();
+    }
+
+    /** A queue as the app sends it. */
+    static final class QueueIn {
+        final List<MediaItem> items = new ArrayList<>();
+        final Map<String, SongFacts> facts = new HashMap<>();
+        final Map<String, PlayOrder.Entry> order = new HashMap<>();
+        @Nullable JSONObject context;
     }
 
     void cmdPlay() {
@@ -424,8 +464,10 @@ public final class NocturneMediaService extends MediaLibraryService {
         if (rp == null) return;
         if (o == null || !o.optBoolean("active", false)) {
             rp.clearRemote();
+            tellConnect();
             return;
         }
+        if (connect != null) connect.playing(true); // keeps in touch with the device it controls
         resume.cancel();
         JSONObject t = o.optJSONObject("track");
         String name = o.optString("deviceName", "");
@@ -615,6 +657,12 @@ public final class NocturneMediaService extends MediaLibraryService {
                 if (json != null) o.put("track", new JSONObject(json));
                 SongFacts heard = factsOf(it);
                 if (heard != null) o.put("mix", heard.toMix());
+                PlayOrder.Entry part = order.get(it.mediaId);
+                if (part != null) {
+                    if (part.queued) o.put("queued", true);
+                    if (part.autoplay) o.put("autoplay", true);
+                    if (part.place >= 0) o.put("place", part.place);
+                }
                 items.put(o);
             }
             return new JSONObject()
@@ -624,7 +672,8 @@ public final class NocturneMediaService extends MediaLibraryService {
                 .put("playing", p.getPlayWhenReady())
                 .put("repeat", repeatName(p.getRepeatMode()))
                 .put("shuffle", shuffleOn)
-                .put("contextName", contextName);
+                .put("contextName", contextName)
+                .put("context", context == null ? JSONObject.NULL : context);
         } catch (JSONException e) {
             return null;
         }
@@ -673,6 +722,14 @@ public final class NocturneMediaService extends MediaLibraryService {
         for (SessionStore.Entry e : r.entries) if (e.facts != null) facts.put(e.trackId, e.facts);
     }
 
+    private void restoreOrder(SessionStore.Restored r) {
+        contextName = r.contextName;
+        context = r.context;
+        shuffleOn = r.shuffle;
+        order.clear();
+        for (SessionStore.Entry e : r.entries) order.put(e.uid, e.order);
+    }
+
     private void restoreSession(ExoPlayer p) {
         try {
             SessionStore.Restored r = SessionStore.parse(SessionStore.load(this));
@@ -681,8 +738,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             List<MediaItem> items = itemsOf(r, json);
             trackJson.putAll(json);
             rememberFacts(r);
-            contextName = r.contextName;
-            shuffleOn = r.shuffle;
+            restoreOrder(r);
             p.setRepeatMode("one".equals(r.repeat) ? Player.REPEAT_MODE_ONE : "all".equals(r.repeat) ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF);
             p.setMediaItems(items, r.index, r.positionMs);
             p.setPlayWhenReady(false);
@@ -756,6 +812,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             main.removeCallbacks(lyricTick);
             loadLyricsForCurrent();
             onTrackStarted(item);
+            tellConnect();
             refreshButtons();
             scheduleWidgets();
             try {
@@ -770,6 +827,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 persistSession();
                 scheduleWidgets();
+                tellConnect();
             }
             if (externalQueuePending && reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 externalQueuePending = false;
@@ -782,6 +840,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             if (reason != Player.DISCONTINUITY_REASON_SEEK) return;
             if (mixer != null && oldPosition.mediaItemIndex == newPosition.mediaItemIndex) mixer.cancel();
             emitPosition();
+            tellConnect();
         }
 
         @Override
@@ -794,6 +853,7 @@ public final class NocturneMediaService extends MediaLibraryService {
         public void onRepeatModeChanged(int repeatMode) {
             refreshButtons();
             persistSession();
+            tellConnect();
         }
 
         @Override
@@ -950,6 +1010,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             return new JSONObject()
                 .put("uid", cur.mediaId)
                 .put("count", p.getMediaItemCount())
+                .put("changed", changedHere)
                 .put("status", statusOf(p))
                 .put("position", Math.max(0, p.getCurrentPosition()) / 1000.0)
                 .put("duration", durationMsOf(p) / 1000.0);
@@ -961,6 +1022,7 @@ public final class NocturneMediaService extends MediaLibraryService {
     private void emitState() {
         ExoPlayer p = player;
         if (p == null) return;
+        tellConnect();
         String s = statusOf(p);
         if (s.equals(lastStatus)) return;
         lastStatus = s;
@@ -1009,6 +1071,7 @@ public final class NocturneMediaService extends MediaLibraryService {
         if (d != C.TIME_UNSET && d > 0) listen.setDuration(d);
         listen.tick(pos, p.isPlaying());
         if (mixer != null) mixer.tick();
+        if (connect != null) connect.tick();
         if (p.isPlaying() && pos > 3000) errorStreak = 0;
         emitPosition();
         if (System.currentTimeMillis() - lastPersistAt >= PERSIST_MS) persistSession();
@@ -1547,6 +1610,8 @@ public final class NocturneMediaService extends MediaLibraryService {
             trackJson.putAll(json);
             facts.putAll(heard);
             contextName = ctxName;
+            context = null;
+            order.clear();
             externalQueuePending = true;
         });
         return new MediaSession.MediaItemsWithStartPosition(out, start, C.TIME_UNSET);
@@ -1713,8 +1778,7 @@ public final class NocturneMediaService extends MediaLibraryService {
             main.post(() -> {
                 trackJson.putAll(json);
                 rememberFacts(r);
-                contextName = r.contextName;
-                shuffleOn = r.shuffle;
+                restoreOrder(r);
             });
             return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(items, r.index, r.positionMs));
         }
@@ -1732,26 +1796,341 @@ public final class NocturneMediaService extends MediaLibraryService {
             if (ACTION_LIKE.equals(action)) {
                 toggleLike();
             } else if (ACTION_SHUFFLE.equals(action)) {
-                if (EventHub.hasSink()) {
-                    emitCommand("shuffle");
-                } else {
-                    // No WebView to own the order: let ExoPlayer shuffle what is left.
-                    shuffleOn = !shuffleOn;
-                    p.setShuffleModeEnabled(shuffleOn);
-                    refreshButtons();
-                }
+                if (EventHub.hasSink()) emitCommand("shuffle");
+                else shuffleHere(!shuffleOn); // no WebView to own the order
             } else if (ACTION_REPEAT.equals(action)) {
                 if (EventHub.hasSink()) {
                     emitCommand("repeat");
                 } else {
                     int m = p.getRepeatMode();
                     p.setRepeatMode(m == Player.REPEAT_MODE_OFF ? Player.REPEAT_MODE_ALL : m == Player.REPEAT_MODE_ALL ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+                    changedHere = true;
                 }
             } else {
                 return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
             }
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Nocturne Connect while the app is not on screen
+    // ---------------------------------------------------------------------------------------------
+
+    private static final int UP_NEXT = 50;
+    private static final int LOOKUP_BATCH = 500;
+    /** Songs asked for one by one: the streamed ones, or all of them on a server without the lookup. */
+    private static final int MAX_SINGLES = 50;
+    /** Waits before asking again when the network fails: what was asked for must not get lost in a cut. */
+    private static final long[] LOOKUP_RETRY_MS = {1000, 3000, 8000, 15_000};
+
+    private void tellConnect() {
+        ConnectLink c = connect;
+        ExoPlayer p = player;
+        if (c == null || p == null) return;
+        boolean sounding = p.getPlayWhenReady() && p.getMediaItemCount() > 0 && p.getPlaybackState() != Player.STATE_ENDED;
+        c.playing(sounding || (remotePlayer != null && remotePlayer.isRemote()));
+        c.changed();
+    }
+
+    /** The screen has taken what changed here. */
+    void screenUpToDate() {
+        changedHere = false;
+    }
+
+    private PlayOrder orderNow(ExoPlayer p) {
+        List<PlayOrder.Entry> entries = new ArrayList<>();
+        for (int i = 0; i < p.getMediaItemCount(); i++) {
+            String uid = p.getMediaItemAt(i).mediaId;
+            PlayOrder.Entry e = order.get(uid);
+            entries.add(e == null ? new PlayOrder.Entry(uid, false, false, -1) : e);
+        }
+        return new PlayOrder(entries, p.getCurrentMediaItemIndex());
+    }
+
+    @Nullable
+    @Override
+    public JSONObject connectState() {
+        ExoPlayer p = player;
+        ConnectLink c = connect;
+        MediaItem cur = p == null ? null : p.getCurrentMediaItem();
+        if (cur == null || c == null) return null;
+        JSONArray queued = new JSONArray();
+        JSONArray upNext = new JSONArray();
+        PlayOrder now = orderNow(p);
+        int queuedEnd = now.insertAt(false);
+        for (int i = now.index + 1; i < now.entries.size() && upNext.length() < UP_NEXT; i++) {
+            if (i < queuedEnd) {
+                if (queued.length() < UP_NEXT) queued.put(trackIdOf(p.getMediaItemAt(i)));
+            } else if (!now.entries.get(i).autoplay) {
+                upNext.put(trackIdOf(p.getMediaItemAt(i)));
+            }
+        }
+        try {
+            JSONObject from = context != null ? context : contextName.isEmpty() ? null : new JSONObject().put("type", "tracks").put("name", contextName);
+            String status = statusOf(p);
+            return new JSONObject()
+                .put("status", "ended".equals(status) ? "paused" : status)
+                .put("track", wireTrack(cur))
+                .put("position", Math.round(Math.max(0, p.getCurrentPosition()) / 1000.0))
+                .put("duration", Math.round(durationMsOf(p) / 1000.0))
+                .put("shuffle", shuffleOn)
+                .put("repeat", repeatName(p.getRepeatMode()))
+                .put("volume", c.volume())
+                .put("muted", c.muted())
+                .put("queueLength", p.getMediaItemCount())
+                .put("context", from == null ? JSONObject.NULL : from)
+                .put("upNext", upNext)
+                .put("userQueue", queued);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** The song as the server describes it; what the queue knows of it until that comes. */
+    private JSONObject wireTrack(MediaItem item) throws JSONException {
+        String full = trackJson.get(item.mediaId);
+        if (full != null) return new JSONObject(full);
+        final String id = trackIdOf(item);
+        final Library lib = library;
+        if (lib != null && !id.equals(askedTrack)) {
+            askedTrack = id;
+            io.execute(() -> {
+                try {
+                    TrackInfo t = lib.track(id);
+                    if (t != null) main.post(() -> {
+                        trackJson.put(item.mediaId, t.json);
+                        tellConnect();
+                    });
+                } catch (IOException | RuntimeException e) {
+                    AppLog.w(TAG, "song data not available: " + e.getClass().getSimpleName());
+                }
+            });
+        }
+        MediaMetadata m = item.mediaMetadata;
+        JSONArray artists = new JSONArray();
+        if (m.artist != null) for (String name : m.artist.toString().split(", ")) artists.put(new JSONObject().put("id", "").put("name", name));
+        JSONArray artwork = new JSONArray();
+        if (m.artworkUri != null) artwork.put(new JSONObject().put("url", m.artworkUri.toString()));
+        return new JSONObject()
+            .put("id", id)
+            .put("title", m.title == null ? "" : m.title.toString())
+            .put("artists", artists)
+            .put("album", m.albumTitle == null ? JSONObject.NULL : new JSONObject().put("id", "").put("title", m.albumTitle.toString()))
+            .put("duration", m.durationMs == null ? 0 : m.durationMs / 1000.0)
+            .put("artwork", artwork);
+    }
+
+    /** A command of another device, with nobody at the screen to obey it. */
+    @Override
+    public void connectCommand(String kind, JSONObject payload) {
+        ExoPlayer p = player;
+        if (p == null) return;
+        switch (kind) {
+            case "play":
+                cmdPlay();
+                break;
+            case "pause":
+                cmdPause();
+                break;
+            case "toggle":
+                if (p.getPlayWhenReady() && p.getPlaybackState() != Player.STATE_ENDED) cmdPause();
+                else cmdPlay();
+                break;
+            case "next":
+                if (p.hasNextMediaItem()) {
+                    p.seekToNextMediaItem();
+                    cmdPlay();
+                }
+                break;
+            case "previous":
+                p.seekToPrevious();
+                if (p.getCurrentPosition() == 0) cmdPlay();
+                break;
+            case "stop":
+                cmdStop();
+                break;
+            case "seek":
+                cmdSeek(payload.optDouble("position", 0));
+                break;
+            case "setShuffle":
+                shuffleHere(payload.optBoolean("on", false));
+                break;
+            case "setRepeat":
+                cmdSetRepeat(payload.optString("mode", "off"));
+                changedHere = true;
+                emitQueue();
+                break;
+            case "setVolume":
+                if (connect != null) {
+                    connect.remoteVolume(payload.optDouble("volume", connect.volume()), payload.optBoolean("muted", !payload.has("volume") && connect.muted()));
+                    cmdSetVolume(connect.muted() ? 0 : connect.volume());
+                }
+                break;
+            case "addToQueue":
+            case "playNext":
+                addHere(idsOf(payload), "playNext".equals(kind));
+                break;
+            case "playContext":
+                playHere(idsOf(payload), payload);
+                break;
+            default:
+        }
+    }
+
+    private static List<String> idsOf(JSONObject payload) {
+        List<String> ids = new ArrayList<>();
+        JSONArray arr = payload.optJSONArray("trackIds");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            String id = arr.optString(i, "");
+            if (!id.isEmpty()) ids.add(id);
+        }
+        return ids;
+    }
+
+    /** Current data of songs, by id; the ones that no longer exist are missing. Uses the network. */
+    private Map<String, TrackInfo> lookUp(List<String> ids) throws IOException {
+        Library lib = library;
+        if (lib == null) throw new IOException("not ready");
+        Map<String, TrackInfo> found = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += LOOKUP_BATCH) {
+            try {
+                for (TrackInfo t : lib.lookUp(ids.subList(i, Math.min(ids.size(), i + LOOKUP_BATCH)))) found.put(t.id, t);
+            } catch (NocturneApi.HttpException e) {
+                if (e.status != 404 && e.status != 405) throw e;
+                break; // an older server
+            }
+        }
+        int singles = 0;
+        for (String id : ids) {
+            if (found.containsKey(id)) continue;
+            if (++singles > MAX_SINGLES) break;
+            try {
+                TrackInfo t = lib.track(id);
+                if (t != null) found.put(id, t);
+            } catch (NocturneApi.HttpException e) {
+                AppLog.w(TAG, "song not found");
+            }
+        }
+        return found;
+    }
+
+    private Map<String, TrackInfo> lookUpPatiently(List<String> ids) throws IOException {
+        for (int i = 0; ; i++) {
+            try {
+                return lookUp(ids);
+            } catch (NocturneApi.HttpException | NocturneApi.AuthException e) {
+                throw e;
+            } catch (IOException e) {
+                if (i >= LOOKUP_RETRY_MS.length) throw e;
+                try {
+                    Thread.sleep(LOOKUP_RETRY_MS[i]);
+                } catch (InterruptedException stop) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** Looks the songs up and hands them, in order, to the main thread. */
+    private void withTracks(List<String> ids, java.util.function.Consumer<List<TrackInfo>> then) {
+        if (ids.isEmpty()) return;
+        lookups.execute(() -> {
+            try {
+                Map<String, TrackInfo> found = lookUpPatiently(ids);
+                List<TrackInfo> tracks = new ArrayList<>();
+                for (String id : ids) tracks.add(found.get(id));
+                main.post(() -> {
+                    if (player != null) then.accept(tracks);
+                });
+            } catch (IOException | RuntimeException e) {
+                AppLog.w(TAG, "songs from another device not loaded: " + e.getClass().getSimpleName());
+            }
+        });
+    }
+
+    private MediaItem remember(TrackInfo t, boolean queued) {
+        MediaItem item = queueItem(t);
+        trackJson.put(item.mediaId, t.json);
+        order.put(item.mediaId, new PlayOrder.Entry(item.mediaId, queued, false, -1));
+        try {
+            SongFacts f = SongFacts.fromTrack(new JSONObject(t.json));
+            if (f != null) facts.put(t.id, f);
+        } catch (JSONException ignored) {
+            /* plays without it */
+        }
+        return item;
+    }
+
+    private void addHere(List<String> ids, boolean next) {
+        withTracks(ids, tracks -> {
+            ExoPlayer p = player;
+            boolean empty = p.getMediaItemCount() == 0;
+            List<MediaItem> items = new ArrayList<>();
+            for (TrackInfo t : tracks) if (t != null) items.add(remember(t, !empty));
+            if (items.isEmpty()) return;
+            p.addMediaItems(empty ? 0 : orderNow(p).insertAt(next), items);
+            queueChangedHere();
+            if (empty) cmdPlay();
+        });
+    }
+
+    private void playHere(List<String> ids, JSONObject payload) {
+        final int seq = ++playSeq;
+        withTracks(ids, tracks -> {
+            if (seq != playSeq) return; // something else was asked for meanwhile
+            ExoPlayer p = player;
+            int wanted = payload.optInt("startIndex", 0);
+            int start = 0;
+            List<TrackInfo> found = new ArrayList<>();
+            for (int i = 0; i < tracks.size(); i++) {
+                if (i == wanted) start = found.size();
+                if (tracks.get(i) != null) found.add(tracks.get(i));
+            }
+            if (found.isEmpty()) return;
+            start = Math.min(start, found.size() - 1);
+            finishListen();
+            trackJson.clear();
+            order.clear();
+            context = payload.optJSONObject("context");
+            contextName = "";
+            shuffleOn = payload.optBoolean("shuffle", shuffleOn);
+            List<MediaItem> items = new ArrayList<>();
+            for (TrackInfo t : found) items.add(remember(t, false));
+            p.setShuffleModeEnabled(false);
+            p.setMediaItems(items, start, 0);
+            if (shuffleOn) applyOrder(p, orderNow(p).shuffled(true, new java.util.Random()));
+            queueChangedHere();
+            cmdPlay();
+        });
+    }
+
+    private void shuffleHere(boolean on) {
+        ExoPlayer p = player;
+        if (p == null || on == shuffleOn) return;
+        shuffleOn = on;
+        if (p.getMediaItemCount() > 0) applyOrder(p, orderNow(p).shuffled(on, new java.util.Random()));
+        queueChangedHere();
+    }
+
+    /** Puts the queue in another order without interrupting the song. */
+    private void applyOrder(ExoPlayer p, PlayOrder wanted) {
+        Map<String, MediaItem> byUid = new HashMap<>();
+        for (int i = 0; i < p.getMediaItemCount(); i++) byUid.put(p.getMediaItemAt(i).mediaId, p.getMediaItemAt(i));
+        List<MediaItem> items = new ArrayList<>();
+        for (PlayOrder.Entry e : wanted.entries) {
+            items.add(byUid.get(e.uid));
+            order.put(e.uid, e);
+        }
+        alignAround(p, items, wanted.index);
+    }
+
+    private void queueChangedHere() {
+        changedHere = true;
+        refreshButtons();
+        persistSession();
+        emitQueue();
+        tellConnect();
     }
 
     private void emitCommand(String kind) {

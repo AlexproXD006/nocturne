@@ -10,6 +10,7 @@ python-multipart==0.0.24
 pydantic==2.12.5
 python-dotenv==1.2.2
 requests==2.33.1
+httpx==0.28.1
 
 # Library, tags and downloads (yt-dlp also needs the ffmpeg binary)
 mutagen==1.47.0

@@ -1214,9 +1214,18 @@ async def delete_user(user_id: str, account: dict = Depends(require_admin)):
     revoke_all_user_families(user_id)
     with connect() as conn:
         conn.execute("DELETE FROM v1_accounts WHERE id=?", (user_id,))
-        conn.execute("DELETE FROM v1_subsonic_queue WHERE user_id=?", (user_id,))
+        # Everything about the person, and what lets anybody in. Their playlists stay, no longer public.
+        for table in ("v1_subsonic_queue", "v1_app_passwords", "v1_refresh_tokens", "v1_token_families", "v1_password_resets",
+                      "v1_connect_sessions", "v1_plays", "v1_likes", "v1_mixes", "v1_eq_state", "v1_eq_presets",
+                      "v1_spotify_tokens", "v1_spotify_imports", "v1_listenbrainz", "v1_listenbrainz_queue",
+                      "v1_diagnostics", "v1_stems_usage", "v1_yt_usage"):
+            conn.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
+        conn.execute("DELETE FROM v1_playlist_shares WHERE playlist_id IN (SELECT playlist_id FROM v1_playlist_meta WHERE owner_id=?)",
+                     (user_id,))
     from ..smart_playlists import delete_all as delete_smart_playlists
     delete_smart_playlists(user_id)
+    from ..social import forget_account
+    forget_account(user_id)
     from ..avatars import remove_file
     remove_file(target.get("avatar"))
     return Response(status_code=204)

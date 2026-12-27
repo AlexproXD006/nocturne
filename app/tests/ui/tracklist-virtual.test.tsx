@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { TrackList } from '@/components/TrackList'
+import { TRACK_ROW_H, TrackList } from '@/components/TrackList'
 import { tracks } from '../helpers/fixtures'
 
 const h = vi.hoisted(() => ({
@@ -65,7 +65,7 @@ function renderInScroller(ui: React.ReactElement): (top: number) => Promise<void
   return async (top) => {
     scroller.scrollTop = top
     fireEvent.scroll(scroller)
-    const first = Math.max(0, Math.floor(top / 56) - 10)
+    const first = Math.max(0, Math.floor(top / TRACK_ROW_H) - 10)
     await waitFor(() => expect(row(first + 10)).not.toBeNull())
   }
 }
@@ -89,7 +89,7 @@ describe('TrackList with 2,000 songs', () => {
 
   it('moves the window when scrolled', async () => {
     const scroll = renderInScroller(<TrackList tracks={list} context={ctx} />)
-    await scroll(1000 * 56)
+    await scroll(1000 * TRACK_ROW_H)
     expect(rows().length).toBeLessThan(60)
     expect(row(0)).toBeNull()
     expect(row(1000).getAttribute('aria-rowindex')).toBe('1002')
@@ -128,11 +128,11 @@ describe('TrackList with 2,000 songs', () => {
     const scroll = renderInScroller(<TrackList tracks={list} context={ctx} />)
     const first = row(2)
     act(() => first.focus())
-    await scroll(1000 * 56)
+    await scroll(1000 * TRACK_ROW_H)
     expect(row(2)).toBe(first)
     expect(document.activeElement).toBe(first)
     expect(first.style.position).toBe('absolute')
-    expect(first.style.top).toBe(`${2 * 56}px`)
+    expect(first.style.top).toBe(`${2 * TRACK_ROW_H}px`)
     await scroll(0)
     expect(row(2)).toBe(first)
     expect(first.style.position).toBe('')
@@ -145,7 +145,8 @@ describe('TrackList with 2,000 songs', () => {
     render(<TrackList tracks={list} context={ctx} onRemoveMany={onRemoveMany} />)
     await user.click(screen.getByRole('button', { name: 'Select' }))
     await user.click(screen.getByRole('button', { name: 'Select all' }))
-    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Remove from this playlist' }))
+    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'More actions' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove from this playlist' }))
     await user.click(await screen.findByRole('button', { name: 'Delete' }))
     const [items] = onRemoveMany.mock.calls[0] as unknown as [{ index: number }[]]
     expect(items).toHaveLength(2000)
@@ -158,7 +159,7 @@ describe('TrackList with 2,000 songs', () => {
     const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' }
     const source = row(2)
     fireEvent.dragStart(source, { dataTransfer })
-    await scroll(1000 * 56)
+    await scroll(1000 * TRACK_ROW_H)
     expect(row(2)).toBe(source)
     fireEvent.drop(row(1001), { dataTransfer })
     expect(onMove).toHaveBeenCalledWith(2, 1001)
@@ -220,13 +221,14 @@ describe('TrackList over a paged list', () => {
 })
 
 describe('columns', () => {
-  const template = (el: Element): string[] => el.className.split(' ').filter((c) => c.includes('grid-cols-'))
-
   it.each([true, false])('the header and the rows share one template (album column: %s)', (showAlbum) => {
     render(<TrackList tracks={tracks(3)} context={ctx} showAlbum={showAlbum} />)
     const [head] = screen.getAllByRole('row')
-    expect(template(head!)).toEqual(template(row(0)))
-    // From `md` the last column is not sized by its content, which differs between the two.
-    expect(template(head!).find((c) => c.startsWith('md:'))).not.toContain('auto')
+    // The template belongs to `.tl-row`, so neither may bring its own.
+    for (const el of [head!, row(0)]) {
+      expect(el).toHaveClass('tl-row')
+      expect(el.className).not.toContain('grid-cols-')
+      expect(el.querySelectorAll('.tl-album')).toHaveLength(showAlbum ? 1 : 0)
+    }
   })
 })

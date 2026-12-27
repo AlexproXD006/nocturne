@@ -8,7 +8,7 @@ import type { AlbumDetail } from '../api/types'
 import { ErrorState } from '../components/common'
 import { TrackList } from '../components/TrackList'
 import { formatTotal, plural } from '../lib/format'
-import { HeroHeader, Page, PlayButtons, useTint } from './Page'
+import { HeroHeader, Page, PlayButtons } from './Page'
 import { AddToPlaylistButton } from '../components/Playlists'
 import { DownloadButton } from '../components/DownloadButton'
 import { useT, type MessageKey } from '../i18n'
@@ -24,17 +24,17 @@ export function PageSkeleton({ round = false }: { round?: boolean }): ReactNode 
   const tr = useT()
   return (
     <div aria-busy="true" aria-label={tr('ui.loading')}>
-      <div className="flex flex-col items-center gap-6 pt-2 md:flex-row md:items-end">
-        <div className={`skeleton h-48 w-48 shrink-0 md:h-56 md:w-56 ${round ? 'rounded-full' : 'rounded-lg'}`} />
+      <div className="page-head bg-ink-850">
+        <div className={`skeleton head-cover ${round ? 'rounded-full' : 'rounded-[18px]'}`} />
         <div className="w-full max-w-md space-y-3">
-          <div className="skeleton mx-auto h-3 w-16 rounded md:mx-0" />
-          <div className="skeleton mx-auto h-10 w-3/4 rounded md:mx-0" />
-          <div className="skeleton mx-auto h-4 w-1/2 rounded md:mx-0" />
+          <div className="skeleton h-4 w-16 rounded max-md:mx-auto" />
+          <div className="skeleton h-10 w-3/4 rounded max-md:mx-auto" />
+          <div className="skeleton h-4 w-1/2 rounded max-md:mx-auto" />
         </div>
       </div>
-      <div className="mt-10 space-y-2">
+      <div className="mt-24 space-y-3">
         {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="skeleton h-12 rounded-lg" />
+          <div key={i} className="skeleton h-12 rounded-[14px]" />
         ))}
       </div>
     </div>
@@ -46,7 +46,6 @@ export function AlbumPage({ id }: { id: string }): ReactNode {
   const res = useResource<AlbumDetail>(`album:${id}`, (s) => collectionWithOffline('album', id, () => api.album(id, s)))
   const go = useNav((s) => s.go)
   const album = res.data
-  const tint = useTint(album?.artwork)
   const catalog = useCatalogEnabled()
   const context = useMemo(() => ({ type: 'album' as const, id, name: album?.title ?? '' }), [id, album?.title])
 
@@ -68,7 +67,7 @@ export function AlbumPage({ id }: { id: string }): ReactNode {
       {album.artists.map((a, i) => (
         <span key={a.id}>
           {i > 0 && ', '}
-          <button type="button" onClick={() => go({ name: 'artist', id: a.id })} className="font-semibold text-fg hover:underline">
+          <button type="button" onClick={() => go({ name: 'artist', id: a.id })} className="-my-2 py-2 font-semibold text-fg hover:underline">
             {a.name}
           </button>
         </span>
@@ -94,7 +93,7 @@ export function AlbumPage({ id }: { id: string }): ReactNode {
   )
 
   return (
-    <Page tint={tint}>
+    <Page>
       <HeroHeader images={album.artwork} kind={tr(KIND_LABEL[album.type ?? 'album'])} title={album.title} meta={<>{meta}{pills}</>} />
       <PlayButtons tracks={album.tracks} context={context}>
         <AddToPlaylistButton tracks={album.tracks} label={album.title} size="lg" />

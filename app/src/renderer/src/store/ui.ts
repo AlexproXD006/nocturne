@@ -23,12 +23,15 @@ interface UiState {
   videoOn: boolean
   /** The clip fills the whole screen. */
   videoFull: boolean
+  /** The list of keyboard shortcuts is open. */
+  shortcuts: boolean
   toasts: Toast[]
   togglePanel(panel: Exclude<SidePanel, null>): void
   closePanel(): void
   setFullscreen(on: boolean): void
   setVideoOn(on: boolean): void
   setVideoFull(on: boolean): void
+  setShortcuts(on: boolean): void
   toast(message: string, tone?: Toast['tone'], opts?: { action?: ToastAction }): void
   dismissToast(id: number): void
 }
@@ -40,6 +43,7 @@ export const useUi = create<UiState>((set, get) => ({
   fullscreen: false,
   videoOn: false,
   videoFull: false,
+  shortcuts: false,
   toasts: [],
   togglePanel(panel) {
     set({ panel: get().panel === panel ? null : panel })
@@ -52,6 +56,9 @@ export const useUi = create<UiState>((set, get) => ({
   },
   setVideoFull(on) {
     set({ videoFull: on })
+  },
+  setShortcuts(on) {
+    set({ shortcuts: on })
   },
   setFullscreen(on) {
     set({ fullscreen: on, videoFull: false })

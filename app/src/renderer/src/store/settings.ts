@@ -7,9 +7,18 @@ import { applyAdaptivePatch, DEFAULT_ADAPTIVE, sanitizeAdaptive, type AdaptiveSe
 export type { AdaptiveSettings } from '../lib/adaptive'
 export type { ClearGlassSettings } from '../lib/clearGlass'
 
-export type VisualizerStyle = 'aurora' | 'spectrum' | 'minimal'
+export type VisualizerStyle = 'none' | 'aurora' | 'spectrum' | 'minimal'
+
+export const VISUALIZERS: { id: VisualizerStyle; labelKey: MessageKey }[] = [
+  { id: 'none', labelKey: 'set.vis.none' },
+  { id: 'aurora', labelKey: 'set.vis.aurora' },
+  { id: 'spectrum', labelKey: 'set.vis.spectrum' },
+  { id: 'minimal', labelKey: 'set.vis.minimal' }
+]
 export type MotionPref = 'system' | 'reduced' | 'full'
 export type ThemeId =
+  | 'nocturne'
+  | 'glass27'
   | 'glass'
   | 'clear'
   | 'dark'
@@ -23,12 +32,14 @@ export type ThemeId =
   | 'catppuccin'
   | 'rosepine'
   | 'gruvbox'
-export type AccentPresetId = 'coral' | 'purple' | 'blue' | 'green' | 'pink' | 'amber' | 'teal' | 'iris'
+export type AccentPresetId = 'coral' | 'purple' | 'blue' | 'green' | 'pink' | 'amber' | 'teal' | 'iris' | 'moon'
 /** 'adaptive' follows the dominant color of the current track's artwork (the original behavior). */
 export type AccentId = 'adaptive' | AccentPresetId
 
 /** Selectable interface themes, in display order. */
 export const THEMES: { id: ThemeId; labelKey: MessageKey }[] = [
+  { id: 'nocturne', labelKey: 'theme.nocturne' },
+  { id: 'glass27', labelKey: 'theme.glass27' },
   { id: 'glass', labelKey: 'theme.glass' },
   { id: 'clear', labelKey: 'theme.clear' },
   { id: 'dark', labelKey: 'theme.dark' },
@@ -46,6 +57,7 @@ export const THEMES: { id: ThemeId; labelKey: MessageKey }[] = [
 
 /** Accent presets. `rgb` is a space-separated "R G B" string for --accent-rgb. */
 export const ACCENTS: Record<AccentPresetId, { labelKey: MessageKey; rgb: string }> = {
+  moon: { labelKey: 'accent.moon', rgb: '143 178 255' },
   coral: { labelKey: 'accent.coral', rgb: '255 122 92' },
   purple: { labelKey: 'accent.purple', rgb: '189 147 249' },
   blue: { labelKey: 'accent.blue', rgb: '122 162 247' },
@@ -91,13 +103,13 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   crossfade: 0,
-  visualizer: 'aurora',
+  visualizer: 'none',
   motion: 'system',
   lyrics: true,
   volume: 0.8,
   muted: false,
-  theme: 'glass',
-  accent: 'adaptive',
+  theme: 'nocturne',
+  accent: 'moon',
   adaptive: DEFAULT_ADAPTIVE,
   clear: DEFAULT_CLEAR,
   language: 'system',
@@ -109,25 +121,25 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 const KEY = 'nocturne.settings.v1'
-/** Set once the 1.1.0 default-theme migration has run (so a later explicit "Dark" choice sticks). */
-const THEME_MIGRATION_KEY = 'nocturne.theme-migrated.v110'
+/** Set once the 2.0 default look has been given to this device (a later choice of Midnight Glass sticks). */
+const LOOK_MIGRATION_KEY = 'nocturne.theme-migrated.v200'
 
 /**
- * 1.1.0 made "Midnight Glass" the default theme. A saved 'dark' (or missing) theme could only have been
- * the old default or an explicit pick we cannot tell apart, so it moves to 'glass' exactly once; every
- * other saved theme (Adaptive, OLED, Nord, …) is left alone. After the marker is written, choosing
- * Dark again is respected.
+ * 2.0 made "Nocturne" the default theme. A saved 'glass' was the old default or an explicit pick we cannot tell
+ * apart, so it moves exactly once, with what goes with it (accent, still background) unless something else had been chosen; every other saved
+ * theme is left alone. ('dark' too: 1.1.0 already moved those who had not chosen it.)
  */
 export function migrateTheme(s: Settings, alreadyMigrated: boolean): Settings {
-  return !alreadyMigrated && s.theme === 'dark' ? { ...s, theme: 'glass' } : s
+  if (alreadyMigrated || s.theme !== 'glass') return s
+  return { ...s, theme: 'nocturne', accent: s.accent === 'adaptive' ? 'moon' : s.accent, visualizer: s.visualizer === 'aurora' ? 'none' : s.visualizer }
 }
 
 function loadInitial(): Settings {
-  const loaded = sanitizeSettings(readJson<unknown>(KEY, {}))
-  const done = readJson<unknown>(THEME_MIGRATION_KEY, false) === true
-  if (done) return loaded
+  const saved = readJson<unknown>(KEY, null)
+  const loaded = sanitizeSettings(saved ?? {})
+  if (readJson<unknown>(LOOK_MIGRATION_KEY, false) === true) return loaded
   const next = migrateTheme(loaded, false)
-  writeJson(THEME_MIGRATION_KEY, true)
+  writeJson(LOOK_MIGRATION_KEY, true)
   if (next !== loaded) writeJson(KEY, next)
   return next
 }
@@ -138,7 +150,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d
   return {
     crossfade: Math.round(num(r.crossfade, 0, 12, DEFAULT_SETTINGS.crossfade)),
-    visualizer: r.visualizer === 'spectrum' || r.visualizer === 'minimal' || r.visualizer === 'aurora' ? r.visualizer : DEFAULT_SETTINGS.visualizer,
+    visualizer: VISUALIZERS.some((v) => v.id === r.visualizer) ? (r.visualizer as VisualizerStyle) : DEFAULT_SETTINGS.visualizer,
     motion: r.motion === 'reduced' || r.motion === 'full' || r.motion === 'system' ? r.motion : DEFAULT_SETTINGS.motion,
     lyrics: typeof r.lyrics === 'boolean' ? r.lyrics : DEFAULT_SETTINGS.lyrics,
     volume: num(r.volume, 0, 1, DEFAULT_SETTINGS.volume),

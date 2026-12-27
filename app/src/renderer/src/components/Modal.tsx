@@ -1,3 +1,4 @@
+import { useLiveGlass } from '../hooks/useLiveGlass'
 import { useT } from '../i18n'
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -80,6 +81,7 @@ export function Modal({ title, description, onClose, children, footer, dismissib
     }
   }
 
+  useLiveGlass(ref)
   return createPortal(
     <div
       className="g-scrim fixed inset-0 z-[110] flex items-end justify-center bg-black/65 p-0 backdrop-blur-sm sm:items-center sm:p-4"

@@ -5,6 +5,7 @@ import {
   Cast, Check, Laptop, Monitor, MonitorSpeaker, Pause, Pencil, Play, Radio,
   SkipBack, SkipForward, Smartphone, Speaker, X
 } from 'lucide-react'
+import { useLiveGlass } from '../hooks/useLiveGlass'
 import { autoDeviceName, platform, playback, useConnect } from '../services'
 import type { ConnectSession } from '../api/types'
 import { useSettings } from '../store/settings'
@@ -249,6 +250,7 @@ function Popover({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void
     }
   }, [anchor, onClose])
 
+  useLiveGlass(ref)
   return createPortal(
     <div
       ref={ref}

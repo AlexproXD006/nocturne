@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   api: {
     libraryPlaylists: vi.fn(),
     libraryGenres: vi.fn(),
+    librarySongs: vi.fn(async () => ({ items: [], offset: 0, limit: 50, total: 0 })),
     search: vi.fn(),
     playlist: vi.fn(),
     createPlaylist: vi.fn(),
@@ -111,7 +112,7 @@ async function created(): Promise<{ name: string; description?: string; rules: S
 }
 
 async function openLibrary(): Promise<void> {
-  render(<LibraryPage />)
+  render(<LibraryPage tab="playlists" />)
   await userEvent.click((await screen.findAllByRole('button', { name: /Smart playlist/ }))[0]!)
 }
 
@@ -506,14 +507,14 @@ describe('the page', () => {
 describe('around it', () => {
   it('has no tile without the capability', async () => {
     capable(false)
-    render(<LibraryPage />)
+    render(<LibraryPage tab="playlists" />)
     expect((await screen.findAllByRole('button', { name: /New playlist/ }))[0]).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Smart playlist/ })).toBeNull()
   })
 
   it('has the tile next to "New playlist" when there are lists', async () => {
     h.api.libraryPlaylists.mockResolvedValue(page([smart()]))
-    render(<LibraryPage />)
+    render(<LibraryPage tab="playlists" />)
     expect(await screen.findByRole('button', { name: /Fills itself/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Calm ones.*Smart playlist/ })).toBeInTheDocument()
   })

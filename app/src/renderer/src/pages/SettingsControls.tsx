@@ -5,7 +5,7 @@ import { cx } from '../components/common'
 
 export function Row({ label, hint, children, htmlFor }: { label: string; hint?: ReactNode; children?: ReactNode; htmlFor?: string }): ReactNode {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div className="set-row">
       <div className="min-w-0">
         <label htmlFor={htmlFor} className="block text-[15px] font-medium">
           {label}
@@ -17,25 +17,27 @@ export function Row({ label, hint, children, htmlFor }: { label: string; hint?: 
   )
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }): ReactNode {
+export function Toggle({ checked, onChange, label, id, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; /** For its `<label htmlFor>`. */ id?: string; disabled?: boolean }): ReactNode {
   return (
     <button
       type="button"
       role="switch"
+      id={id}
+      disabled={disabled}
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={cx(
         // The ::after extends the hit area to 44px tall without changing the look.
-        'relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 after:absolute after:-inset-2',
+        'relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 after:absolute after:-inset-2 disabled:opacity-40',
         checked ? 'bg-accent' : 'bg-white/15'
       )}
     >
       <span
         aria-hidden
         className={cx(
-          'absolute top-1 left-1 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ease-[var(--ease-out-soft)]',
-          checked && 'translate-x-5'
+          'absolute top-1 left-1 h-5 w-5 rounded-full transition duration-200 ease-[var(--ease-out-soft)]',
+          checked ? 'translate-x-5 bg-ink-950' : 'bg-fg-muted'
         )}
       />
     </button>
@@ -70,9 +72,9 @@ export function Segmented<T extends string>({
           aria-checked={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            'shrink-0 rounded-full text-sm font-medium whitespace-nowrap transition-colors',
-            large ? 'min-h-11 min-w-0 flex-1 truncate px-3 sm:flex-none sm:px-3.5' : 'px-3.5 py-1.5',
-            value === o.id ? 'bg-fg text-ink-950' : 'text-fg-muted hover:text-fg'
+            'shrink-0 rounded-full text-sm font-semibold whitespace-nowrap transition-colors',
+            large ? 'min-h-11 min-w-0 flex-1 truncate px-3 sm:flex-none sm:px-3.5' : 'px-3.5 py-1.5 max-md:min-h-9',
+            value === o.id ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'
           )}
         >
           {o.label}

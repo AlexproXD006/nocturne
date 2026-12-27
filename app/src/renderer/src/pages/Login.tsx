@@ -136,7 +136,7 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
         </div>
         <form onSubmit={(e) => void submit(e)} className="fade-up relative w-full max-w-sm" noValidate>
           <div className="mb-8 flex flex-col items-center text-center">
-            <Logo className="mb-5 h-14 w-14" />
+            <Logo className="mb-5 h-20 w-20" />
             <h1 className="text-3xl font-extrabold tracking-tight">{tr('login.welcome')}</h1>
             <p className="mt-2 text-sm text-fg-muted">{tr('login.subtitle')}</p>
           </div>

@@ -27,13 +27,16 @@ duration of the song that is playing.
 - **Lyrics**: line- and word-synced lyrics (LRCLIB, server-side lyrics, admin-uploaded TTML/LRC),
   plus **lyric sharing**: a few lines as an image, as a vertical **video** with the lines moving to the song,
   or as an MP3 of just those seconds, with its cover.
-- **Themes**: Dark, **OLED** (true black), **Adaptive** (follows the artwork colors), Dim,
-  Midnight, Dracula, Nord, Tokyo Night, Catppuccin, Rosé Pine, Gruvbox, with accent colors and
-  fullscreen audio-reactive visualizers.
+- **Themes**: **Nocturne** (default), **Glass27**, Midnight Glass, Clear Glass, Dark, **OLED** (true black),
+  **Adaptive** (follows the artwork colors), Dim, Midnight, Dracula, Nord, Tokyo Night, Catppuccin, Rosé Pine,
+  Gruvbox, with accent colors and fullscreen audio-reactive visualizers.
 - **Nocturne Connect**: see your other devices (browser, desktop, phone) and control playback on
   any of them from any other.
-- **Apps**: hosted web app served by the server itself, **Android** (Capacitor) and
-  **Windows/Linux** (Electron) apps with media keys, lock-screen and notification controls.
+- **Friends and profiles**: add people on your server, see what they are listening to, send them songs,
+  publish playlists on your profile and play a mix for the two of you. Everything is off until you turn
+  it on, with a private session and blocking. Administrators get no access to anyone's activity.
+- **Apps**: hosted web app served by the server itself, **Android** (Capacitor), **Windows** (Rust, Tauri)
+  and **Linux** (Electron) apps with media keys, keyboard shortcuts, lock-screen and notification controls.
 - **In-app updates** with **stable** and **beta** channels (fed by your server). On Windows the app only
   installs releases signed by the project.
 - **Admin panel** (users with the `admin` role): add music from Spotify or YouTube, upload files,
@@ -81,7 +84,8 @@ Then remove `NOCTURNE_ADMIN_USER`/`NOCTURNE_ADMIN_PASS` from `.env`.
 - **Local lyric timing with Whisper** (optional, bigger image):
   `docker compose build --build-arg WITH_WHISPER=true`.
 - **Upgrading**: `git pull && docker compose up -d --build` (or `docker compose pull && docker compose up -d`
-  with a prebuilt image). Database migrations run automatically on startup.
+  with a prebuilt image). Database migrations run automatically on startup. Update the server before the
+  apps: the 2.0 Windows app needs a 2.0 server.
 
 The server must run with **one** uvicorn worker (the image does): Nocturne Connect keeps its live
 event streams in process memory.
@@ -96,7 +100,7 @@ All settings are environment variables; [`.env.example`](.env.example) documents
 | `NOCTURNE_MEDIA_SECRET` | **required** | Signs stream/artwork URLs. ≥ 32 chars, different from the JWT secret. |
 | `NOCTURNE_ADMIN_USER` / `NOCTURNE_ADMIN_PASS` | – | First admin, created only when no account exists. Password ≥ 10 chars. |
 | `NOCTURNE_PUBLIC_URL` | `http://localhost:8000` | Address clients use. Absolute media URLs, CSRF origin, `Secure` cookies when `https://`. |
-| `NOCTURNE_CORS_ORIGINS` | `app://nocturne,https://localhost,capacitor://localhost,http://localhost:5173` | Origins allowed to call `/v1` cross-origin (desktop, Android, dev server). |
+| `NOCTURNE_CORS_ORIGINS` | `http://localhost:5173` | Other origins allowed to call `/v1` cross-origin (by default, the dev server). Nocturne's own apps always are. |
 | `NOCTURNE_TRUSTED_PROXIES` | – | Proxy IPs whose `X-Forwarded-For` is trusted (rate limiting). |
 | `NOCTURNE_HSTS` | `true` | Send `Strict-Transport-Security` on web responses. |
 | `NOCTURNE_UPLOAD_MAX_MB` | `200` | Max size of one uploaded file. |
@@ -182,8 +186,8 @@ of those apps also shows its songs: adding one to a playlist, or starring it, sa
 
 ## Building the apps
 
-The client lives in [`app/`](app/) (React + Vite + TypeScript, Electron for desktop, Capacitor for
-Android). See [`app/README.md`](app/README.md) for development (`npm run dev`, a mock server with demo
+The client lives in [`app/`](app/) (React + Vite + TypeScript; Rust/Tauri for Windows, Electron for Linux,
+Capacitor for Android). See [`app/README.md`](app/README.md) for development (`npm run dev`, a mock server with demo
 data), the hosted web build, Windows/Linux installers, Android APK signing and the API contract
 ([`app/docs/API.md`](app/docs/API.md)). Requires Node 22.
 
@@ -192,7 +196,7 @@ cd app
 npm ci
 npm run dev            # desktop app in dev mode (use `npm run mock` for a demo server)
 npm run build:hosted   # the web app the server serves (what the Docker image does)
-npm run dist:win       # Windows installer
+npm run dist:win       # Windows installer (needs Rust and NSIS)
 npm run android:apk    # Android APK (needs the Android SDK; signing via NOCTURNE_KEYSTORE* env)
 ```
 
@@ -218,8 +222,9 @@ Tests: `cd server && pip install -r requirements-dev.txt && pytest nocturne_api/
 
 ```
 .
-├── app/                    Nocturne client: React renderer, Electron (desktop), Capacitor (Android)
+├── app/                    Nocturne client: React renderer, Tauri (Windows), Electron (Linux), Capacitor (Android)
 │   ├── src/                main/ (Electron), preload/, renderer/ (React UI)
+│   ├── desktop/            Windows app in Rust and its installer
 │   ├── android/            Android project (Capacitor)
 │   ├── mock-server/        Zero-dependency demo server implementing /v1
 │   ├── docs/               API contract, architecture, security, deployment notes
@@ -261,8 +266,8 @@ Nocturne is not affiliated with Spotify, YouTube, LRCLIB or any streaming servic
 
 **Nocturne** es un servidor de música autoalojado con apps limpias y sin anuncios: web, Android y
 Windows/Linux. Biblioteca, búsqueda, letras sincronizadas (y para compartir unas líneas como
-imagen, vídeo o audio), temas (incluidos OLED y Adaptativo), **Nocturne Connect** para controlar la reproducción
-entre tus dispositivos, actualizaciones dentro de la app con canales estable y beta, y panel de
+imagen, vídeo o audio), temas (incluidos Nocturne, OLED y Adaptativo), amigos y perfiles (todo privado hasta que
+tú lo actives), **Nocturne Connect** para controlar la reproducción entre tus dispositivos, actualizaciones dentro de la app con canales estable y beta, y panel de
 administración para añadir música (Spotify/YouTube o subida de archivos), usuarios y copias de seguridad.
 
 **Arranque rápido con Docker:**

@@ -75,6 +75,17 @@ export function toAccent(c: Rgb): Rgb {
   return hslToRgb(h, Math.min(0.85, Math.max(0.45, s)), 0.64)
 }
 
+/**
+ * The colour of a field that carries text (the header of the player, a mix card): the hue of the cover, dark and
+ * calm enough for white on top of it whatever the cover is.
+ */
+export function toField(c: Rgb): Rgb {
+  const [h, s] = rgbToHsl(c)
+  // Yellows and greens look lighter than the other hues at the same lightness.
+  const bright = h > 0.1 && h < 0.5
+  return hslToRgb(h, Math.min(0.62, Math.max(0.3, s * 0.85)), bright ? 0.145 : 0.185)
+}
+
 export function rgbString(c: Rgb, alpha?: number): string {
   return alpha === undefined ? `rgb(${c.r} ${c.g} ${c.b})` : `rgb(${c.r} ${c.g} ${c.b} / ${alpha})`
 }

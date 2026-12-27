@@ -4,10 +4,11 @@ import type { OfflineBackend } from './types'
 type Bridge = NonNullable<NocturneBridge['offline']>
 
 /**
- * Desktop (Electron): the main process owns the files (<userData>/offline) and serves them over
- * `nocturne-offline://`; a playing stream goes through `nocturne-stream://`, which caches it on the fly.
+ * Desktop: the native side owns the files (<userData>/offline) and serves them at the `stored` address; a playing
+ * stream goes through the `stream` address, which caches it on the fly. Same bridge in Electron and in Rust.
  */
 export function createDesktopBackend(b: Bridge): OfflineBackend {
+  const { stored, stream } = b.urls ?? { stored: 'nocturne-offline://audio/', stream: 'nocturne-stream://audio' }
   const cachedListeners = new Set<(id: string) => void>()
   const progress = new Map<string, (bytes: number, total: number) => void>()
   b.onProgress((p) => {
@@ -32,7 +33,7 @@ export function createDesktopBackend(b: Bridge): OfflineBackend {
         for (const a of l) known.add(a.id)
         if (!known.has(id)) return null
       }
-      return `nocturne-offline://audio/${encodeURIComponent(id)}`
+      return stored + encodeURIComponent(id)
     },
     async store(id, url, opts) {
       progress.set(id, opts.onProgress)
@@ -63,6 +64,6 @@ export function createDesktopBackend(b: Bridge): OfflineBackend {
       cachedListeners.add(listener)
       return () => cachedListeners.delete(listener)
     },
-    teeUrl: (id, signedUrl) => `nocturne-stream://audio?id=${encodeURIComponent(id)}&u=${encodeURIComponent(signedUrl)}`
+    teeUrl: (id, signedUrl) => `${stream}?id=${encodeURIComponent(id)}&u=${encodeURIComponent(signedUrl)}`
   }
 }

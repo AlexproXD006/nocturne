@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/api/errors'
 import { compactResolved, resolveTracks, type TrackSource } from '@/player/resolveTracks'
 import { track } from '../helpers/fixtures'
 
@@ -72,6 +73,34 @@ describe('resolveTracks with the catalog', () => {
     await resolveTracks(['g1'], api, { context: { type: 'library', id: 'genre:Pop' } })
     expect(api.calls).toEqual(['artist:ar', 'track:g1'])
     expect(api.librarySongs).not.toHaveBeenCalled()
+  })
+})
+
+describe('looking many songs up at once', () => {
+  it('asks in batches and leaves the streamed songs to the single lookups', async () => {
+    const api = source()
+    const lookupTracks = vi.fn(async (ids: string[]) => ({ items: ids.filter((id) => id !== 'gone').map((id) => track(id)) }))
+    const ids = [...Array.from({ length: 501 }, (_, i) => `s${i}`), 'yt:abc']
+    const out = await resolveTracks(ids, { ...api, lookupTracks }, { lookup: true })
+    expect(lookupTracks.mock.calls.map(([b]) => b.length)).toEqual([500, 1])
+    expect(out.slice(0, 501).every(Boolean)).toBe(true)
+    expect(api.calls).toEqual(['track:yt:abc'])
+  })
+
+  it('waits for the network to come back, but not for a song that is gone', async () => {
+    vi.useFakeTimers()
+    try {
+      const lookupTracks = vi.fn(async (ids: string[]) => ({ items: ids.map((id) => track(id)) }))
+      lookupTracks.mockRejectedValueOnce(new ApiError('network', 'offline')).mockRejectedValueOnce(new ApiError('network', 'offline'))
+      const found = resolveTracks(['a'], { ...source(), lookupTracks }, { lookup: true })
+      await vi.advanceTimersByTimeAsync(4000)
+      expect((await found).map((t) => t?.id)).toEqual(['a'])
+      const one = vi.fn(async () => { throw new ApiError('not_found', 'gone', 404) })
+      expect(await resolveTracks(['b'], { ...source(), track: one })).toEqual([null])
+      expect(one).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

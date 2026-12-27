@@ -9,12 +9,15 @@ import { searchStored } from '../lib/offline/localSearch'
 import type { LyricsTextHit, SearchResults, Track } from '../api/types'
 import { describeError, isAbort } from '../api/errors'
 import { readJson, writeJson } from '../lib/storage'
+import { useField } from '../hooks/useField'
+import { useResource } from '../hooks/useResource'
 import { useNav } from '../store/nav'
 import { CardGrid, Shelf, playCollection, type CardItem } from '../components/cards'
 import { Artwork, EmptyState, ErrorState, Spinner, cx } from '../components/common'
 import { SmartMark } from '../components/SmartMark'
 import { TrackList } from '../components/TrackList'
 import { artistNames } from '../lib/format'
+import { GenreGrid } from './Library'
 import { Page } from './Page'
 import { YoutubeResults } from '../components/YoutubeResults'
 import { useYoutubeAllowed } from '../lib/youtube'
@@ -124,6 +127,8 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
   const resultsRef = useRef<HTMLDivElement>(null)
   const replace = useNav((s) => s.replace)
   const online = useConnectivity((s) => s.online)
+  // Something to start from before typing.
+  const genres = useResource(online && !debounced ? 'library:genres' : null, (signal) => api.libraryGenres(signal))
   const stored = useOffline((s) => s.tracks)
   const available = useOffline((s) => s.available)
   const [offlineOnly, setOfflineOnly] = useState(false)
@@ -255,13 +260,14 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
     inputRef.current?.focus()
   }
 
-  // Rows are played by double click, Enter or a tap; everything else by a click.
+  // Rows are played by double click, Enter or a tap; everything else by a click. The click of a tap is not marked as one in WebKit.
+  const touched = useRef(false)
   const noteAction = (e: SyntheticEvent): void => {
     const el = e.target as Element
     const row = el.closest(SONG_ROW)
     const acted =
       e.type === 'click'
-        ? el.closest(RESULT_ACTIONS) || (row && (e.nativeEvent as PointerEvent).pointerType === 'touch')
+        ? el.closest(RESULT_ACTIONS) || (row && (touched.current || (e.nativeEvent as PointerEvent).pointerType === 'touch'))
         : e.type === 'dblclick'
           ? row
           : (e as KeyboardEvent).key === 'Enter' && (row === el || el.getAttribute('role') === 'link')
@@ -269,8 +275,8 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
   }
 
   const header = (
-    <div className="relative max-w-md">
-      <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 h-[18px] w-[18px] -translate-y-1/2 text-fg-muted" />
+    <div className="relative max-w-xl">
+      <SearchIcon className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-fg-muted" />
       <input
         ref={inputRef}
         id="search-input"
@@ -282,10 +288,10 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
         aria-label={tr('search.label')}
         type="search"
         spellCheck={false}
-        className="h-11 w-full rounded-full border border-transparent bg-ink-800 pr-11 pl-11 text-sm outline-none transition placeholder:text-fg-subtle focus:border-white/20 focus:bg-ink-700 [&::-webkit-search-cancel-button]:hidden"
+        className="search-box"
       />
       {query && (
-        <button aria-label={tr('search.clear')} onClick={() => changeQuery('')} className="absolute top-0 right-0 flex h-11 w-11 items-center justify-center rounded-full text-fg-muted hover:text-fg">
+        <button aria-label={tr('search.clear')} onClick={() => changeQuery('')} className="absolute top-0 right-0 flex h-12 w-12 items-center justify-center rounded-full text-fg-muted hover:text-fg">
           <X className="h-4 w-4" />
         </button>
       )}
@@ -298,8 +304,8 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
         <section className="fade-up">
           {recent.length > 0 ? (
             <>
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-xl font-bold tracking-tight">{tr('search.recent')}</h2>
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="title-section">{tr('search.recent')}</h2>
                 <button className="-my-2 inline-flex h-11 min-w-11 items-center justify-end text-sm text-fg-muted hover:text-fg" onClick={() => saveRecent([])}>
                   {tr('search.clearRecent')}
                 </button>
@@ -323,21 +329,27 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
               </div>
             </>
           ) : (
-            <EmptyState icon={<SearchIcon className="h-9 w-9" strokeWidth={1.4} />} title={tr('search.emptyTitle')} hint={tr('search.emptyHint')} />
+            !genres.data?.items.length && <EmptyState icon={<SearchIcon className="h-9 w-9" strokeWidth={1.4} />} title={tr('search.emptyTitle')} hint={tr('search.emptyHint')} />
+          )}
+          {(genres.data?.items.length ?? 0) > 0 && (
+            <div className={recent.length > 0 ? 'page-section' : 'mt-2'}>
+              <h2 className="title-section mb-4">{tr('search.browse')}</h2>
+              <GenreGrid genres={genres.data!.items} />
+            </div>
           )}
         </section>
       )}
 
       {debounced && (
         <>
-          <div className="hide-scrollbar -mx-4 mt-1 mb-6 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0" role="tablist">
+          <div className="chips mt-1 mb-6" role="tablist">
             {FILTERS.filter((f) => (f.id !== 'lyrics' || lyricsCap) && (f.id !== 'youtube' || ytAllowed)).map((f) => (
               <button
                 key={f.id}
                 role="tab"
                 aria-selected={filter === f.id}
                 onClick={() => setFilter(f.id)}
-                className={cx('shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition', filter === f.id ? 'bg-fg text-ink-950' : 'bg-white/[0.07] text-fg hover:bg-white/[0.12]')}
+                className="chip"
               >
                 {tr(f.label)}
               </button>
@@ -346,14 +358,14 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
               type="button"
               aria-pressed={offlineOnly}
               onClick={() => setOfflineOnly((v) => !v)}
-              className={cx('inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition', offlineOnly ? 'bg-accent text-ink-950' : 'bg-white/[0.07] text-fg hover:bg-white/[0.12]')}
+              className="chip"
             >
-              <ArrowDownToLine className="h-3.5 w-3.5" /> {tr('offline.filter')}
+              <ArrowDownToLine /> {tr('offline.filter')}
             </button>
             {loading && online && <Spinner className="ml-2 h-5 w-5 self-center" />}
           </div>
           {error && online && !offlineOnly && <ErrorState message={error} />}
-          <div ref={resultsRef} onKeyDown={onResultsKey} onClickCapture={noteAction} onDoubleClickCapture={noteAction} onKeyDownCapture={noteAction}>
+          <div ref={resultsRef} onKeyDown={onResultsKey} onPointerDownCapture={(e) => (touched.current = e.pointerType === 'touch')} onClickCapture={noteAction} onDoubleClickCapture={noteAction} onKeyDownCapture={noteAction}>
             {view && filter !== 'youtube' && <Results results={view.data} hits={local ? null : hits} hitsError={!local && hitsError} filter={activeFilter} setFilter={setFilter} query={view.query} />}
             {ytAllowed && online && !offlineOnly && (filter === 'youtube' || filter === 'all') && ytQuery.length >= 2 && <YoutubeResults query={ytQuery} limit={filter === 'youtube' ? 25 : 8} />}
           </div>
@@ -374,11 +386,11 @@ export function LyricsHitRow({ hit, query }: { hit: LyricsTextHit; query: string
         data-testid="lyrics-hit"
         aria-label={tr('search.lyricsPlay', { title: hit.track.title })}
         onClick={() => playHit(hit, query)}
-        className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-white/[0.07] active:scale-[0.99]"
+        className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-xl p-2 text-left transition hover:bg-white/[0.07] active:scale-[0.99]"
       >
-        <Artwork images={hit.track.artwork} size={48} className="h-12 w-12 shrink-0" />
+        <Artwork images={hit.track.artwork} size={48} className="h-12 w-12 shrink-0" rounded="rounded-[10px]" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{hit.track.title}</span>
+          <span className="block truncate text-[15px] font-semibold">{hit.track.title}</span>
           <span className="block truncate text-[13px] text-fg-muted">{artistNames(hit.track.artists)}</span>
           <span className="mt-0.5 block text-[13px] leading-snug text-fg-muted" data-testid="lyrics-hit-snippet">
             {parseSnippet(hit.snippet).map((p, i) =>
@@ -426,7 +438,7 @@ function Results({
     return hitsError ? (
       <ErrorState message={tr('search.lyricsError')} />
     ) : hits?.length ? (
-      <ul className="fade-up max-w-3xl">{hits.map((h, i) => <LyricsHitRow key={`${h.track.id}:${i}`} hit={h} query={query} />)}</ul>
+      <ul className="fade-up">{hits.map((h, i) => <LyricsHitRow key={`${h.track.id}:${i}`} hit={h} query={query} />)}</ul>
     ) : (
       <EmptyState icon={<SearchIcon className="h-9 w-9" strokeWidth={1.4} />} title={tr('search.noResults', { query })} hint={tr('search.noResultsHint')} />
     )
@@ -443,17 +455,17 @@ function Results({
         {best && <TopResult best={best} play={() => playBest(results, query)} />}
         {results.tracks.length > 0 && (
           <section className="min-w-0">
-            <h2 className="mb-3 text-xl font-bold tracking-tight">{tr('search.songs')}</h2>
+            <h2 className="title-section mb-4">{tr('search.songs')}</h2>
             <TrackList tracks={results.tracks.slice(0, 5)} context={ctx} header={false} showAlbum={false} />
           </section>
         )}
       </div>
       {hits && hits.length > 0 && (
-        <section className="mb-8 max-w-3xl" data-testid="lyrics-hits">
+        <section className="mb-8" data-testid="lyrics-hits">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-xl font-bold tracking-tight">{tr('search.lyrics')}</h2>
+            <h2 className="title-section">{tr('search.lyrics')}</h2>
             {hits.length > 4 && (
-              <button type="button" onClick={() => setFilter('lyrics')} className="text-sm text-fg-muted hover:text-fg">
+              <button type="button" onClick={() => setFilter('lyrics')} className="text-action">
                 {tr('search.seeAll')}
               </button>
             )}
@@ -478,6 +490,7 @@ function TopResult({ best, play }: { best: Best; play: () => void }): ReactNode 
       : best.kind === 'playlist'
         ? tr('search.playlistKind')
         : tr(best.kind === 'album' ? 'search.albumKind' : 'search.songKind', { artists: artistNames(best.item.artists) })
+  const field = useField(best.item.artwork)
   // A song opens its album; without one there is only playing it.
   const open = (): void => {
     if (best.kind !== 'track') go({ name: best.kind, id: best.item.id })
@@ -486,11 +499,11 @@ function TopResult({ best, play }: { best: Best; play: () => void }): ReactNode 
   }
   return (
     <section>
-      <h2 className="mb-3 text-xl font-bold tracking-tight">{tr('search.topResult')}</h2>
-      <div className="relative rounded-2xl bg-white/[0.05] transition hover:bg-white/[0.09]" data-testid="top-result">
-        <button type="button" data-result onClick={open} className="block w-full rounded-2xl p-5 text-left">
-          <Artwork images={best.item.artwork} size={120} round={best.kind === 'artist'} className="mb-4 h-24 w-24 shadow-xl shadow-black/40" />
-          <span className="flex items-center gap-2 pr-14 text-3xl font-extrabold tracking-tight">
+      <h2 className="title-section mb-4">{tr('search.topResult')}</h2>
+      <div className="field relative rounded-3xl" style={field} data-testid="top-result">
+        <button type="button" data-result onClick={open} className="block w-full rounded-3xl p-5 text-left">
+          <Artwork images={best.item.artwork} size={120} round={best.kind === 'artist'} className="mb-4 h-28 w-28" rounded="rounded-2xl" />
+          <span className="flex items-center gap-2 pr-14 text-[28px] leading-tight font-bold tracking-tight">
             <span className="truncate">{title}</span>
             {best.kind === 'playlist' && best.item.smart && <SmartMark className="!h-5 !w-5" />}
           </span>
@@ -501,9 +514,9 @@ function TopResult({ best, play }: { best: Best; play: () => void }): ReactNode 
           data-result
           aria-label={tr('card.play', { title })}
           onClick={play}
-          className="absolute right-5 bottom-5 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-ink-950 shadow-xl transition hover:scale-105"
+          className="play-dot absolute right-5 bottom-5 h-13 w-13"
         >
-          <Play className="h-5 w-5" fill="currentColor" />
+          <Play className="is-play h-6 w-6" fill="currentColor" />
         </button>
       </div>
     </section>

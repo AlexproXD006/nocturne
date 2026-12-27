@@ -2,13 +2,16 @@
 Pulse map of a track: when its beats fall and how strong the bass is, so the apps can animate in time with
 the music on every platform (native players do not expose the audio to the web view).
 
-  GET /v1/tracks/{id}/pulse -> {bpm, beats: [ms, ...], hz, bass: base64(uint8 per frame)}
+  GET /v1/tracks/{id}/pulse -> {bpm, beats: [ms, ...], hz, bass: base64(uint8 per frame), wave: base64(uint8 per slice)}
+
+`wave` is the outline of the whole song in WAVE_BARS slices, for the player's progress bar.
 
 Computed once per file (ffmpeg decode + numpy, about a second) and cached as a small gzip in <music>/.pulse.
 """
 from __future__ import annotations
 
 import asyncio
+import base64
 import gzip
 import hashlib
 import json
@@ -30,7 +33,8 @@ logger = logging.getLogger("nocturne.pulse")
 router = APIRouter(tags=["media"])
 
 MAX_SECONDS = 20 * 60
-VERSION = 2
+VERSION = 3
+WAVE_BARS = 400
 CACHE_DIR = Path(config.MUSIC_ROOT) / ".pulse"
 
 _sem: Optional[asyncio.Semaphore] = None
@@ -43,6 +47,26 @@ def _decode(path: str):
         ["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-vn", "-ac", "1", "-ar", str(SR), "-t", str(MAX_SECONDS), "-f", "f32le", "-"],
         capture_output=True, timeout=120, check=True).stdout
     return np.frombuffer(out, dtype=np.float32)
+
+
+def outline(x) -> bytes:
+    """How loud every slice of the song is, 0..255 of its loudest one."""
+    import numpy as np
+    if len(x) < WAVE_BARS:
+        return b""
+    edges = np.linspace(0, len(x), WAVE_BARS + 1).astype(int)
+    power = np.add.reduceat(x.astype(np.float64) ** 2, edges[:-1]) / np.diff(edges)
+    level = np.sqrt(power)
+    top = float(np.quantile(level, 0.98))
+    if top < 1e-4:
+        return b""
+    # Records are mastered loud and even: raising it sets the quiet parts apart.
+    return (np.clip(level / top, 0, 1) ** 1.6 * 255).round().astype(np.uint8).tobytes()
+
+
+def _measure(path: str) -> dict:
+    x = _decode(path)
+    return {**analyze(x), "wave": base64.b64encode(outline(x)).decode()}
 
 
 def _cache_path(path: str) -> Path:
@@ -58,7 +82,7 @@ def build(path: str) -> bytes:
         return cached.read_bytes()
     except OSError:
         pass
-    data = gzip.compress(json.dumps(analyze(_decode(path)), separators=(",", ":")).encode(), mtime=0)
+    data = gzip.compress(json.dumps(_measure(path), separators=(",", ":")).encode(), mtime=0)
     try:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         part = cached.with_suffix(f".{os.getpid()}.part")

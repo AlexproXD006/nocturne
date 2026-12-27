@@ -271,6 +271,8 @@ def playlist_detail(account, playlist_id):
     if owner:
         obj["owner"] = {"id": owner, "name": pl._account_names([owner]).get(owner, "")}
     liked = _liked_set(account["id"])
+    if pl.owner_of(meta) == account["id"]:
+        obj["onProfile"] = False   # new in 2.0: this playlist is not on the owner's profile
     tracks = nova_db.get_playlist_tracks(playlist_id)
     added = {e: at for e, _, at in pl.playlist_entries_full(playlist_id)}
     obj["tracks"] = [dict(track_to_wire(t, liked=t["id"] in liked), entryId=t["entry_id"],

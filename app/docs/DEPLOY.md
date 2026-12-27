@@ -91,7 +91,7 @@ The app is configured by environment variables, normally in a `0600` env file re
 | `NOCTURNE_PUBLIC_URL` | `https://music.example.com`. Base of artwork and stream URLs, source of truth for the cookie `Secure` flag and the CSRF origin check |
 | `NOCTURNE_JWT_SECRET`, `NOCTURNE_MEDIA_SECRET` | Two different random secrets, 32 bytes or more |
 | `NOCTURNE_WEB_DIR` | Hosted build directory or symlink (default `/opt/nocturne/web`) |
-| `NOCTURNE_CORS_ORIGINS` | Native app origins; default `app://nocturne,https://localhost,capacitor://localhost,http://localhost:5173` (drop the last one in production) |
+| `NOCTURNE_CORS_ORIGINS` | Origins allowed besides Nocturne's own apps, which always are; default `http://localhost:5173` (development) |
 | `NOCTURNE_TRUSTED_PROXIES` | Proxy IPs allowed to set `X-Forwarded-For`; run uvicorn with `--proxy-headers --forwarded-allow-ips=<ip>` |
 | `NOCTURNE_UPLOAD_MAX_MB` | Upload cap (default 200). Advertised as `capabilities.uploadMaxBytes`; the proxy limit must be at least this |
 | `NOCTURNE_DB_PATH`, `NOCTURNE_DATA_DIR` | SQLite file for accounts, sessions and jobs; art cache directory |
@@ -209,7 +209,7 @@ curl -sI http://music.example.com/ | head -1                    # 301 to https
 
 All three use the same `/v1` API and the same accounts. Admins see the Admin section in all three (it needs
 `role: admin` and `capabilities.admin`). The native apps call the server cross-origin, so CORS must still allow
-`app://nocturne`, `https://localhost` and `capacitor://localhost` on `/v1` **and** `/v1/media`, `/v1/art`.
+`app://nocturne`, `http://tauri.localhost`, `https://localhost` and `capacitor://localhost` on `/v1` **and** `/v1/media`, `/v1/art`.
 
 ## 8. Troubleshooting
 
@@ -219,7 +219,7 @@ All three use the same `/v1` API and the same accounts. Admins see the Admin sec
 | Page loads but login says the session expired immediately | Cookie not stored: the site must be served over HTTPS (the cookie is `Secure`) and `NOCTURNE_PUBLIC_URL` must match the address in the browser exactly |
 | Login or refresh answers 403 "Cross-site request refused" | The browser's `Origin` differs from `NOCTURNE_PUBLIC_URL` (wrong scheme, `www.`, port, or a second domain pointing to the same server) |
 | Everything works but you are logged out at every reload | The proxy strips `Set-Cookie`, or the path is rewritten: `/v1/auth` must reach the app unchanged |
-| Desktop or Android app: network error, or audio plays but visualizers are static | CORS missing on `/v1/media` or `/v1/art` for the native origins; check `NOCTURNE_CORS_ORIGINS` and that the proxy adds no CORS headers |
+| Desktop or Android app: network error, or audio plays but visualizers are static | CORS missing on `/v1/media` or `/v1/art` for the native origins; the Windows app 2.0 needs a server of 2.0 or later; check that the proxy adds no CORS headers |
 | Audio does not seek / stops after a while | The proxy buffers or drops `Range`; use the `/v1/media/` location above |
 | Upload fails with 413 | `client_max_body_size` in the proxy (or `NOCTURNE_UPLOAD_MAX_MB`) is smaller than the file |
 | Upload fails with 415 | The file is not a supported audio type, or its content does not match its extension |

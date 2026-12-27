@@ -64,7 +64,7 @@ const numbers = (): string[] =>
   screen
     .getAllByRole('row')
     .filter((r) => r.hasAttribute('data-index'))
-    .map((r) => r.firstElementChild!.textContent!.trim())
+    .map((r) => r.querySelector('.tl-swipe')!.nextElementSibling!.textContent!.trim())
 
 const shelves = (): string[] => screen.getAllByRole('heading', { level: 2 }).map((x) => x.textContent!)
 
@@ -120,7 +120,8 @@ describe('album page', () => {
   it('gives each row a single wide template, the one of its header', async () => {
     await show(albumDetail(tracks(2)))
     for (const row of screen.getAllByRole('row')) {
-      expect(row.className.split(' ').filter((c) => c.startsWith('md:grid-cols-'))).toEqual(['md:grid-cols-[28px_minmax(0,1fr)_11.5rem]'])
+      expect(row).toHaveClass('tl-row')
+      expect(row.className).not.toContain('grid-cols-')
     }
   })
 
@@ -303,26 +304,15 @@ describe('shelf arrows', () => {
 })
 
 describe('library header', () => {
-  const show = async (): Promise<HTMLElement> => {
+  it('has liked songs and downloads in the row of the tabs, which scrolls on a phone', async () => {
     h.api.libraryPlaylists.mockResolvedValue(paged([]))
-    render(<LibraryPage />)
-    return screen.findByRole('button', { name: 'Liked Songs' })
-  }
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
-  it('leaves Downloads to the bottom bar on a phone and keeps the words that fit', async () => {
-    const liked = await show()
-    expect(screen.getByRole('button', { name: 'Downloads' })).toHaveClass('hidden', 'md:inline-flex')
-    expect(within(liked).getByText('Liked Songs')).not.toHaveClass('max-md:sr-only')
-  })
-
-  it('leaves only the heart, still named, when the words do not fit', async () => {
-    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(400)
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(358)
-    const liked = await show()
-    expect(within(liked).getByText('Liked Songs')).toHaveClass('max-md:sr-only')
+    render(<LibraryPage tab="playlists" />)
+    const row = screen.getByRole('tablist').parentElement!
+    expect(row).toHaveClass('chips')
+    await userEvent.click(within(row).getByRole('button', { name: 'Liked Songs' }))
+    expect(useNav.getState().route).toEqual({ name: 'liked' })
+    await userEvent.click(within(row).getByRole('button', { name: 'Downloaded' }))
+    expect(useNav.getState().route).toEqual({ name: 'downloads' })
   })
 })
 
@@ -355,7 +345,7 @@ describe('library albums', () => {
     const filters = screen.getByRole('group')
     expect(sort.nextElementSibling).toBe(filters)
     expect(sort).toHaveClass('md:order-last')
-    expect(sort.parentElement).toHaveClass('overflow-x-auto')
+    expect(sort.parentElement).toHaveClass('chips')
   })
 
   it('never mixes the results of two combinations', async () => {
@@ -391,7 +381,7 @@ describe('library albums', () => {
     expect(screen.queryByRole('tab', { name: 'Genres' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Compilations' })).not.toBeInTheDocument()
-    expect(screen.getByText('2022 • SINGLE')).toBeInTheDocument()
+    expect(screen.getByText('2022 · Nova')).toBeInTheDocument()
     expect(asked()).toEqual([undefined])
   })
 })
@@ -437,9 +427,9 @@ describe('genres', () => {
 
   it('has no genres tab without the capability, even on a remembered route', async () => {
     setCatalog(false)
-    h.api.libraryPlaylists.mockResolvedValue(paged([]))
+    h.api.librarySongs.mockResolvedValue(paged([]))
     render(<LibraryPage tab="genres" />)
-    expect(screen.getByRole('tab', { name: 'Playlists' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'Songs' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('tab', { name: 'Genres' })).not.toBeInTheDocument()
     expect(h.api.libraryGenres).not.toHaveBeenCalled()
   })

@@ -1,8 +1,11 @@
+import { ApiError } from '../api/errors'
 import type { AlbumDetail, ArtistDetail, ConnectContext, Page, PlaylistDetail, Track } from '../api/types'
 
 /** API calls used to turn track ids back into Track objects (Connect receivers). */
 export interface TrackSource {
   track(id: string): Promise<Track>
+  /** Many songs at once (capabilities.trackLookup). */
+  lookupTracks?(ids: string[]): Promise<{ items: Track[] }>
   album(id: string): Promise<AlbumDetail>
   playlist(id: string): Promise<PlaylistDetail>
   artist(id: string): Promise<ArtistDetail>
@@ -23,9 +26,25 @@ export interface ResolveOptions {
   maxPages?: number
   /** capabilities.catalog: the server has every song of an artist and of a genre. */
   catalog?: boolean
+  /** capabilities.trackLookup */
+  lookup?: boolean
 }
 
 const PAGE = 200
+const LOOKUP_BATCH = 500
+/** Waits before asking again when the network fails: a song asked for from another device must not get lost in a cut. */
+const RETRY_MS = [1000, 3000, 8000, 15_000]
+
+async function patiently<T>(ask: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await ask()
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'network') || i >= RETRY_MS.length) throw e
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS[i]))
+    }
+  }
+}
 
 /**
  * Resolves `ids` to tracks, aligned with the input (null where a track could not be found).
@@ -71,6 +90,19 @@ export async function resolveTracks(ids: readonly string[], api: TrackSource, op
     }
   }
 
+  if (opts.lookup && api.lookupTracks) {
+    // Streamed songs are not in the library.
+    const ids = missing().filter((id) => !id.startsWith('yt:'))
+    try {
+      for (let i = 0; i < ids.length; i += LOOKUP_BATCH) {
+        const batch = ids.slice(i, i + LOOKUP_BATCH)
+        add((await patiently(() => api.lookupTracks!(batch))).items)
+      }
+    } catch {
+      /* fall back to single lookups */
+    }
+  }
+
   const rest = missing().slice(0, opts.maxLookups ?? 300)
   const concurrency = Math.max(1, opts.concurrency ?? 6)
   let next = 0
@@ -78,7 +110,7 @@ export async function resolveTracks(ids: readonly string[], api: TrackSource, op
     while (next < rest.length) {
       const id = rest[next++]!
       try {
-        found.set(id, await api.track(id))
+        found.set(id, await patiently(() => api.track(id)))
       } catch {
         /* unknown or deleted track: skipped */
       }

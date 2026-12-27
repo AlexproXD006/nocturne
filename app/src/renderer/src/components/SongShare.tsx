@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, Download, Link2, Loader2, Share2, X } from 'lucide-react'
+import { useLiveGlass } from '../hooks/useLiveGlass'
 import { api, platform, useSession } from '../services'
 import { useUi } from '../store/ui'
 import { useSongShare } from '../store/songShare'
@@ -64,6 +65,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
   const [coverVersion, setCoverVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   const [closing, setClosing] = useState(false)
+  const sheetRef = useRef<HTMLDivElement>(null)
 
   const title = track.title
   const artist = track.artists.map((a) => a.name).join(', ')
@@ -167,6 +169,8 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
   const btn = 'inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50'
   const ghost = cx(btn, 'bg-white/10 text-fg hover:bg-white/14')
 
+  useLiveGlass(sheetRef)
+
   return createPortal(
     <div
       className={cx(
@@ -178,6 +182,7 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
       }}
     >
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={tr('share.title')}

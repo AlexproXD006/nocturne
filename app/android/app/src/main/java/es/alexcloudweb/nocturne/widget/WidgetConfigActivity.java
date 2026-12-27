@@ -318,6 +318,10 @@ public final class WidgetConfigActivity extends Activity {
                 return R.string.widget_theme_app;
             case WidgetThemes.COVER_ACCENT:
                 return R.string.widget_theme_cover_accent;
+            case "glass27":
+                return R.string.widget_theme_glass27;
+            case WidgetThemes.GLASS:
+                return R.string.widget_theme_glass;
             case "clear":
                 return R.string.widget_theme_clear;
             case "dark":
@@ -341,7 +345,7 @@ public final class WidgetConfigActivity extends Activity {
             case "gruvbox":
                 return R.string.widget_theme_gruvbox;
             default:
-                return R.string.widget_theme_glass;
+                return R.string.widget_theme_nocturne;
         }
     }
 

@@ -1,0 +1,25 @@
+[package]
+name = "nocturne-core"
+description = "What Nocturne's desktop app does besides showing a window: offline audio, secrets, updates, old data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+ed25519-dalek = "2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hex = "0.4"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "stream"] }
+rusty-leveldb = "3"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tokio.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

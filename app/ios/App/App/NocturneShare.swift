@@ -59,10 +59,3 @@ public class NocturneSharePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 }
-
-/// Main view controller: Capacitor only auto-registers npm plugins, so the app-local one is added here.
-class NocturneViewController: CAPBridgeViewController {
-    override open func capacitorDidLoad() {
-        bridge?.registerPluginInstance(NocturneSharePlugin())
-    }
-}

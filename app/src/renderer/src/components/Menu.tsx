@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useLiveGlass } from '../hooks/useLiveGlass'
 import { useOverlay } from '../hooks/useOverlay'
 
 export interface MenuItem {
@@ -9,8 +10,8 @@ export interface MenuItem {
   disabled?: boolean
 }
 
-/** Lightweight anchored menu (context menu / "more" button). Keyboard accessible. */
-export function Menu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }): ReactNode {
+/** Lightweight anchored menu (context menu / "more" button). Keyboard accessible. `above`: opens upwards from `y` (a button at the bottom of the screen). */
+export function Menu({ x, y, items, onClose, above = false }: { x: number; y: number; items: MenuItem[]; onClose: () => void; above?: boolean }): ReactNode {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   useOverlay(onClose)
@@ -18,13 +19,14 @@ export function Menu({ x, y, items, onClose }: { x: number; y: number; items: Me
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const { width, height } = el.getBoundingClientRect()
+    // As laid out: the opening animation starts smaller.
+    const { offsetWidth: width, offsetHeight: height } = el
     setPos({
       left: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
-      top: Math.max(8, Math.min(y, window.innerHeight - height - 8))
+      top: Math.max(8, Math.min(above ? y - height : y, window.innerHeight - height - 8))
     })
     el.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
-  }, [x, y])
+  }, [x, y, above])
 
   useEffect(() => {
     const onDown = (e: PointerEvent): void => {
@@ -55,12 +57,14 @@ export function Menu({ x, y, items, onClose }: { x: number; y: number; items: Me
     }
   }, [onClose])
 
+  useLiveGlass(ref)
   return createPortal(
     <div
       ref={ref}
       role="menu"
+      onClick={(e) => e.stopPropagation()} // React takes it to whoever opened the menu: a song would play
       style={{ left: pos.left, top: pos.top }}
-      className="fade-up g-pop g-menu fixed z-[100] min-w-52 rounded-xl border border-line bg-ink-800/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl"
+      className="fade-up g-pop g-menu hide-scrollbar fixed z-[100] max-h-[calc(100dvh-16px)] w-max max-w-[min(20rem,calc(100vw-16px))] min-w-52 overflow-y-auto rounded-xl border border-line bg-ink-800/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl"
     >
       {items.map((it) => (
         <button

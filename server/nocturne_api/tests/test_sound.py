@@ -129,8 +129,8 @@ def test_only_what_is_certain_is_sent():
     keep(sure=made(), unsure=made(bpmSure=False, keySure=False))
     wire = sound.current().wire
     assert wire["sure"] == {"gain": -5.0, "start": 0, "end": 100_000, "outro": 95_000,
-                            "bpm": 95.0, "beatIn": 200, "beatOut": 99_000, "key": "8A"}
-    assert wire["unsure"] == {"gain": -5.0, "start": 0, "end": 100_000, "outro": 95_000}
+                            "bpm": 95.0, "beatIn": 200, "beatOut": 99_000, "key": "8A", "energy": 100}
+    assert wire["unsure"] == {"gain": -5.0, "start": 0, "end": 100_000, "outro": 95_000, "energy": 100}
 
 
 def test_distance_knows_double_time_and_neighbouring_keys():

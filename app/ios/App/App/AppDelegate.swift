@@ -9,7 +9,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Background audio: the WKWebView <audio> element keeps playing with the screen locked or the
-        // app in the background (needs UIBackgroundModes=audio in Info.plist). The lock-screen /
+        // app in the background, but not through Web Audio (see `direct` in player/engine.ts). It needs UIBackgroundModes=audio in Info.plist). The lock-screen /
         // Control Center controls come from navigator.mediaSession.
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])

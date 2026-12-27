@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { RotateCw, X } from 'lucide-react'
 import { t, useT } from './i18n'
-import { api, useConnectivity, useSession } from './services'
+import { api, platform, useConnectivity, useSession } from './services'
 import { describeError } from './api/errors'
 import { takeSharedToken } from './lib/sharedLink'
 import { usePulseLoader } from './hooks/usePulse'
@@ -9,13 +9,14 @@ import { useNav, type Route } from './store/nav'
 import { useUi } from './store/ui'
 import { useLikes } from './store/likes'
 import { accentRgb, useSettings } from './store/settings'
-import { clearAccent, resolveScheme } from './lib/clearGlass'
+import { clearAccent, isClearTheme, resolveScheme } from './lib/clearGlass'
 import { resources } from './lib/resource'
 import { pickImage } from './lib/url'
 import { usePalette } from './hooks/useAccent'
 import { useAdaptiveRoot } from './hooks/useAdaptive'
 import { FALLBACK_ACCENT, paletteAccent, type Rgb } from './lib/color'
 import { useMediaSession } from './hooks/useMediaSession'
+import { useOverlay } from './hooks/useOverlay'
 import { useShortcuts } from './hooks/useShortcuts'
 import { useTheme } from './hooks/useTheme'
 import { useClearGlass } from './hooks/useClearGlass'
@@ -27,9 +28,9 @@ import { DevicesSheet } from './components/Devices'
 import { useNowTrack } from './hooks/useNowPlaying'
 import { PlaylistPickerHost } from './components/Playlists'
 import { SongShareHost } from './components/SongShare'
+import { InviteDialog, SendSongHost } from './components/FriendDialogs'
 import { StemsHost } from './components/StemsSheet'
 import { LyricsEditorHost } from './components/LyricsEditorHost'
-import { TapSyncHost } from './components/TapSync'
 import { SpotifyImportsHost } from './components/Spotify'
 import { usePlaylistUi } from './store/playlists'
 import { QueuePanel } from './components/QueuePanel'
@@ -38,7 +39,8 @@ import { CrashReportPrompt } from './components/CrashReportPrompt'
 import { AdaptiveBackdrop } from './components/AdaptiveBackdrop'
 import { ClearBackdrop } from './components/ClearBackdrop'
 import { Logo, MobileNav, Sidebar, TitleBar, Toasts } from './components/Shell'
-import { AdminPage } from './pages/admin/AdminPage'
+import { ShortcutsHost } from './components/Shortcuts'
+import { NativeBars } from './components/NativeBars'
 import { AlbumPage } from './pages/Album'
 import { ArtistPage } from './pages/Artist'
 import { ArtistSongsPage, GenrePage } from './pages/Songs'
@@ -51,9 +53,43 @@ import { ForcePasswordChange } from './pages/ForcePasswordChange'
 import { MixPage } from './pages/Mix'
 import { PlaylistPage } from './pages/Playlist'
 import { SearchPage } from './pages/Search'
-import { SettingsPage } from './pages/Settings'
-import { EqualizerPage } from './pages/Equalizer'
-import { StatsPage } from './pages/Stats'
+import { FriendsPage } from './pages/Friends'
+import { ProfilePage } from './pages/Profile'
+import { PrivacyPage } from './pages/Privacy'
+import { lazyPart } from './lib/lazyPart'
+import { useTapSync } from './store/tapSync'
+
+function PageLoading(): ReactNode {
+  return (
+    <div className="flex h-full items-center justify-center">
+      <Spinner />
+    </div>
+  )
+}
+
+// What most visits never open is fetched when it is needed (and ahead of time, once the app is idle).
+const AdminPage = lazyPart(() => import('./pages/admin/AdminPage').then((m) => m.AdminPage), <PageLoading />)
+const SettingsPage = lazyPart(() => import('./pages/Settings').then((m) => m.SettingsPage), <PageLoading />)
+const EqualizerPage = lazyPart(() => import('./pages/Equalizer').then((m) => m.EqualizerPage), <PageLoading />)
+const StatsPage = lazyPart(() => import('./pages/Stats').then((m) => m.StatsPage), <PageLoading />)
+const TapSyncScreens = lazyPart(() => import('./components/TapSync').then((m) => m.TapSyncHost))
+
+function TapSyncHost(): ReactNode {
+  const wanted = useTapSync((s) => s.req !== null)
+  return wanted ? <TapSyncScreens /> : null
+}
+
+const PRELOAD_AFTER_MS = 4000
+
+/** Has the everyday pages ready before they are asked for, without competing with the start of the app. */
+function usePreloadPages(): void {
+  useEffect(() => {
+    const id = setTimeout(() => {
+      for (const page of [SettingsPage, StatsPage, EqualizerPage]) void page.preload()
+    }, PRELOAD_AFTER_MS)
+    return () => clearTimeout(id)
+  }, [])
+}
 
 /** Ice blue: Midnight Glass's idle accent before a cover colour is known. */
 const GLASS_ACCENT: Rgb = { r: 143, g: 180, b: 255 }
@@ -117,6 +153,12 @@ function RouteView({ route, index }: { route: Route; index: number }): ReactNode
       return <SettingsPage />
     case 'equalizer':
       return <EqualizerPage />
+    case 'friends':
+      return <FriendsPage />
+    case 'profile':
+      return <ProfilePage key={route.id} id={route.id} />
+    case 'privacy':
+      return <PrivacyPage />
     case 'admin':
       return <AdminPage />
   }
@@ -177,7 +219,7 @@ function useGlobalAccent(): void {
   // The Adaptive theme always derives its accent from the cover.
   const fixed = useSettings((s) => (s.theme === 'adaptive' ? null : accentRgb(s.accent)))
   // Clear Glass: the user's preset wins, else the cover colour (if enabled), else the lilac default, darkened in light mode for contrast.
-  const isClear = useSettings((s) => s.theme === 'clear')
+  const isClear = useSettings((s) => isClearTheme(s.theme))
   const clear = useSettings((s) => s.clear)
   const systemDark = useSystemDark()
   const scheme = resolveScheme(clear.scheme, systemDark)
@@ -216,6 +258,7 @@ function SignedInShell(): ReactNode {
   const index = useNav((s) => s.index)
   const fullscreen = useUi((s) => s.fullscreen)
   useMediaSession()
+  usePreloadPages()
   useShortcuts()
   useGlobalAccent()
 
@@ -234,14 +277,17 @@ function SignedInShell(): ReactNode {
         <SidePanel />
       </div>
       <PlayerBar />
-      <div className="md:hidden">
+      <div className="web-bars md:hidden">
         <MiniPlayer />
         <MobileNav />
       </div>
+      {platform.nativeGlass && <NativeBars />}
       {fullscreen && <FullscreenPlayer />}
       <DevicesSheet />
       <PlaylistPickerHost />
       <SongShareHost />
+      <ShortcutsHost />
+      <SendSongHost />
       <StemsHost />
       <LyricsEditorHost />
       <TapSyncHost />
@@ -254,7 +300,7 @@ function Splash(): ReactNode {
   const t = useT()
   return (
     <div className="flex h-full flex-col items-center justify-center gap-6 bg-ink-950" role="status" aria-label={t('app.loading')}>
-      <Logo className="h-16 w-16" />
+      <Logo className="h-24 w-24" />
       <Spinner />
     </div>
   )
@@ -270,6 +316,7 @@ export function App(): ReactNode {
   // Offline, or with the session ended, nothing can be changed: never lock the downloads behind it.
   const mustChange = useSession((s) => s.session?.user.mustChangePassword === true) && online
   const signInOpen = status === 'signedIn' && ended !== null && loginOpen
+  useOverlay(() => useSession.getState().closeLogin(), signInOpen)
 
   useTheme()
   useClearGlass()
@@ -290,6 +337,9 @@ export function App(): ReactNode {
       .then((p) => useNav.getState().go({ name: 'playlist', id: p.id }))
       .catch((err: unknown) => useUi.getState().toast(describeError(err), 'error'))
   }, [status, ended, shared])
+
+  // Opened from somebody's invitation (/app/?amigo=<token>).
+  const [invited, setInvited] = useState(() => takeSharedToken('amigo'))
 
   // Forget everything that belongs to the previous account: on sign-out, or when another one signs in.
   // Renewing the session, or signing in again with the same account, keeps it all.
@@ -321,6 +371,7 @@ export function App(): ReactNode {
           </div>
         </div>
       )}
+      {invited && status === 'signedIn' && !ended && !mustChange && <InviteDialog token={invited} onClose={() => setInvited(null)} />}
       {signInOpen && (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t('login.submit')}>
           <Login onClose={() => useSession.getState().closeLogin()} />

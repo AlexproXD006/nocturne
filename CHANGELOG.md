@@ -2,6 +2,34 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 2.0.0 — 2026-12-27
+
+**Nuevo diseño, amigos y app de Windows renovada** · web, android, windows, linux
+
+### Novedades
+
+- Nuevo diseño en Inicio, Biblioteca y el reproductor, con un tema propio, Nocturne. Si usabas Midnight Glass verás el nuevo; puedes volver al anterior en Ajustes
+- Amigos: añádelos por su usuario o con tu enlace, mira qué escuchan, mandaos canciones y escuchad una mezcla para los dos
+- Perfil: tu frase, las listas que quieras publicar y lo que más pones. Puedes guardar en tu biblioteca las listas de tus amigos
+- Tú decides qué ven: todo empieza apagado, hay sesión privada y puedes bloquear
+- Windows: app nueva, mucho más pequeña. Actualiza sobre la anterior y conserva tu sesión y tus descargas
+- Tema nuevo Glass27, con efecto de cristal
+- Gestos: desliza una canción a la derecha para ponerla en la cola; en la portada del reproductor, a los lados para cambiar de canción y hacia abajo para cerrar
+- Atajos nuevos: 0 a 9 para saltar dentro de la canción, G me gusta, A añadir a una lista, D dispositivos, Alt + ← / → para volver o avanzar de página, Ctrl + , para Ajustes y ? para verlos todos
+- Listas de canciones: ritmo y energía de cada una en pantallas anchas, y ordenar la biblioteca por energía
+- Tocar la canción que ya está sonando la empieza desde el principio. Para pausar, usa el reproductor
+- Al borrar una cuenta se borran también su historial, sus me gusta y sus accesos. Sus listas se conservan, sin enlace público
+
+### Correcciones
+
+- Android: con la música sonando y la app cerrada, tus otros dispositivos siguen viendo qué suena y controlándolo, y lo que añaden a la cola ya no se pierde
+- Ordenador: la barra espaciadora siempre pausa o continúa la canción, en vez de pulsar el último botón
+- Las portadas de la cola ya no desaparecen al cabo de unos días
+- Si YouTube no deja reproducir un vídeo, se prueba con otra subida de la misma canción; si no la hay, se explica por qué
+- La web carga cada parte cuando la necesitas
+- Las apps conectadas por Subsonic enseñan el nombre visible de tus amigos, no su usuario
+- Servidor: una instalación nueva ya no falla al arrancar por una dependencia sin declarar (httpx)
+
 ## 1.5.0 — 2026-12-26
 
 **Comparte la letra en vídeo** · android, windows, linux, ios

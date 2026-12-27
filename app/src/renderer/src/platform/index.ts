@@ -1,4 +1,5 @@
 import { getLocale } from '../i18n'
+import { createNativeGlass, type NativeGlass, type NocturneGlassPlugin } from './nativeGlass'
 import type { NocturneBridge, WindowState } from '../../../shared/ipc'
 import { createNativePlayer, type NocturneNativePlugin } from './nativePlayer'
 import type { NativePlayer } from './nativePlayerTypes'
@@ -103,6 +104,8 @@ export interface Platform {
    * track JSON, lyrics and covers of stored tracks (every platform, WebView/browser storage).
    */
   offline?: { native: NativeOffline | null; backend: OfflineBackend | null; meta: MetaStore | null }
+  /** The bars at the bottom of an iPhone, made by the system with its Liquid Glass. */
+  nativeGlass?: NativeGlass
 }
 
 function isCapacitor(name: 'android' | 'ios'): boolean {
@@ -280,7 +283,10 @@ function iosPlatform(): Platform {
     notifyUpdate: null,
     offline: { native: null, backend: idbAvailable() ? createIdbBackend() : null, meta: idbAvailable() ? idbMetaStore() : null },
     saveOrShareImage: capacitorSaveOrShare(),
-    shareInstagramStory: instagramShare()
+    shareInstagramStory: instagramShare(),
+    nativeGlass: createNativeGlass(
+      import('@capacitor/core').then(({ registerPlugin }) => ({ plugin: registerPlugin<NocturneGlassPlugin>('NocturneGlass') }))
+    )
   }
 }
 

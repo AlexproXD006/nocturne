@@ -31,9 +31,9 @@ export function Button({
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       className={cx(
-        'no-drag inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-semibold whitespace-nowrap transition active:scale-[0.97]',
+        'no-drag inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-full font-semibold whitespace-nowrap transition active:scale-[0.97]',
         'disabled:pointer-events-none disabled:opacity-40 [&>svg]:h-4 [&>svg]:w-4',
-        size === 'sm' ? 'h-8 px-3.5 text-[13px]' : 'h-10 px-5 text-sm',
+        size === 'sm' ? 'h-8 px-3.5 text-[13px] max-md:h-9' : 'h-10 px-5 text-sm max-sm:px-4',
         VARIANTS[variant],
         className
       )}

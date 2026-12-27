@@ -1,5 +1,8 @@
 import { formatNumber } from '../i18n/format'
 /** Per-track lyrics timing offset. Positive = lyrics appear later, negative = earlier. */
+/** Lyrics run this much ahead of the clock, so a line lights up as it starts and not after it. */
+export const LEAD_MS = 150
+
 export const OFFSET_STEP_MS = 500
 export const OFFSET_MAX_MS = 30000
 

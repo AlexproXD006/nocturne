@@ -227,7 +227,8 @@ policy is required:
 
 | Client | `Origin` |
 | --- | --- |
-| Electron desktop | `app://nocturne` |
+| Windows (Tauri) | `http://tauri.localhost` |
+| Linux (Electron) | `app://nocturne` |
 | Android (Capacitor, `androidScheme: https`) | `https://localhost` |
 | Capacitor with its default scheme / iOS | `http://localhost`, `capacitor://localhost` |
 | Development (Vite) | `http://localhost:5173`, `http://127.0.0.1:5173` |

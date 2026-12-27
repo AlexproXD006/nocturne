@@ -46,8 +46,8 @@ export function Tabs<T extends string>({
   }
 
   return (
-    <div ref={row} className="hide-scrollbar -mx-4 overflow-x-auto px-4 md:mx-0 md:overflow-visible md:px-0">
-      <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="inline-flex min-w-full gap-1 border-b border-line md:flex md:min-w-0 md:flex-wrap">
+    <div ref={row} className="chips md:overflow-visible">
+      <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="inline-flex gap-2 md:flex md:flex-wrap">
         {tabs.map((t) => {
           const selected = t.id === value
           return (
@@ -64,13 +64,10 @@ export function Tabs<T extends string>({
               aria-controls={panelDomId(idPrefix)}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(t.id)}
-              className={`relative inline-flex shrink-0 items-center gap-2 px-3.5 py-3 text-sm font-semibold whitespace-nowrap transition-colors ${
-                selected ? 'text-fg' : 'text-fg-muted hover:text-fg'
-              }`}
+              className="chip"
             >
-              {t.icon && <span className="[&>svg]:h-4 [&>svg]:w-4" aria-hidden>{t.icon}</span>}
+              {t.icon && <span className="hidden 2xl:contents [&>svg]:h-4 [&>svg]:w-4" aria-hidden>{t.icon}</span>}
               {t.label}
-              {selected && <span aria-hidden className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent" />}
             </button>
           )
         })}

@@ -203,3 +203,104 @@ describe('connect store', () => {
     await store.getState().stop()
   })
 })
+
+describe('with the native connection (Android)', () => {
+  const hide = (hidden: boolean): void => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(hidden ? 'hidden' : 'visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  function setup(kept: { id: string; volume?: number; muted?: boolean } = { id: '' }) {
+    const api = fakeApi()
+    const player = fakePlayer()
+    let listener: (e: unknown) => void = () => undefined
+    const native = {
+      session: vi.fn(async () => kept),
+      attach: vi.fn(async () => undefined),
+      detach: vi.fn(async () => undefined),
+      setVolume: vi.fn(),
+      onEvent: (l: (e: unknown) => void) => { listener = l }
+    }
+    const store = createConnectStore({
+      api, player, deviceName: 'Phone', platform: 'android', native,
+      makeEventSource: (u) => new FakeEventSource(u) as unknown as EventSource
+    })
+    return { api, player, native, store, fire: (e: unknown) => listener(e) }
+  }
+
+  it('waits until the player has caught up, then registers and lets native hold the connection', async () => {
+    const c = setup()
+    await c.store.getState().start()
+    expect(c.api.log).toEqual([])
+    await c.store.getState().resume()
+    expect(c.store.getState().selfId).toBe('cs_self')
+    expect(c.native.attach).toHaveBeenCalledWith({ id: 'cs_self', name: 'Phone', platform: 'android' })
+    expect(FakeEventSource.instances).toHaveLength(0)
+    c.fire({ type: 'command', kind: 'pause', payload: {} })
+    expect(c.player.calls).toContain('pause')
+    await c.store.getState().stop()
+    expect(c.native.detach).toHaveBeenCalled()
+  })
+
+  it('goes on with the session kept while the app was closed, and with its volume', async () => {
+    const c = setup({ id: 'cs_kept', volume: 0.3, muted: false })
+    await c.store.getState().start()
+    await c.store.getState().resume()
+    expect(c.store.getState().selfId).toBe('cs_kept')
+    expect(c.api.log).not.toContain('register')
+    expect(c.player.calls).toContain('volume:0.3')
+    await c.store.getState().stop()
+  })
+
+  it('registers again when the server has forgotten the session', async () => {
+    const c = setup({ id: 'cs_old' })
+    c.api.connectHeartbeat = async () => { throw Object.assign(new Error('gone'), { status: 404 }) }
+    await c.store.getState().start()
+    await c.store.getState().resume()
+    expect(c.store.getState().selfId).toBe('cs_self')
+    await c.store.getState().stop()
+  })
+
+  it('leaves the reports to the player while it is not in front', async () => {
+    const c = setup()
+    await c.store.getState().start()
+    await c.store.getState().resume()
+    const reports = (): number => c.api.log.filter((l) => l === 'putState').length
+    const before = reports()
+    hide(true)
+    ;(c.player.getState() as { volume: number }).volume = 0.1
+    c.player.fire()
+    expect(reports()).toBe(before)
+    hide(false)
+    await c.store.getState().resume()
+    expect(reports()).toBe(before + 1)
+    await c.store.getState().stop()
+  })
+})
+
+it('asks for the commands missed while the stream was down', async () => {
+  vi.useFakeTimers()
+  const api = fakeApi()
+  const asked: (string | undefined)[] = []
+  api.connectEventsUrl = async (_id, last) => { asked.push(last); return 'https://x/events' }
+  const store = createConnectStore({ api, player: fakePlayer(), deviceName: 'PC', platform: 'web', makeEventSource: (u) => new FakeEventSource(u) as unknown as EventSource })
+  await store.getState().start()
+  FakeEventSource.instances[0]!.onmessage?.({ data: '{"type":"command","kind":"play"}', lastEventId: '42' } as MessageEvent)
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  expect(asked).toEqual(['', '42'])
+  await store.getState().stop()
+})
+
+it('keeps the order of the songs queued from another device, however long each takes to find', async () => {
+  const player = fakePlayer()
+  const waits: Record<string, number> = { a: 30, b: 0 }
+  const store = createConnectStore({
+    api: fakeApi(), player, deviceName: 'PC', platform: 'web',
+    resolveTracks: async ([id]) => { await new Promise((r) => setTimeout(r, waits[id!])); return [track(id!)] },
+    makeEventSource: (u) => new FakeEventSource(u) as unknown as EventSource
+  })
+  await store.getState().start()
+  for (const id of ['a', 'b']) FakeEventSource.instances[0]!.emit({ type: 'command', kind: 'addToQueue', payload: { trackIds: [id] } })
+  await vi.waitFor(() => expect(player.calls).toHaveLength(2))
+  expect(player.calls).toEqual(['addToQueue:a', 'addToQueue:b'])
+  await store.getState().stop()
+})

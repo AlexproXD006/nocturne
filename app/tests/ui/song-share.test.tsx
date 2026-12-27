@@ -152,9 +152,8 @@ describe('menu entries', () => {
     expect(useSongShare.getState().track?.id).toBe('1')
   })
 
-  it('the fullscreen player has a Share song button wired to the same store', async () => {
+  it('the fullscreen player offers the same menu', async () => {
     const src = (await import('@/components/FullscreenPlayer.tsx?raw')).default
-    expect(src).toContain("label={tr('share.menu')}")
-    expect(src).toContain('useSongShare.getState().open(track)')
+    expect(src).toContain('<TrackMenu')
   })
 })

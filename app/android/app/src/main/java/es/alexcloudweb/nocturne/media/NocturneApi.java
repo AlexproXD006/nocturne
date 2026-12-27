@@ -24,6 +24,8 @@ import org.json.JSONObject;
 final class NocturneApi {
     private static final String TAG = "NocturneApi";
     private static final long EXPIRY_SKEW_MS = 30_000;
+    /** The server says something every 20 s: this long without a word means the connection is dead. */
+    private static final int EVENTS_SILENCE_MS = 45_000;
     private static final int MAX_BODY = 8 * 1024 * 1024;
     private static final int MAX_ERROR_BODY = 64 * 1024;
 
@@ -223,6 +225,43 @@ final class NocturneApi {
             } catch (HttpException again) {
                 throw requestFailure(again);
             }
+        }
+    }
+
+    /** Opens a text/event-stream answer; the caller reads and disconnects it. {@code lastId}: the last event it got. */
+    HttpURLConnection openEvents(String path, String lastId) throws IOException {
+        NocturneAuth.Session s = session();
+        if (s == null) throw new AuthException("signed out");
+        if (s.expiresAt - EXPIRY_SKEW_MS <= System.currentTimeMillis()) s = keeper.refresh(s);
+        try {
+            return connectEvents(s, path, lastId);
+        } catch (HttpException e) {
+            if (!isSessionEnd(e.status, e.code)) throw requestFailure(e);
+            try {
+                return connectEvents(keeper.refresh(s), path, lastId);
+            } catch (HttpException again) {
+                throw requestFailure(again);
+            }
+        }
+    }
+
+    private static HttpURLConnection connectEvents(NocturneAuth.Session s, String path, String lastId) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(s.serverUrl + path).openConnection();
+        boolean open = false;
+        try {
+            c.setConnectTimeout(10_000);
+            c.setReadTimeout(EVENTS_SILENCE_MS);
+            c.setRequestProperty("Accept", "text/event-stream");
+            c.setRequestProperty("Cache-Control", "no-cache");
+            c.setRequestProperty("User-Agent", "Nocturne-Android");
+            c.setRequestProperty("Authorization", "Bearer " + s.accessToken);
+            if (!lastId.isEmpty()) c.setRequestProperty("Last-Event-ID", lastId);
+            int status = c.getResponseCode();
+            if (status != 200) throw httpError(status, c.getErrorStream());
+            open = true;
+            return c;
+        } finally {
+            if (!open) c.disconnect();
         }
     }
 

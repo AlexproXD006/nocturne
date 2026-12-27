@@ -4,7 +4,14 @@ import { buildUrl } from '../lib/url'
 import type { SessionEnd } from '../store/session'
 import type { NativeAuth } from '../platform/nativePlayerTypes'
 import type {
+  ActivityItem,
+  FriendsOverview,
+  Person,
+  Profile,
+  SocialSettings,
+  SongMessage,
   SnippetRequest,
+  SongSort,
   TrackDownloadInfo,
   TrackSnippet,
   EqPresetInput,
@@ -547,8 +554,9 @@ export class ApiClient {
   }
 
   /** `genre` needs capabilities.catalog. */
-  librarySongs(offset = 0, limit = 50, signal?: AbortSignal, genre?: string): Promise<Page<Track>> {
-    return this.request('GET', '/v1/library/songs', { signal, query: { offset, limit, genre } })
+  /** `sort` needs capabilities.songSort. */
+  librarySongs(offset = 0, limit = 50, signal?: AbortSignal, genre?: string, sort?: SongSort): Promise<Page<Track>> {
+    return this.request('GET', '/v1/library/songs', { signal, query: { offset, limit, genre, sort } })
   }
 
   /** `filter` needs capabilities.catalog; `type` is a comma-separated list of album types. */
@@ -571,6 +579,11 @@ export class ApiClient {
   /** A single track by id (GET /v1/library/tracks/{id}). */
   track(id: string, signal?: AbortSignal): Promise<Track> {
     return this.request('GET', `/v1/library/tracks/${encodeURIComponent(id)}`, { signal })
+  }
+
+  /** Up-to-date data of up to 500 library songs, in the order asked; the ones that are gone are left out. */
+  lookupTracks(trackIds: string[], signal?: AbortSignal): Promise<{ items: Track[] }> {
+    return this.request('POST', '/v1/library/tracks/lookup', { body: { trackIds }, signal })
   }
 
   album(id: string, signal?: AbortSignal): Promise<AlbumDetail> {
@@ -714,6 +727,91 @@ export class ApiClient {
   /** The official video of a library song (capabilities.trackClips); 404 `no_video` when it has none. */
   trackClip(trackId: string, signal?: AbortSignal): Promise<TrackClip> {
     return this.request('GET', `/v1/tracks/${encodeURIComponent(trackId)}/clip`, { signal })
+  }
+
+  // ---- Friends (capabilities.social) ----
+
+  friends(signal?: AbortSignal): Promise<FriendsOverview> {
+    return this.request('GET', '/v1/friends', { signal })
+  }
+
+  async friendsActivity(limit = 30, signal?: AbortSignal): Promise<ActivityItem[]> {
+    return (await this.request<{ items: ActivityItem[] }>('GET', '/v1/friends/activity', { query: { limit }, signal })).items
+  }
+
+  /** By user name or with the token of an invitation. Answers the same whether or not there is anybody by that name. */
+  askFriend(who: { username: string } | { invite: string }): Promise<{ ok: boolean }> {
+    return this.request('POST', '/v1/friends/requests', { body: who })
+  }
+
+  takeBackRequest(id: string): Promise<void> {
+    return this.request('DELETE', `/v1/friends/requests/${encodeURIComponent(id)}`)
+  }
+
+  friendInvite(token: string, signal?: AbortSignal): Promise<Person & { me: boolean; friend: boolean }> {
+    return this.request('GET', `/v1/friends/invites/${encodeURIComponent(token)}`, { signal })
+  }
+
+  acceptFriend(id: string): Promise<void> {
+    return this.request('POST', `/v1/friends/${encodeURIComponent(id)}/accept`)
+  }
+
+  /** Ends a friendship or turns a request down. */
+  removeFriend(id: string): Promise<void> {
+    return this.request('DELETE', `/v1/friends/${encodeURIComponent(id)}`)
+  }
+
+  blockPerson(id: string, on: boolean): Promise<void> {
+    return this.request(on ? 'PUT' : 'DELETE', `/v1/friends/${encodeURIComponent(id)}/block`)
+  }
+
+  async friendBlend(id: string): Promise<Track[]> {
+    return (await this.request<{ items: Track[] }>('GET', `/v1/friends/${encodeURIComponent(id)}/blend`)).items
+  }
+
+  sendSong(id: string, trackId: string, note: string): Promise<{ id: string }> {
+    return this.request('POST', `/v1/friends/${encodeURIComponent(id)}/songs`, { body: { trackId, note } })
+  }
+
+  async receivedSongs(signal?: AbortSignal): Promise<SongMessage[]> {
+    return (await this.request<{ items: SongMessage[] }>('GET', '/v1/me/songs', { signal })).items
+  }
+
+  markSongsRead(): Promise<void> {
+    return this.request('POST', '/v1/me/songs/read')
+  }
+
+  deleteReceivedSong(id: string): Promise<void> {
+    return this.request('DELETE', `/v1/me/songs/${encodeURIComponent(id)}`)
+  }
+
+  profile(id: string, signal?: AbortSignal): Promise<Profile> {
+    return this.request('GET', `/v1/profiles/${encodeURIComponent(id)}`, { signal })
+  }
+
+  socialSettings(signal?: AbortSignal): Promise<SocialSettings> {
+    return this.request('GET', '/v1/me/social', { signal })
+  }
+
+  saveSocialSettings(patch: Partial<Omit<SocialSettings, 'privateUntil'>>): Promise<SocialSettings> {
+    return this.request('PATCH', '/v1/me/social', { body: patch })
+  }
+
+  setPrivateSession(on: boolean): Promise<SocialSettings> {
+    return this.request('PUT', '/v1/me/social/private', { body: { on } })
+  }
+
+  /** The link that others open to ask me; `renew` makes the old one stop working. */
+  myInvite(renew = false): Promise<{ token: string; url: string }> {
+    return this.request('POST', '/v1/me/social/invite', { body: { renew } })
+  }
+
+  publishPlaylist(id: string, on: boolean): Promise<Playlist> {
+    return this.request('PUT', `/v1/playlists/${encodeURIComponent(id)}/profile`, { body: { on } })
+  }
+
+  followPlaylist(id: string, on: boolean): Promise<void> {
+    return this.request('PUT', `/v1/playlists/${encodeURIComponent(id)}/follow`, { body: { on } })
   }
 
   /** Beat and bass map of a track (capabilities.trackPulse). */
@@ -928,11 +1026,13 @@ export class ApiClient {
 
   /** Absolute SSE URL for a session's event stream, with a fresh access token in the
    *  query (EventSource cannot send an Authorization header). */
-  async connectEventsUrl(id: string): Promise<string> {
+  /** `lastEventId`: the last event received, to be sent the commands that came after it. */
+  async connectEventsUrl(id: string, lastEventId?: string): Promise<string> {
     let session = this.session()
     if (session.expiresAt - EXPIRY_SKEW_MS <= this.now()) session = await this.refresh()
     return buildUrl(session.serverUrl, `/v1/connect/sessions/${encodeURIComponent(id)}/events`, {
-      access_token: session.accessToken
+      access_token: session.accessToken,
+      last_event_id: lastEventId || undefined
     })
   }
 

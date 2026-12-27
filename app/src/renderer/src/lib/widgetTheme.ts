@@ -21,7 +21,7 @@ export function rgbToHex(rgb: string): string | null {
 
 export function appThemePayload(theme: ThemeId, accent: AccentId): AppThemePayload {
   const known = THEMES.some((t) => t.id === theme)
-  const id: ThemeId = known ? theme : 'glass'
+  const id: ThemeId = known ? theme : 'nocturne'
   // The Adaptive theme always takes the cover colour; 'adaptive' accent does too.
   if (id === 'adaptive' || accent === 'adaptive') return { theme: id, accent: null }
   const preset = ACCENTS[accent]

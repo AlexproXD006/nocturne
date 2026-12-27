@@ -61,28 +61,23 @@ function QueueRow({
       onDragEnd={onDragEnd}
       onDoubleClick={play}
       className={cx(
-        'group flex h-14 items-center gap-3 rounded-lg px-2 transition-colors hover:bg-white/[0.05]',
+        'group relative flex h-14 items-center gap-3 rounded-lg px-2 transition-colors hover:bg-white/[0.05]',
         over && 'ring-1 ring-accent/60'
       )}
     >
-      {/* Drag handle (mouse only: HTML5 drag-and-drop does not work on touch). The current row gets
-          an equal spacer so both kinds of rows line up. */}
-      {draggable ? (
-        <GripVertical className="hidden h-4 w-4 shrink-0 cursor-grab text-fg-subtle opacity-0 group-hover:opacity-100 md:block" />
-      ) : (
-        <span className="hidden w-4 shrink-0 md:block" aria-hidden />
-      )}
+      {/* Drag handle (mouse only: HTML5 drag-and-drop does not work on touch), in the margin: the covers stay under the headings. */}
+      {draggable && <GripVertical className="absolute top-5 -left-2 hidden h-4 w-4 cursor-grab text-fg-subtle opacity-0 group-hover:opacity-100 md:block" />}
       <div className="relative shrink-0">
-        <Artwork images={item.track.artwork} size={44} className="h-11 w-11" rounded="rounded-md" />
+        <Artwork images={item.track.artwork} size={44} className="h-11 w-11" rounded="rounded-[10px]" />
         {current && (
-          <div className="absolute inset-0 flex items-center justify-center rounded-md bg-black/45">
+          <div className="absolute inset-0 flex items-center justify-center rounded-[10px] bg-black/45">
             <Equalizer paused={!playing} />
           </div>
         )}
       </div>
       <button type="button" className="min-w-0 flex-1 text-left" onClick={play} aria-label={tr('card.play', { title: item.track.title })}>
-        <p className={cx('truncate text-sm font-medium', current && 'text-accent')}>{item.track.title}</p>
-        <p className="truncate text-xs text-fg-muted">{artistNames(item.track.artists)}</p>
+        <p className={cx('truncate text-[15px] font-semibold', current && 'text-accent')}>{item.track.title}</p>
+        <p className="truncate text-[13px] text-fg-muted">{artistNames(item.track.artists)}</p>
       </button>
       {!current && !readOnly && (
         <button
@@ -102,9 +97,9 @@ function SectionHeader({ title, onClear }: { title: string; onClear?: () => void
   const tr = useT()
   return (
     <div className="mt-5 flex items-center justify-between gap-3 px-2 pb-2">
-      <p className="min-w-0 truncate text-xs font-semibold tracking-wide text-fg-subtle uppercase">{title}</p>
+      <p className="min-w-0 truncate text-sm font-semibold text-fg-muted">{title}</p>
       {onClear && (
-        <button onClick={onClear} aria-label={tr('queue.clearLabel', { title })} className="-my-2 shrink-0 px-1 py-2 text-xs text-fg-muted hover:text-fg">
+        <button onClick={onClear} aria-label={tr('queue.clearLabel', { title })} className="-my-2 shrink-0 px-1 py-2 text-[13px] text-fg-muted hover:text-fg">
           {tr('queue.clear')}
         </button>
       )}
@@ -198,8 +193,8 @@ function RemoteQueue(): ReactNode {
   return (
     <div className="flex h-full flex-col">
       <div className="hide-scrollbar flex-1 overflow-y-auto px-3 pb-6">
-        <p className="flex items-center gap-1.5 px-2 pt-2 pb-2 text-xs font-semibold tracking-wide text-accent uppercase">
-          <MonitorSpeaker className="h-3.5 w-3.5" /> Now playing on {remote.name}
+        <p className="flex items-center gap-1.5 px-2 pt-2 pb-2 text-sm font-semibold text-accent">
+          <MonitorSpeaker className="h-4 w-4" /> {tr('queue.nowOn', { name: remote.name })}
         </p>
         <QueueRow item={{ uid: 'remote-now', track: t }} index={0} current readOnly />
         {user.length > 0 && <SectionHeader title={tr('queue.nextInQueue')} />}
@@ -230,7 +225,7 @@ export function QueuePanel(): ReactNode {
   return (
     <div className="flex h-full flex-col">
       <div className="hide-scrollbar flex-1 overflow-y-auto px-3 pb-6">
-        <p className="px-2 pt-2 pb-2 text-xs font-semibold tracking-wide text-fg-subtle uppercase">{tr('queue.nowPlaying')}</p>
+        <p className="px-2 pt-2 pb-2 text-sm font-semibold text-fg-muted">{tr('queue.nowPlaying')}</p>
         <QueueRow item={now} index={queue.index} current />
         {user.length > 0 && (
           <>

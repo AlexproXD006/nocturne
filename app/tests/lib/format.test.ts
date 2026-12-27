@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { artistNames, formatTime, formatTotal, greeting, plural } from '@/lib/format'
+import { artistNames, formatTime, formatTotal, greeting, plural, timeAgo } from '@/lib/format'
 
 describe('formatTime', () => {
   it.each([
@@ -79,4 +79,16 @@ describe('greeting', () => {
   ])('hour %d -> %s', (h, out) => {
     expect(greeting(h)).toBe(out)
   })
+})
+
+describe('timeAgo', () => {
+  const now = Date.parse('2026-12-27T12:00:00Z')
+  it.each([
+    ['2026-12-27T11:59:30Z', 'just now'],
+    ['2026-12-27T12:00:30Z', 'just now'],
+    ['not a date', 'just now'],
+    ['2026-12-27T11:55:00Z', '5 min. ago'],
+    ['2026-12-27T09:00:00Z', '3 hr. ago'],
+    ['2026-12-26T11:00:00Z', 'yesterday']
+  ])('%s is "%s"', (iso, said) => expect(timeAgo(iso, now)).toBe(said))
 })

@@ -375,6 +375,8 @@ def delete(playlist_id: str) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM v1_playlist_meta WHERE playlist_id=?", (playlist_id,))
         conn.execute("DELETE FROM v1_playlist_shares WHERE playlist_id=?", (playlist_id,))
+        from .social import forget_playlist
+        forget_playlist(conn, playlist_id)
 
 
 # ---------------------------------------------------------------------------
@@ -424,7 +426,8 @@ def _artwork(covers: list[tuple[str, str]]) -> list[dict]:
 
 
 def to_wire(row: dict, meta: Optional[dict], account: dict, summary: Optional[dict] = None,
-            names: Optional[dict] = None, shares: Optional[dict] = None) -> dict:
+            names: Optional[dict] = None, shares: Optional[dict] = None,
+            on_profile: Optional[set] = None) -> dict:
     if summary is None:
         summary = _summaries([row["id"]])[row["id"]]
     owner = owner_of(meta)
@@ -443,10 +446,17 @@ def to_wire(row: dict, meta: Optional[dict], account: dict, summary: Optional[di
         obj["public"] = token is not None
         if token:
             obj["shareUrl"] = f"{config.PUBLIC_URL}/lista/{token}"
+    if owner and owner == account["id"]:
+        if on_profile is None:
+            from .social import published_ids
+            on_profile = published_ids(owner)
+        obj["onProfile"] = row["id"] in on_profile
     if owner:
         if names is None:
             names = _account_names([owner])
-        obj["owner"] = {"id": owner, "name": names.get(owner, "")}
+        name = names.get(owner, "")
+        # A username may be an e-mail address: others never see it.
+        obj["owner"] = {"id": owner, "name": name if owner == account["id"] or "@" not in name else ""}
     return obj
 
 
@@ -473,20 +483,22 @@ def _created(item: tuple[dict, Optional[dict]]) -> str:
 
 
 def list_wire(account: dict, offset: int = 0, limit: Optional[int] = None) -> tuple[list[dict], int]:
-    """Like visible_rows, with the account's smart playlists among its own."""
-    from . import smart_playlists as smart
+    """Like visible_rows, with the account's smart playlists among its own and those followed from friends after them."""
+    from . import smart_playlists as smart, social
     items = visible_rows(account)
     own = [item for item in items if owner_of(item[1])]
     own += [(row, None) for row in smart.rows(account["id"])]
     own.sort(key=_created, reverse=True)
-    items = own + [item for item in items if not owner_of(item[1])]
+    followed = [(row, get_meta(i)) for i in social.followed_ids(account["id"]) if (row := nova_db.get_playlist(i))]
+    items = own + followed + [item for item in items if not owner_of(item[1])]
     total = len(items)
     page = items[offset:] if limit is None else items[offset:offset + limit]
     normal = [(r, m) for r, m in page if not smart.is_smart(r["id"])]
     summaries = _summaries([r["id"] for r, _ in normal])
     names = _account_names(owner_of(m) for _, m in normal)
     shares = share_tokens(r["id"] for r, _ in normal)
-    wires = {r["id"]: to_wire(r, m, account, summaries[r["id"]], names, shares) for r, m in normal}
+    on_profile = social.published_ids(account["id"])
+    wires = {r["id"]: to_wire(r, m, account, summaries[r["id"]], names, shares, on_profile) for r, m in normal}
     wires.update((w["id"], w) for w in smart.summaries(
         account, [r for r, _ in page if smart.is_smart(r["id"])]))
     return [wires[r["id"]] for r, _ in page], total

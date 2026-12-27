@@ -6,7 +6,7 @@ import { CLEAR_SCHEMES, WALLPAPERS, type ClearScheme } from '../lib/clearGlass'
 import { cx } from '../components/common'
 import { Row, Segmented, Toggle } from './SettingsControls'
 
-export type MockVariant = 'midnight' | 'clear-light' | 'clear-dark'
+export type MockVariant = 'midnight' | 'clear-light' | 'clear-dark' | 'glass27'
 
 const MOCK = {
   midnight: {
@@ -15,6 +15,13 @@ const MOCK = {
     line: 'rgb(255 255 255 / 0.18)',
     text: '#eef2fa',
     accent: '143 180 255'
+  },
+  glass27: {
+    bg: 'radial-gradient(70% 90% at 85% 10%, #ff9a5c 0%, transparent 60%), radial-gradient(80% 90% at 10% 90%, #1a8fd0 0%, transparent 65%), #4a2f7d',
+    island: 'linear-gradient(135deg, rgb(255 255 255 / 0.22), rgb(20 20 24 / 0.2) 30%), rgb(20 20 20 / 0.34)',
+    line: 'rgb(255 255 255 / 0.42)',
+    text: '#ffffff',
+    accent: '96 205 255'
   },
   'clear-dark': {
     bg: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 100' preserveAspectRatio='none'%3E%3Crect width='160' height='100' fill='%2309090c'/%3E%3Cpath d='M-5 78C30 70 55 74 80 52S130 16 170 6V42C138 42 118 70 82 87S24 104-5 102Z' fill='%2326262d'/%3E%3Cpath d='M-5 78C30 70 55 74 80 52S130 16 170 6' fill='none' stroke='%23fff' stroke-opacity='.7' stroke-width='.8'/%3E%3C/svg%3E\") center / cover",
@@ -73,6 +80,7 @@ export function ClearGlassPanel(): ReactNode {
   const tr = useT()
   const clear = useSettings((s) => s.clear)
   const updateClear = useSettings((s) => s.updateClear)
+  const bent = useSettings((s) => s.theme === 'glass27')
   const tId = useId()
   const schemeLabel = (s: ClearScheme): string => tr(`cg.scheme.${s}`)
   return (
@@ -101,7 +109,7 @@ export function ClearGlassPanel(): ReactNode {
       <Row label={tr('cg.reduce')} hint={tr('cg.reduceHint')}>
         <Toggle label={tr('cg.reduce')} checked={clear.reduceTransparency} onChange={(v) => updateClear({ reduceTransparency: v })} />
       </Row>
-      <Row label={tr('cg.wallpaper')} hint={tr('cg.wallpaperHint')}>
+      <Row label={tr('cg.wallpaper')} hint={tr(bent ? 'cg.wallpaperHint27' : 'cg.wallpaperHint')}>
         <div role="radiogroup" aria-label={tr('cg.wallpaper')} className="grid grid-cols-3 gap-2.5 sm:w-[19rem]">
           {WALLPAPERS.map((w) => {
             const selected = clear.wallpaper === w.id

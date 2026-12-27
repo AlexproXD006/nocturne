@@ -15,6 +15,7 @@ import * as Q from '../player/queue'
 import { compactResolved } from '../player/resolveTracks'
 import { throttle } from '../lib/throttle'
 import { sessionDisplayName } from '../lib/deviceName'
+import type { NativeConnect } from '../platform/nativePlayerTypes'
 
 /** Minimal API surface the Connect store needs (keeps tests independent of ApiClient). */
 export interface ConnectApi {
@@ -24,8 +25,13 @@ export interface ConnectApi {
   connectPutState(id: string, state: ConnectPlaybackState): Promise<void>
   connectHeartbeat(id: string): Promise<void>
   connectCommand(id: string, kind: ConnectCommandKind, payload?: Record<string, unknown>): Promise<void>
-  connectEventsUrl(id: string): Promise<string>
+  connectEventsUrl(id: string, lastEventId?: string): Promise<string>
   connectRename?(id: string, name: string): Promise<void>
+}
+
+/** Android: the connection is native and outlives this screen (see NativeConnect). */
+export interface ConnectNativeLink extends NativeConnect {
+  onEvent(listener: (event: unknown) => void): void
 }
 
 export interface ConnectDeps {
@@ -37,6 +43,9 @@ export interface ConnectDeps {
   resolveTracks?: (ids: string[], context: ConnectContext | null, known: Track[]) => Promise<(Track | null)[]>
   /** User-facing notices (e.g. "Lost connection to PC"). */
   notify?: (message: string, tone?: 'info' | 'error') => void
+  native?: ConnectNativeLink
+  /** Something changed among friends (a request, a song, a new session of theirs). */
+  onSocial?: (what: string) => void
   /** Injectable for tests; defaults to the global EventSource. */
   makeEventSource?: (url: string) => EventSource
   now?: () => number
@@ -72,6 +81,8 @@ export interface ConnectStoreState {
 
   start(): Promise<void>
   stop(): Promise<void>
+  /** Android: the player store has caught up with the service, so this screen can answer the other devices. */
+  resume(): Promise<void>
   refresh(): Promise<void>
   openPanel(): void
   closePanel(): void
@@ -178,6 +189,15 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
   let holdUntil = 0
   let misses = 0
   let playSeq = 0
+  /** Songs to queue are looked up one command after another, so that they keep their order. */
+  let queueing: Promise<void> = Promise.resolve()
+  /** The last event received, to ask for the ones missed when the stream is opened again. */
+  let lastEventId = ''
+  const native = deps.native
+  /** This screen reports and obeys. On Android, only while it is in front; the player does it the rest of the time. */
+  let inCharge = !native
+  let caughtUp = false
+  let taking: Promise<void> | null = null
 
   async function resolve(ids: string[], context: ConnectContext | null): Promise<(Track | null)[]> {
     const known = deps.player.getState().queue.items.map((i) => i.track)
@@ -226,10 +246,15 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
       case 'playNext': {
         const ids = idList(payload.trackIds)
         if (!ids) return
-        const tracks = (await resolve(ids, null)).filter((t): t is Track => t !== null)
-        if (tracks.length === 0) return
-        if (kind === 'addToQueue') deps.player.getState().addToQueue(tracks)
-        else deps.player.getState().addNext(tracks)
+        const before = queueing
+        queueing = (async () => {
+          await before
+          const tracks = (await resolve(ids, null).catch((): (Track | null)[] => [])).filter((t): t is Track => t !== null)
+          if (tracks.length === 0) return
+          if (kind === 'addToQueue') deps.player.getState().addToQueue(tracks)
+          else deps.player.getState().addNext(tracks)
+        })()
+        await queueing
         break
       }
       case 'transferTo': break // controller-side only
@@ -240,7 +265,7 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
 
   async function pushState(force = false): Promise<void> {
     const id = store.getState().selfId
-    if (!id) return
+    if (!id || !inCharge) return
     const snap = snapshot(deps.player, now())
     const key = stateKey(snap)
     if (!force && key === lastKey) {
@@ -267,25 +292,31 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
     store.setState(patch)
   }
 
+  function onEvent(event: ConnectEvent): void {
+    if (event.type === 'command') void executeCommand(event.kind, event.payload ?? {})
+    else if (event.type === 'closed') void reregister()
+    else if (event.type === 'social') deps.onSocial?.(event.what ?? '')
+    else if (event.type === 'state' && event.sessionId && event.sessionId !== store.getState().selfId) {
+      applyState(event.sessionId, event.state ?? {}, true)
+    }
+  }
+
   async function openStream(id: string): Promise<void> {
     if (stopped) return
     try {
-      const url = await deps.api.connectEventsUrl(id)
+      const url = await deps.api.connectEventsUrl(id, lastEventId)
       if (stopped) return
       const source = makeES(url)
       es = source
       source.onmessage = (e: MessageEvent): void => {
+        if (e.lastEventId) lastEventId = e.lastEventId
         let event: ConnectEvent
         try {
           event = JSON.parse(e.data as string) as ConnectEvent
         } catch {
           return
         }
-        if (event.type === 'command') void executeCommand(event.kind, event.payload ?? {})
-        else if (event.type === 'closed') void reregister()
-        else if (event.type === 'state' && event.sessionId && event.sessionId !== store.getState().selfId) {
-          applyState(event.sessionId, event.state ?? {}, true)
-        }
+        onEvent(event)
       }
       source.onerror = (): void => {
         // CONNECTING(0) means the browser is already retrying; only act when fully closed.
@@ -312,8 +343,9 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
     // Our session was pruned/closed server-side; register a fresh one.
     if (stopped) return
     closeStream()
+    lastEventId = ''
     store.setState({ selfId: null })
-    await registerSelf()
+    await (native ? takeOver() : registerSelf())
   }
 
   function closeStream(): void {
@@ -340,6 +372,57 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
       await openStream(s.id)
     } catch {
       /* will retry on next start/visibility */
+    }
+  }
+
+  const inFront = (): boolean => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+
+  /** Android: goes on with the session that native kept open, or registers one, and answers from now on. */
+  function takeOver(): Promise<void> {
+    if (!native || stopped || !caughtUp) return Promise.resolve()
+    taking ??= (async () => {
+      try {
+        const kept = await native.session()
+        if (stopped) return
+        if (kept.volume !== undefined) {
+          const p = deps.player.getState()
+          if (kept.volume !== p.volume) p.setVolume(kept.volume)
+          if ((kept.muted === true) !== deps.player.getState().muted) deps.player.getState().toggleMute()
+        }
+        let id = kept.id || store.getState().selfId || ''
+        if (id) {
+          await deps.api.connectHeartbeat(id).catch((e: { status?: number }) => {
+            if (e.status === 404) id = '' // forgotten by the server
+          })
+        }
+        if (!id && !stopped) id = (await deps.api.connectRegister(store.getState().selfName, deps.platform, true)).id
+        if (stopped) {
+          if (id) void deps.api.connectUnregister(id).catch(() => undefined)
+          return
+        }
+        store.setState({ selfId: id })
+        const { volume, muted } = deps.player.getState()
+        native.setVolume(volume, muted)
+        await native.attach({ id, name: store.getState().selfName, platform: deps.platform })
+        inCharge = !stopped && inFront()
+        await pushState(true)
+      } catch {
+        /* tried again the next time the app comes to the front */
+      } finally {
+        taking = null
+      }
+    })()
+    return taking
+  }
+
+  if (native) {
+    native.onEvent((e) => {
+      if (!stopped && e && typeof e === 'object') onEvent(e as ConnectEvent)
+    })
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (!inFront()) inCharge = false
+      })
     }
   }
 
@@ -377,16 +460,17 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
       if (!stopped) return
       stopped = false
       set({ active: true })
-      await registerSelf()
+      await (native ? takeOver() : registerSelf())
       // Push state on relevant player changes; local playback starting ends remote control.
       unsubPlayer = deps.player.subscribe((st, prev) => {
         void pushState(false)
+        if (prev && (st.volume !== prev.volume || st.muted !== prev.muted)) native?.setVolume(st.volume, st.muted)
         if (get().controlling && st && prev && st.status === 'playing' && prev.status !== 'playing') get().release()
       })
       // Heartbeat + position sync.
       pushTimer = setInterval(() => void pushState(true), STATE_PUSH_INTERVAL_MS)
-      // Refresh the SSE stream before the access token in its URL expires.
-      streamTimer = setInterval(() => {
+      // Refresh the SSE stream before the access token in its URL expires (native looks after its own).
+      if (!native) streamTimer = setInterval(() => {
         const id = get().selfId
         if (id) {
           closeStream()
@@ -395,8 +479,18 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
       }, STREAM_REFRESH_MS)
     },
 
+    resume() {
+      caughtUp = true
+      return takeOver()
+    },
+
     async stop() {
+      if (native && !stopped) {
+        inCharge = false
+        void native.detach().catch(() => undefined)
+      }
       stopped = true
+      lastEventId = ''
       const id = get().selfId
       if (unsubPlayer) { unsubPlayer(); unsubPlayer = null }
       if (pushTimer) { clearInterval(pushTimer); pushTimer = null }
@@ -564,6 +658,7 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
       if (!clean || clean === get().selfName) return
       set({ selfName: clean })
       const id = get().selfId
+      if (id && native) void native.attach({ id, name: clean, platform: deps.platform }).catch(() => undefined)
       if (id && deps.api.connectRename) await deps.api.connectRename(id, clean).catch(() => undefined)
     }
   }))

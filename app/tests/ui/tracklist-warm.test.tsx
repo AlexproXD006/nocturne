@@ -68,3 +68,34 @@ describe('TrackList intent pre-buffering', () => {
     vi.useRealTimers()
   })
 })
+
+describe('TrackList: what plays a song', () => {
+  const row = (): Element => screen.getByText('Bruma').closest('[role=row]')!
+  const press = (pointerType: string, clickType = pointerType, detail = 1): void => {
+    fireEvent.pointerDown(row(), { pointerType })
+    fireEvent.pointerUp(row(), { pointerType })
+    fireEvent(row(), Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true, detail }), { pointerType: clickType }))
+  }
+
+  it.each(['touch', 'mouse', undefined])('one tap, also where its click says %s (WebKit)', (clickType) => {
+    render(<TrackList tracks={list} context={ctx} />)
+    press('touch', clickType as string)
+    expect(h.played).toHaveBeenCalledOnce()
+  })
+
+  it('two clicks of a mouse, not one', () => {
+    render(<TrackList tracks={list} context={ctx} />)
+    press('mouse')
+    expect(h.played).not.toHaveBeenCalled()
+    fireEvent.doubleClick(row())
+    expect(h.played).toHaveBeenCalledOnce()
+  })
+
+  it('a double tap plays it once', () => {
+    render(<TrackList tracks={list} context={ctx} />)
+    press('touch', 'mouse')
+    press('touch', 'mouse', 2)
+    fireEvent.doubleClick(row())
+    expect(h.played).toHaveBeenCalledOnce()
+  })
+})

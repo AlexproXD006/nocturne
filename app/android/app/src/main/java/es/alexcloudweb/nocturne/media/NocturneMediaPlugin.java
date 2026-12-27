@@ -20,10 +20,6 @@ import es.alexcloudweb.nocturne.widget.KeyValueStore;
 import es.alexcloudweb.nocturne.widget.WidgetUpdater;
 import androidx.media3.common.MediaItem;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
@@ -43,7 +39,8 @@ import org.json.JSONObject;
  *   <li>{@code setAuth / getAuth / refreshAuth}: the session, kept and refreshed natively.
  *   <li>{@code getSnapshot}: the native queue (adopted when Android Auto started playback).
  *   <li>{@code resync}: what is sounding right now; the screen that asks receives the events from then on.
- *   <li>event {@code event}: state, position, index, error, queue, liked, command, auth, authEnded, remoteVolume, remoteMuted, remoteTransport.
+ *   <li>{@code connectSession / connectAttach / connectDetach / connectVolume}: this phone in Nocturne Connect ({@link ConnectLink}).
+ *   <li>event {@code event}: state, position, index, error, queue, liked, command, connect, auth, authEnded, remoteVolume, remoteMuted, remoteTransport.
  * </ul>
  *
  * <p>While the WebView lives the plugin keeps a {@link MediaController} connected: that binding creates
@@ -73,6 +70,24 @@ public class NocturneMediaPlugin extends Plugin {
     }
 
     @Override
+    protected void handleOnStart() {
+        super.handleOnStart();
+        onScreen(true);
+    }
+
+    @Override
+    protected void handleOnStop() {
+        onScreen(false);
+        super.handleOnStop();
+    }
+
+    /** From here on the player answers the other devices, until the screen says it is up to date. */
+    private void onScreen(boolean front) {
+        Context ctx = getContext();
+        if (ctx != null) EventHub.runOnMain(() -> ConnectLink.get(ctx).screen(front));
+    }
+
+    @Override
     protected void handleOnDestroy() {
         // The WebView is going away; playback continues in the service.
         boolean last = EventHub.leaveSink(sink);
@@ -91,21 +106,22 @@ public class NocturneMediaPlugin extends Plugin {
         final Boolean play = call.hasOption("play") && !call.getData().isNull("play") ? call.getBoolean("play", true) : null;
         final long startMs = (long) (call.getDouble("startAt", 0.0) * 1000);
         final boolean reset = Boolean.TRUE.equals(call.getBoolean("reset", false));
-        final List<MediaItem> items = new ArrayList<>();
-        final Map<String, SongFacts> facts = new HashMap<>();
+        final NocturneMediaService.QueueIn queue = new NocturneMediaService.QueueIn();
+        queue.context = call.getObject("context");
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o != null && !o.optString("uid", "").isEmpty() && !o.optString("trackId", "").isEmpty()) {
-                    items.add(NocturneMediaService.itemFromJs(o));
+                    queue.items.add(NocturneMediaService.itemFromJs(o));
+                    queue.order.put(o.optString("uid", ""), SessionStore.orderOf(o));
                     SongFacts f = SongFacts.fromMix(o.optJSONObject("mix"));
-                    if (f != null) facts.put(o.optString("trackId", ""), f);
+                    if (f != null) queue.facts.put(o.optString("trackId", ""), f);
                 }
             }
         }
-        if (!items.isEmpty()) {
+        if (!queue.items.isEmpty()) {
             EventHub.runOnMain(this::ensureConnected);
-            EventHub.withService(s -> s.cmdSetQueue(items, facts, index, play, startMs, reset));
+            EventHub.withService(s -> s.cmdSetQueue(queue, index, play, startMs, reset));
         }
         call.resolve();
     }
@@ -262,6 +278,62 @@ public class NocturneMediaPlugin extends Plugin {
         call.resolve(res);
     }
 
+    /** {@code {id}} of the session that native kept open, with {@code volume, muted} when another device changed them. */
+    @PluginMethod
+    public void connectSession(PluginCall call) {
+        withConnect(call, link -> call.resolve(JSObject.fromJSONObject(link.current())));
+    }
+
+    /** This phone's Connect session. From now on (and until it leaves the front) the screen answers the commands. */
+    @PluginMethod
+    public void connectAttach(PluginCall call) {
+        final String id = call.getString("id", "");
+        final String name = call.getString("name", "");
+        final String platform = call.getString("platform", "android");
+        withConnect(call, link -> {
+            link.attach(id, name, platform);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void connectDetach(PluginCall call) {
+        withConnect(call, link -> {
+            link.detach();
+            call.resolve();
+        });
+    }
+
+    /** The user's volume, for the other devices to see it with the app closed. */
+    @PluginMethod
+    public void connectVolume(PluginCall call) {
+        final double volume = call.getDouble("volume", 1.0);
+        final boolean muted = Boolean.TRUE.equals(call.getBoolean("muted", false));
+        withConnect(call, link -> {
+            link.setVolume(volume, muted);
+            call.resolve();
+        });
+    }
+
+    private interface ConnectUse {
+        void with(ConnectLink link) throws JSONException;
+    }
+
+    private void withConnect(PluginCall call, ConnectUse use) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("No context.");
+            return;
+        }
+        EventHub.runOnMain(() -> {
+            try {
+                use.with(ConnectLink.get(ctx));
+            } catch (JSONException e) {
+                call.reject("Bad data.");
+            }
+        });
+    }
+
     /** {@code {session}} with fresh tokens, or {@code {ended: reason}}; rejects with NETWORK when unreachable. */
     @PluginMethod
     public void refreshAuth(PluginCall call) {
@@ -313,6 +385,7 @@ public class NocturneMediaPlugin extends Plugin {
         EventHub.withService(s -> {
             JSObject res = new JSObject();
             JSONObject snap = s.snapshot();
+            s.screenUpToDate();
             res.put("snapshot", snap == null ? JSONObject.NULL : snap);
             call.resolve(res);
         });
