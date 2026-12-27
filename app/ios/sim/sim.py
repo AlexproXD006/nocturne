@@ -37,6 +37,7 @@ CHECKS = {
     "bar": "The native tab bar is there and changes the page",
     "sides": "Touches beside the tab bar reach the page",
     "menu": "An option of the menu of a song does not play it",
+    "dialog": "A dialog stays above the keyboard and closes",
     "tap": "One tap on a song plays it",
     "player": "The native small player shows the song",
     "locked": "The song goes on with the screen locked",

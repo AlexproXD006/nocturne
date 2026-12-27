@@ -111,14 +111,33 @@ final class SimTests: XCTestCase {
         let played = wait(5) { $0.time > 0 }
         picture("7-after-menu")
         check("menu", played == nil, played.map { "«\($0.title)» started to play" } ?? "nothing plays 5 s later")
+        checkDialog()
+    }
+
+    /// The option of before opened one, with a field to search. The keyboard only comes up when the field is touched.
+    private func checkDialog() {
+        let field = page.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", "Search your playlists", "Search your playlists")).firstMatch
         let close = page.buttons["Close dialog"]
-        if close.waitForExistence(timeout: 5) { touch(close) }
-        if wait(5, until: { $0.dialog.isEmpty }) == nil {
-            // What comes next needs it closed, and it is not what this check is about.
+        guard field.waitForExistence(timeout: 5), close.exists else {
             Probe.keep(app.debugDescription, as: "elements-dialog")
-            app.typeText(XCUIKeyboardKey.escape.rawValue)
-            pause(1)
+            check("dialog", false, "it did not open, or has no way out; dialog «\(Probe.state()?.dialog ?? "")»")
+            return
         }
+        let quiet = !app.keyboards.firstMatch.exists
+        touch(field)
+        let keyboard = app.keyboards.firstMatch
+        let came = keyboard.waitForExistence(timeout: 10)
+        pause(1.5)
+        picture("7-dialog-keyboard")
+        let end = field.frame.maxY
+        let top = came ? keyboard.frame.minY : 0
+        let above = !came || end <= top + 1
+        let onScreen = close.frame.minY >= 0
+        let moved = Probe.state()?.top ?? -1
+        touch(close)
+        let closed = wait(8) { $0.dialog.isEmpty } != nil
+        pause(1)
+        check("dialog", quiet && above && onScreen && closed, "keyboard \(quiet ? "waited" : "came by itself"), \(came ? "from \(top)" : "never seen"); field to \(end), page moved \(moved), \(closed ? "closed" : "still open")")
     }
 
     private func checkTap() -> Bool {
