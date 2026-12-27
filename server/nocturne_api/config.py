@@ -67,6 +67,8 @@ CATALOG_ONLINE: bool = _bool("NOCTURNE_CATALOG_ONLINE", True)
 
 # Listen to every song once, at the lowest priority: volume, tempo, key and likeness (sound.py).
 SOUND_ANALYSIS: bool = _bool("NOCTURNE_SOUND_ANALYSIS", True)
+# A download that sounds poor (mono, or cut at 12 kHz) is changed for the label's version (better_audio.py).
+BETTER_AUDIO: bool = _bool("NOCTURNE_BETTER_AUDIO", True)
 
 # ── Directories ────────────────────────────────────────────────────────────────
 DATA_DIR: str = _optional("NOCTURNE_DATA_DIR", str(Path(_music_dir) / ".nocturne_data"))

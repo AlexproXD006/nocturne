@@ -2,6 +2,15 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 2.1.2 — 2026-12-27
+
+**Canciones que suenan bien desde el principio** · servidor
+
+### Novedades
+
+- Al añadir una canción de STREAM o de Spotify, el servidor escucha cómo suena. Si viene en mono o sin agudos, busca la versión de la discográfica de esa misma grabación y se queda con ella. Si no la hay, la canción se queda como vino
+- `NOCTURNE_BETTER_AUDIO=false` lo desactiva
+
 ## 2.1.1 — 2026-12-27
 
 **El reproductor en pantallas verticales** · web, android, windows, linux, ios

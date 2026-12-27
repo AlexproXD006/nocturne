@@ -23,7 +23,7 @@ from mutagen import File as MutagenFile
 
 import database as db
 import mood_analyzer as ma
-from nocturne_api import ownership
+from nocturne_api import better_audio, ownership
 
 load_dotenv()
 
@@ -572,6 +572,12 @@ class DownloadManager:
                 )
             if not own_files:
                 raise RuntimeError("yt-dlp finished but its output file was not found")
+
+            # The first artist is enough to look for it.
+            for file_path in own_files:
+                if file_path not in files_before:
+                    better_audio.improve(file_path, title or job["title"], (artist or job["artist"]).split(",")[0],
+                                         cancelled=lambda: job.get("status") == "cancelled")
 
             job["file_path"] = own_files[0]
             job["track_id"] = _stable_id(own_files[0])
