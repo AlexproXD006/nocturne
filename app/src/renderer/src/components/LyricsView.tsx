@@ -51,6 +51,9 @@ function setWordClass(el: HTMLElement | null | undefined, state: 'sung' | 'curre
   if (state !== 'current') el.style.removeProperty('--wp')
 }
 
+/** Where the line being sung stays, as a part of the height of the lyrics. */
+const SUNG_AT = 0.38
+
 /**
  * Lyrics. Line-synced lyrics highlight the current line and fill it left→right; word-synced lyrics
  * (TTML / enhanced LRC) fill word by word, with backing vocals, duet alignment and an animated
@@ -133,7 +136,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   const scrollToEl = (el: HTMLElement | null | undefined, smooth: boolean): void => {
     const box = containerRef.current
     if (!el || !box || selectingRef.current || Date.now() < userScrollUntil.current) return
-    box.scrollTo({ top: el.offsetTop - box.clientHeight * 0.38, behavior: smooth ? 'smooth' : 'auto' })
+    box.scrollTo({ top: el.offsetTop - box.clientHeight * SUNG_AT, behavior: smooth ? 'smooth' : 'auto' })
   }
 
   const applyWords = (refs: WordRefs, line: number, words: LyricWord[], k: number): void => {
@@ -380,10 +383,11 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
       ref={containerRef}
       onWheel={() => (userScrollUntil.current = Date.now() + 3500)}
       onTouchMove={() => (userScrollUntil.current = Date.now() + 3500)}
-      className="hide-scrollbar relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      className="hide-scrollbar relative min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size]"
       style={{ maskImage: 'linear-gradient(transparent, #000 10%, #000 80%, transparent)', WebkitMaskImage: 'linear-gradient(transparent, #000 10%, #000 80%, transparent)' }}
     >
-      <div className={cx('py-[35vh]', big ? 'px-3' : 'px-5')}>
+      {/* Room for the first and the last line to be where the sung one goes (SUNG_AT). */}
+      <div className={cx('pt-[38cqh] pb-[62cqh]', big ? 'px-3' : 'px-5')}>
         {lines.map((line, i) => {
           const gi = synced ? gapBefore.get(i) : undefined
           return (

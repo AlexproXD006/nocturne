@@ -230,7 +230,7 @@ export function FullscreenPlayer(): ReactNode {
             <>
               {views}
               <div className="no-drag flex shrink-0 items-center gap-1">
-                <VolumeControl width="w-24" className="mr-2 max-xl:hidden" />
+                <VolumeControl width="w-24" className="fs-volume mr-2 max-xl:hidden" />
                 <SleepTimerButton />
                 <TogetherBadge className="fs-chip mx-1" />
                 {connected && (

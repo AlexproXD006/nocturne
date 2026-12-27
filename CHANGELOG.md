@@ -2,6 +2,18 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 2.1.1 — 2026-12-27
+
+**El reproductor en pantallas verticales** · web, android, windows, linux, ios
+
+### Novedades
+
+- Reproductor en pantallas verticales: la portada se ve entera arriba, con la letra o la cola y los controles debajo, a todo el ancho
+
+### Correcciones
+
+- La letra empieza a la altura correcta en todos los tamaños de pantalla, sin tanto hueco al principio
+
 ## 2.1.0 — 2026-12-27
 
 **Tu biblioteca, playlists públicas y escuchar juntos** · web, android, windows, linux, ios

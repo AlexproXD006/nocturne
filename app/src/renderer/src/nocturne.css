@@ -1145,6 +1145,46 @@ button.lyr-ctl:hover {
     gap: 14px;
   }
 }
+/* A computer's screen on its side: beside the rest the cover would be a strip, so it goes whole on top, under the header. */
+@media (min-width: 1024px) and (max-aspect-ratio: 4/5) {
+  .fs {
+    flex-direction: column;
+    --fs-head: calc(92px + env(safe-area-inset-top));
+    /* What the title, the controls and a few lines of the lyrics leave. */
+    --fs-cover: min(42svh, 100svh - 900px);
+  }
+  .fs-cover {
+    width: 100%;
+    height: var(--fs-cover);
+    margin-top: var(--fs-head);
+    justify-content: center;
+    overflow: visible;
+  }
+  .fs-cover > .fs-art {
+    width: var(--fs-cover);
+    border-radius: 28px;
+  }
+  .fs-watching .fs-cover {
+    padding: 0 var(--fs-pad);
+  }
+  .fs-watching .fs-cover > :not(.fixed) {
+    max-width: calc(var(--fs-cover) * 16 / 9);
+  }
+  .fs:not(.fs-reading) .fs-top,
+  .fs-top {
+    position: absolute;
+    inset: calc((var(--fs-cover) + var(--fs-head)) * -1) 0 auto;
+  }
+  .fs-top .fs-volume {
+    display: flex;
+  }
+  .fs-visual {
+    top: calc((var(--fs-cover) + var(--fs-head)) * -1);
+  }
+  .fs-body {
+    margin-top: 12px;
+  }
+}
 @media (min-width: 640px) and (orientation: landscape) and (max-height: 560px) {
   .fs-top,
   .fs:not(.fs-reading) .fs-top {
