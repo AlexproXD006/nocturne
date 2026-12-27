@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Copy, Loader2, Pencil, RotateCcw, Save, Trash2, Wand2 } from 'lucide-react'
-import { Page } from './Page'
+import { Page, PageTitle } from './Page'
 import { Toggle } from './SettingsControls'
 import { EqCurve, formatDb } from '../components/EqCurve'
 import { Modal } from '../components/Modal'
@@ -34,8 +34,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       aria-checked={active}
       onClick={onClick}
       className={cx(
-        'eq-chip min-h-9 rounded-full px-3.5 text-sm font-medium transition-colors',
-        active ? 'bg-fg text-ink-950' : 'bg-white/[0.07] text-fg-muted hover:bg-white/[0.12] hover:text-fg'
+        'eq-chip chip'
       )}
     >
       {children}
@@ -148,16 +147,19 @@ export function EqualizerPage(): ReactNode {
   return (
     <Page>
       <div className="max-w-3xl">
-        <div className="mb-2 flex items-center justify-between gap-4">
-          <h1 className="text-3xl font-extrabold tracking-tight">{tr('eq.title')}</h1>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-fg-muted" aria-hidden>
-              {eq.enabled ? tr('eq.on') : tr('eq.off')}
-            </span>
-            <Toggle label={tr('eq.enabled')} checked={eq.enabled} onChange={eq.setEnabled} />
-          </div>
-        </div>
-        <p className="mb-6 text-sm text-fg-muted">
+        <PageTitle
+          actions={
+            <div className="flex items-center gap-3 max-md:mr-2">
+              <span className="text-sm text-fg-muted" aria-hidden>
+                {eq.enabled ? tr('eq.on') : tr('eq.off')}
+              </span>
+              <Toggle label={tr('eq.enabled')} checked={eq.enabled} onChange={eq.setEnabled} />
+            </div>
+          }
+        >
+          {tr('eq.title')}
+        </PageTitle>
+        <p className="mt-2 mb-6 text-[15px] text-fg-muted">
           {tr('eq.intro')}
           {inIosBrowser() && ` ${tr('eq.iosLocked')}`}
         </p>

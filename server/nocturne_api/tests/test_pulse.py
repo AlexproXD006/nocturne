@@ -55,6 +55,16 @@ def test_silence_and_very_short_audio_have_no_beats():
         assert out["beats"] == [] and out["bpm"] is None
 
 
+def test_outline_follows_the_loudness_of_the_song():
+    x, _ = drums(120, 20)
+    x[: len(x) // 2] *= 0.2                                      # quiet half, loud half
+    bars = np.frombuffer(pulse.outline(x), dtype=np.uint8)
+    assert len(bars) == pulse.WAVE_BARS and bars.max() == 255
+    assert bars[:190].mean() * 3 < bars[210:380].mean()
+    assert pulse.outline(np.zeros(pulse.SR, dtype=np.float32)) == b""
+    assert pulse.outline(np.zeros(10, dtype=np.float32)) == b""
+
+
 @pytest.fixture
 def song(tmp_path, monkeypatch):
     if not shutil.which("ffmpeg"):
@@ -80,6 +90,7 @@ async def test_endpoint_computes_once_and_caches(client, user_token, song, monke
     for _ in range(2):
         r = await client.get("/tracks/song/pulse", headers=h)
         assert r.status_code == 200 and r.json()["bpm"] == pytest.approx(120, abs=1.5)
+        assert len(base64.b64decode(r.json()["wave"])) == pulse.WAVE_BARS
     assert len(calls) == 1
     files = list(pulse.CACHE_DIR.iterdir())
     assert len(files) == 1 and json.loads(gzip.decompress(files[0].read_bytes()))["hz"] == 25

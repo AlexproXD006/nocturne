@@ -75,7 +75,8 @@ describe('TrackList search + bulk', () => {
     await user.click(screen.getByText('Arena'))
     await user.keyboard('{/Shift}')
     expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(3)
-    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Remove from this playlist' }))
+    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: 'More actions' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove from this playlist' }))
     await user.click(await screen.findByRole('button', { name: 'Delete' }))
     expect(onRemoveMany).toHaveBeenCalledTimes(1)
     const items = (onRemoveMany.mock.calls[0] as unknown as [{ index: number }[]])[0]

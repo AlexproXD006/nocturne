@@ -25,8 +25,8 @@ describe('appThemePayload', () => {
     // the Adaptive theme always takes the cover colour, whatever accent is stored
     expect(appThemePayload('adaptive', 'coral')).toEqual({ theme: 'adaptive', accent: null })
   })
-  it('falls back to Midnight Glass for an unknown theme', () => {
-    expect(appThemePayload('nope' as never, 'coral').theme).toBe('glass')
+  it('falls back to the default theme for an unknown one', () => {
+    expect(appThemePayload('nope' as never, 'coral').theme).toBe('nocturne')
   })
   it('detects an unchanged payload', () => {
     const p = appThemePayload('dark', 'coral')

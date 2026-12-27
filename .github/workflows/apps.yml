@@ -1,6 +1,6 @@
 name: apps
 
-# Packages the client apps (Windows/Linux desktop + Android APK) from app/.
+# Packages the client apps (Windows in Rust, Linux in Electron, Android APK) from app/.
 # Typecheck and tests run in ci.yml; this workflow only builds installers and,
 # on a version tag, attaches them to a GitHub Release.
 
@@ -30,26 +30,10 @@ defaults:
     working-directory: app
 
 jobs:
-  desktop:
-    name: Desktop (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  windows:
+    name: Desktop (Windows)
+    runs-on: windows-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            script: dist:win
-            artifact: nocturne-windows
-            files: |
-              app/release/*.exe
-          - os: ubuntu-latest
-            script: dist:linux
-            artifact: nocturne-linux
-            files: |
-              app/release/*.AppImage
-              app/release/*.deb
-              app/release/*.rpm
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -57,20 +41,60 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Install rpm tooling (Linux)
-        if: runner.os == 'Linux'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/desktop/target
+          key: cargo-windows-${{ hashFiles('app/desktop/Cargo.lock') }}
+      - name: Install NSIS where the image has none
+        shell: pwsh
+        run: if (!(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }
+      - run: npm ci
+      - name: Package
+        run: npm run dist:win
+      - name: Rust tests
+        working-directory: app/desktop
+        run: cargo test --locked --workspace
+      - name: Install over the last Electron version, open it, remove it
+        run: node desktop/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-smoke
+          path: app/desktop/target/smoke
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nocturne-windows
+          path: app/release/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Desktop (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install rpm tooling
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
       - run: npm ci
       - name: Package
-        run: npm run ${{ matrix.script }}
-        env:
-          # Optional Authenticode signing; leave the secrets unset for unsigned builds.
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: npm run dist:linux
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.files }}
+          name: nocturne-linux
+          path: |
+            app/release/*.AppImage
+            app/release/*.deb
+            app/release/*.rpm
           if-no-files-found: error
           retention-days: 14
 
@@ -154,7 +178,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [desktop, android]
+    needs: [windows, linux, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -164,6 +188,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          # Not the pictures of the Windows test.
+          pattern: nocturne-*
           path: artifacts
           merge-multiple: true
       - name: Drop debug-signed APKs (never published)

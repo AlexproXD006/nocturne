@@ -620,6 +620,13 @@ def get_mixes(account: dict, *, force: bool = False, now: Optional[datetime] = N
     return [r for r in rows if r["mix_id"] != "_empty"]
 
 
+def pulse_of(track_ids: list[str], n: int = 10) -> list[int]:
+    """Energy (0..100) of the first songs of a mix, which its card draws. Empty unless all are known."""
+    heard = sound.current()
+    levels = [heard.energy(i) for i in track_ids[:n]]
+    return [round(e * 100) for e in levels] if levels and None not in levels else []
+
+
 def to_wire(row: dict, *, tracks: Optional[list[dict]] = None) -> dict:
     from .signing import sign_mix_art_url
     ids = json.loads(row["track_ids"])
@@ -632,6 +639,9 @@ def to_wire(row: dict, *, tracks: Optional[list[dict]] = None) -> dict:
         "mix": True,
         "generatedAt": row["generated_at"],
     }
+    levels = pulse_of(ids)
+    if levels:
+        w["levels"] = levels
     if row.get("cover") and (covers_dir() / row["cover"]).exists():
         url = sign_mix_art_url(row["cover"])
         w["artwork"] = [{"url": url, "width": 640, "height": 640}]

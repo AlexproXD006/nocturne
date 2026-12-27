@@ -15,7 +15,15 @@ export type Route =
   | { name: 'settings' }
   | { name: 'equalizer' }
   | { name: 'stats' }
+  | { name: 'friends' }
+  | { name: 'profile'; id: string }
+  | { name: 'privacy' }
   | { name: 'admin'; tab?: AdminTab }
+
+/** The sections of the menu: what has no page above it to go back to. */
+export function isRoot(route: Route): boolean {
+  return route.name === 'home' || route.name === 'search' || route.name === 'library' || route.name === 'friends'
+}
 
 export type LibraryTab = 'playlists' | 'albums' | 'artists' | 'songs' | 'genres'
 export type AdminTab = 'overview' | 'add' | 'jobs' | 'library' | 'cleanup' | 'lyrics' | 'users' | 'backups' | 'diagnostics'

@@ -8,88 +8,97 @@ import { readPosition, useFrame } from '../hooks/useClock'
 import { Artwork, IconButton, LikeButton, cx } from './common'
 import { SourceBadge } from './SourceBadge'
 import { isStreamed } from '../lib/streamed'
-import { SeekBar, TransportControls, VolumeControl } from './controls'
+import { TransportControls, VolumeControl } from './controls'
+import { WaveSeek } from './Wave'
 import { DevicesButton, ListeningBar, RemoteSuggestion, openDevices } from './Devices'
 import { AddToPlaylistButton } from './Playlists'
 import { SleepTimerButton } from './SleepTimer'
 import { useT } from '../i18n'
 
+/** Cover and names. As wide as the left column, so what follows starts where the page does. */
 function NowPlayingInfo(): ReactNode {
   const tr = useT()
   const t = useNowTrack()
   const go = useNav((s) => s.go)
   const setFullscreen = useUi((s) => s.setFullscreen)
-  if (!t) return <div className="min-w-0 flex-1" />
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
-      <button type="button" aria-label={tr('player.openNowPlaying')} onClick={() => setFullscreen(true)} className="group relative shrink-0">
-        <Artwork images={t.artwork} size={56} className="h-14 w-14 shadow-md shadow-black/40" rounded="rounded-md" />
-        <span className="absolute inset-0 hidden items-center justify-center rounded-md bg-black/50 group-hover:flex">
-          <Maximize2 className="h-4 w-4" />
-        </span>
-      </button>
-      <div className="min-w-0">
-        <button
-          type="button"
-          onClick={() => t.album && go({ name: 'album', id: t.album.id })}
-          className="block max-w-full truncate text-sm font-semibold hover:underline"
-        >
-          {t.title}
-        </button>
-        <p className="flex items-center gap-1.5 truncate text-xs text-fg-muted">
-          <SourceBadge track={t} />
-          {t.artists.map((a, i) => (
-            <span key={a.id}>
-              {i > 0 && ', '}
-              {isStreamed(t) ? (
-                a.name
-              ) : (
-                <button type="button" onClick={() => go({ name: 'artist', id: a.id })} className="hover:text-fg hover:underline">
-                  {a.name}
-                </button>
-              )}
+    <div className="flex w-[196px] shrink-0 items-center gap-3 lg:w-[252px] lg:pr-4">
+      {t && (
+        <>
+          <button type="button" aria-label={tr('player.openNowPlaying')} title={tr('player.fullscreenHint')} onClick={() => setFullscreen(true)} className="group relative shrink-0">
+            <Artwork images={t.artwork} size={56} className="h-14 w-14" rounded="rounded-[10px]" />
+            <span className="absolute inset-0 flex items-center justify-center rounded-[10px] bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100">
+              <Maximize2 className="h-5 w-5" />
             </span>
-          ))}
-        </p>
-      </div>
-      <LikeButton trackId={t.id} serverValue={t.liked} />
-      <AddToPlaylistButton tracks={[t]} size="sm" className="-ml-1" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => t.album && go({ name: 'album', id: t.album.id })}
+              className="block max-w-full truncate text-left text-[15px] font-semibold hover:underline"
+            >
+              {t.title}
+            </button>
+            <p className="flex items-center gap-1.5 text-[13px] text-fg-muted">
+              <SourceBadge track={t} />
+              <span className="min-w-0 truncate">
+                {t.artists.map((a, i) => (
+                  <span key={a.id}>
+                    {i > 0 && ', '}
+                    {isStreamed(t) ? (
+                      a.name
+                    ) : (
+                      <button type="button" onClick={() => go({ name: 'artist', id: a.id })} className="hover:text-fg hover:underline">
+                        {a.name}
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </span>
+            </p>
+          </div>
+        </>
+      )}
     </div>
   )
 }
 
-/** Desktop bottom bar. */
+/** Desktop bottom bar: song, transport, its wave and the panels, in one line. */
 export function PlayerBar(): ReactNode {
   const tr = useT()
   const panel = useUi((s) => s.panel)
   const togglePanel = useUi((s) => s.togglePanel)
-  const setFullscreen = useUi((s) => s.setFullscreen)
   const hasItem = useHasNowPlaying()
+  const track = useNowTrack()
 
   return (
     <div className="app-chrome hidden shrink-0 flex-col md:flex">
-    <footer className="g-chrome flex h-[84px] shrink-0 items-center gap-6 border-t border-line bg-ink-950 px-4" aria-label={tr('player.bar')}>
-      <NowPlayingInfo />
-      <div className="flex w-[min(42vw,640px)] flex-col items-center gap-1">
-        <TransportControls />
-        <SeekBar />
-      </div>
-      <div className="flex flex-1 items-center justify-end gap-1">
-        <IconButton label={tr('player.lyricsHint')} active={panel === 'lyrics'} onClick={() => togglePanel('lyrics')} disabled={!hasItem}>
-          <Mic2 className="h-4 w-4" />
-        </IconButton>
-        <IconButton label={tr('player.queueHint')} active={panel === 'queue'} onClick={() => togglePanel('queue')}>
-          <ListMusic className="h-[18px] w-[18px]" />
-        </IconButton>
-        <SleepTimerButton />
-        <DevicesButton />
-        <VolumeControl className="ml-1 hidden lg:flex" />
-        <IconButton label={tr('player.fullscreenHint')} onClick={() => setFullscreen(true)} disabled={!hasItem}>
-          <Maximize2 className="h-4 w-4" />
-        </IconButton>
-      </div>
-    </footer>
-    <ListeningBar className="h-6 justify-end" />
+      <footer className="g-chrome flex h-[88px] shrink-0 items-center gap-4 bg-ink-950 pr-8 pl-7 xl:gap-6" aria-label={tr('player.bar')}>
+        <NowPlayingInfo />
+        {/* The heart lines up with the page above, not its button. */}
+        <div className="flex shrink-0 items-center gap-1 lg:-ml-7 xl:-ml-9">
+          {track && (
+            <span className="flex max-lg:hidden">
+              <LikeButton trackId={track.id} serverValue={track.liked} size="md" />
+              <AddToPlaylistButton tracks={[track]} size="md" className="max-2xl:hidden" />
+            </span>
+          )}
+          <TransportControls />
+        </div>
+        <WaveSeek className="bar-wave min-w-0 flex-1" height="h-9" />
+        <div className="flex shrink-0 items-center gap-1">
+          <IconButton label={tr('player.lyricsHint')} active={panel === 'lyrics'} onClick={() => togglePanel('lyrics')} disabled={!hasItem}>
+            <Mic2 className="h-[18px] w-[18px]" />
+          </IconButton>
+          <IconButton label={tr('player.queueHint')} active={panel === 'queue'} onClick={() => togglePanel('queue')}>
+            <ListMusic className="h-5 w-5" />
+          </IconButton>
+          <SleepTimerButton className="max-2xl:hidden" />
+          <DevicesButton />
+          <VolumeControl className="ml-1 max-lg:hidden" width="w-20" />
+        </div>
+      </footer>
+      <ListeningBar className="h-7 justify-end pr-8 pl-7" />
     </div>
   )
 }
@@ -115,25 +124,25 @@ export function MiniPlayer(): ReactNode {
 
   if (!t) {
     // Controlling a device that has nothing loaded: still show where we are listening.
-    if (remote) return <div className="px-2 md:hidden"><ListeningBar className="h-9 rounded-xl" /></div>
+    if (remote) return <div className="px-2 md:hidden"><ListeningBar className="h-9" rounded="rounded-xl" /></div>
     return connectActive ? <div className="px-2 md:hidden"><RemoteSuggestion /></div> : null
   }
   return (
-    <div className="cg-dock px-2 md:hidden">
+    <div className="cg-dock mini-dock px-2 md:hidden">
       <div className={cx('g-float overflow-hidden rounded-xl shadow-xl shadow-black/40', remote && 'ring-1 ring-accent/40')}>
       <div
         role="button"
         tabIndex={0}
         onClick={() => setFullscreen(true)}
         onKeyDown={(e) => e.key === 'Enter' && setFullscreen(true)}
-        className={cx('relative flex items-center gap-3 overflow-hidden bg-ink-700/90 p-2 pr-3 backdrop-blur-xl', !remote && 'rounded-xl')}
+        className={cx('relative flex items-center gap-3 overflow-hidden bg-ink-700/90 p-3 pb-3.5 backdrop-blur-xl', !remote && 'rounded-xl')}
       >
-        <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-md" />
+        <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-[10px]" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{t.title}</p>
-          <p className="flex items-center gap-1.5 truncate text-xs text-fg-muted">
+          <p className="truncate text-[15px] font-semibold">{t.title}</p>
+          <p className="flex items-center gap-1.5 text-[13px] text-fg-muted">
             <SourceBadge track={t} />
-            {t.artists.map((a) => a.name).join(', ')}
+            <span className="truncate">{t.artists.map((a) => a.name).join(', ')}</span>
           </p>
         </div>
         {connectActive && (
@@ -149,8 +158,8 @@ export function MiniPlayer(): ReactNode {
             <MonitorSpeaker className="h-5 w-5" />
           </button>
         )}
-        {/* Under 360 px the heart and the devices button go, so the title keeps room. */}
-        <span className="max-[359px]:hidden">
+        {/* The heart is one tap away, in the full player: here the name of the song needs the room. */}
+        <span className="max-[479px]:hidden">
           <LikeButton trackId={t.id} serverValue={t.liked} />
         </span>
         <button
@@ -175,7 +184,7 @@ export function MiniPlayer(): ReactNode {
         >
           <SkipForward className="h-6 w-6" fill="currentColor" />
         </button>
-        <div className="absolute inset-x-4 bottom-[3px] h-[2px] overflow-hidden rounded-full bg-white/15">
+        <div className="mini-line absolute inset-x-3 bottom-0 h-[3px] overflow-hidden rounded-full bg-white/15">
           <div ref={barRef} className="h-full origin-left rounded-full bg-fg" style={{ transform: 'scaleX(0)' }} />
         </div>
       </div>

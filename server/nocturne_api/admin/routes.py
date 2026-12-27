@@ -1217,6 +1217,8 @@ async def delete_user(user_id: str, account: dict = Depends(require_admin)):
         conn.execute("DELETE FROM v1_subsonic_queue WHERE user_id=?", (user_id,))
     from ..smart_playlists import delete_all as delete_smart_playlists
     delete_smart_playlists(user_id)
+    from ..social import forget_account
+    forget_account(user_id)
     from ..avatars import remove_file
     remove_file(target.get("avatar"))
     return Response(status_code=204)

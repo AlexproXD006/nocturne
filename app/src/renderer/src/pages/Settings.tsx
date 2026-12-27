@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Check, Download, LogOut, RotateCw, ShieldAlert, ShieldCheck, Smartphone, SlidersHorizontal } from 'lucide-react'
 import { platform, useSession } from '../services'
 import { isAdmin } from '../store/session'
@@ -7,13 +7,14 @@ import { useUi } from '../store/ui'
 import { PasswordChangeForm } from '../components/PasswordChangeForm'
 import { AvatarSettings } from '../components/AvatarSettings'
 import { EmailSettings } from '../components/EmailSettings'
-import { ACCENTS, THEMES, accentRgb, useSettings, type AccentId, type AccentPresetId, type MotionPref, type ThemeId, type VisualizerStyle } from '../store/settings'
+import { ACCENTS, THEMES, VISUALIZERS, accentRgb, prefersReducedMotion, useSettings, type AccentId, type AccentPresetId, type MotionPref, type ThemeId } from '../store/settings'
 import { useUpdates } from '../store/updates'
+import { isClearTheme } from '../lib/clearGlass'
 import { sendDiagnosticLog } from '../lib/sendDiagnostics'
 import { ExternalLink, cx } from '../components/common'
 import { Logo } from '../components/Shell'
 import { LanguageSelect } from '../components/LanguageSelect'
-import { Page } from './Page'
+import { Page, PageTitle } from './Page'
 import { SpotifySettings, useSpotifyImportEnabled } from '../components/Spotify'
 import { ListenBrainzSettings, useListenBrainzEnabled } from '../components/ListenBrainz'
 import { OtherAppsSettings, useOtherAppsEnabled } from '../components/OtherApps'
@@ -50,18 +51,37 @@ function DiagnosticsSection(): ReactNode {
 
 function Section({ title, children }: { title: string; children: ReactNode }): ReactNode {
   return (
-    <section className="g-card mb-6 rounded-2xl bg-white/[0.035] p-5 fade-up">
+    <section data-title={title} className="g-card fade-up mb-4 scroll-mt-[calc(var(--stick)+16px)] rounded-[20px] bg-white/[0.055] p-5 md:px-6">
       <h2 className="mb-4 text-lg font-bold tracking-tight">{title}</h2>
       <div className="space-y-5">{children}</div>
     </section>
   )
 }
 
-const VISUALIZERS: { id: VisualizerStyle; label: MessageKey }[] = [
-  { id: 'aurora', label: 'set.vis.aurora' },
-  { id: 'spectrum', label: 'set.vis.spectrum' },
-  { id: 'minimal', label: 'set.vis.minimal' }
-]
+/** Goes to each section of the page: a column beside it on a computer, a row of chips on a phone. */
+function SectionIndex({ sections }: { sections: RefObject<HTMLDivElement | null> }): ReactNode {
+  const tr = useT()
+  const [titles, setTitles] = useState<string[]>([])
+  const all = (): HTMLElement[] => [...(sections.current?.querySelectorAll<HTMLElement>('[data-title]') ?? [])]
+  // Which sections there are depends on the server, the device and the theme.
+  useEffect(() => {
+    const now = all().map((s) => s.dataset.title!)
+    if (now.join() !== titles.join()) setTitles(now)
+  })
+  return (
+    <nav aria-label={tr('set.title')} className="set-index">
+      {titles.map((title, i) => (
+        <button
+          key={title}
+          type="button"
+          onClick={() => all()[i]?.scrollIntoView({ behavior: prefersReducedMotion(useSettings.getState().motion) ? 'auto' : 'smooth', block: 'start' })}
+        >
+          {title}
+        </button>
+      ))}
+    </nav>
+  )
+}
 
 const MOTION: { id: MotionPref; label: MessageKey }[] = [
   { id: 'system', label: 'set.motion.system' },
@@ -80,7 +100,7 @@ function AccentPicker({ value, onChange }: { value: AccentId; onChange: (id: Acc
         aria-label={tr('set.accentAdaptiveLabel')} title={tr('set.accentAdaptiveTitle')}
         onClick={() => onChange('adaptive')}
         className={cx(
-          'flex h-8 items-center gap-2 rounded-full bg-white/[0.06] pl-1 pr-3 text-[13px] font-semibold ring-offset-2 ring-offset-ink-900 transition-shadow',
+          'flex h-9 items-center gap-2 rounded-full bg-white/[0.06] pl-1.5 pr-3.5 text-[13px] font-semibold ring-offset-2 ring-offset-ink-900 transition-shadow',
           value === 'adaptive' ? 'ring-2 ring-accent' : 'ring-1 ring-inset ring-white/15 hover:ring-white/30'
         )}
       >
@@ -107,7 +127,7 @@ function AccentPicker({ value, onChange }: { value: AccentId; onChange: (id: Acc
             title={label}
             onClick={() => onChange(id)}
             className={cx(
-              'flex h-8 w-8 items-center justify-center rounded-full ring-offset-2 ring-offset-ink-900 transition-shadow',
+              'flex h-9 w-9 items-center justify-center rounded-full ring-offset-2 ring-offset-ink-900 transition-shadow',
               selected ? 'ring-2 ring-accent' : 'ring-1 ring-inset ring-white/15 hover:ring-white/30'
             )}
             style={{ background: `rgb(${rgb})` }}
@@ -227,6 +247,7 @@ export function SettingsPage(): ReactNode {
   const otherApps = useOtherAppsEnabled()
   const go = useNav((s) => s.go)
   const [signingOut, setSigningOut] = useState(false)
+  const sections = useRef<HTMLDivElement>(null)
   const fadeId = useId()
   const langId = useId()
   const serverUrl = session?.serverUrl || lastServerUrl
@@ -235,8 +256,10 @@ export function SettingsPage(): ReactNode {
 
   return (
     <Page>
-      <h1 className="mb-6 text-3xl font-extrabold tracking-tight">{tr('set.title')}</h1>
-      <div className="max-w-3xl">
+      <PageTitle>{tr('set.title')}</PageTitle>
+      <div className="set-columns">
+        <SectionIndex sections={sections} />
+      <div ref={sections} className="min-w-0">
         <Section title={tr('set.playback')}>
           {sound && !inIosBrowser() && (
             <>
@@ -308,7 +331,7 @@ export function SettingsPage(): ReactNode {
               onPickClear={(scheme) => update({ theme: 'clear', clear: { ...clear, scheme } })}
             />
           </Row>
-          {theme === 'clear' && <ClearGlassPanel />}
+          {isClearTheme(theme) && <ClearGlassPanel />}
           {theme === 'adaptive' ? (
             <>
               <Row
@@ -317,12 +340,12 @@ export function SettingsPage(): ReactNode {
               <AdaptiveSettingsPanel />
             </>
           ) : (
-            <Row label={tr('set.accent')} hint={theme === 'clear' ? tr('cg.accentHint') : tr('set.accentHint')}>
+            <Row label={tr('set.accent')} hint={isClearTheme(theme) ? tr('cg.accentHint') : tr('set.accentHint')}>
               <AccentPicker value={accent} onChange={(id) => update({ accent: id })} />
             </Row>
           )}
           <Row label={tr('set.visualizer')} hint={tr('set.visualizerHint')}>
-            <Segmented label={tr('set.visualizer')} value={visualizer} options={VISUALIZERS.map((o) => ({ id: o.id, label: tr(o.label) }))} onChange={(v) => update({ visualizer: v })} />
+            <Segmented label={tr('set.visualizer')} value={visualizer} options={VISUALIZERS.map((o) => ({ id: o.id, label: tr(o.labelKey) }))} onChange={(v) => update({ visualizer: v })} />
           </Row>
           <Row label={tr('set.motion')} hint={tr('set.motionHint')}>
             <Segmented label={tr('set.motion')} value={motion} options={MOTION.map((o) => ({ id: o.id, label: tr(o.label) }))} onChange={(v) => update({ motion: v })} />
@@ -442,7 +465,7 @@ export function SettingsPage(): ReactNode {
 
         <Section title={tr('set.about')}>
           <div className="flex items-center gap-4">
-            <Logo className="h-12 w-12" />
+            <Logo className="h-14 w-14" />
             <div className="text-sm">
               <p className="font-semibold">Nocturne</p>
               <p className="flex items-center gap-2 text-fg-muted tabular-nums">
@@ -462,7 +485,12 @@ export function SettingsPage(): ReactNode {
             <ExternalLink href="https://github.com/lucidrains/BS-RoFormer">lucidrains</ExternalLink>) ·{' '}
             <ExternalLink href="https://github.com/facebookresearch/demucs">Demucs</ExternalLink> (Meta AI)
           </p>
+          <p className="text-sm text-fg-muted">
+            {tr('set.glassBy')} <ExternalLink href="https://github.com/gelenmedya/rustyfiles">RustyFiles</ExternalLink> (© 2026 Özer Güzel, MIT) ·{' '}
+            <ExternalLink href="https://github.com/tomacco/amazing-glass">amazing-glass</ExternalLink> (© 2026 Ivan Tomac, MIT)
+          </p>
         </Section>
+      </div>
       </div>
     </Page>
   )

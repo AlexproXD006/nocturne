@@ -26,7 +26,7 @@ export function ForcePasswordChange(): ReactNode {
         </div>
         <div className="fade-up relative w-full max-w-sm" role="main">
           <div className="mb-6 flex flex-col items-center text-center">
-            <Logo className="mb-4 h-12 w-12" />
+            <Logo className="mb-4 h-16 w-16" />
             <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
               <KeyRound className="h-5 w-5 text-accent" aria-hidden /> {tr('pw.forceTitle')}
             </h1>

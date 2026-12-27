@@ -1,5 +1,5 @@
 import type { ArtistRef } from '../api/types'
-import { t, type MessageKey } from '../i18n'
+import { getLocale, t, type MessageKey } from '../i18n'
 
 /** 83 → "1:23", 3723 → "1:02:03". */
 export function formatTime(seconds: number): string {
@@ -19,6 +19,21 @@ export function formatTotal(seconds: number): string {
   const m = totalMin % 60
   if (h === 0) return t('dur.min', { m: Math.max(1, m) })
   return m === 0 ? t('dur.hr', { h }) : t('dur.hrMin', { h, m })
+}
+
+const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['minute', 60],
+  ['hour', 3600],
+  ['day', 86_400],
+  ['week', 604_800]
+]
+
+/** How long ago: "ahora", "hace 12 min", "ayer". */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const s = Math.max(0, (now - Date.parse(iso)) / 1000)
+  if (!Number.isFinite(s) || s < 60) return t('ago.now')
+  const [unit, size] = STEPS.filter(([, n]) => s >= n).at(-1)!
+  return new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto', style: 'short' }).format(-Math.floor(s / size), unit)
 }
 
 export function artistNames(artists: ArtistRef[] | undefined): string {

@@ -749,6 +749,72 @@ _MIGRATIONS: list[tuple[int, str]] = [
             heard_at TEXT NOT NULL
         );
     """),
+    # 30: friends, profiles and what each person lets them see (nocturne_api/social.py)
+    (30, """
+        CREATE TABLE IF NOT EXISTS v1_profiles (
+            user_id       TEXT PRIMARY KEY,
+            bio           TEXT NOT NULL DEFAULT '',
+            show_profile  INTEGER NOT NULL DEFAULT 0,   -- bio and published playlists
+            show_now      INTEGER NOT NULL DEFAULT 0,   -- what is playing
+            show_top      INTEGER NOT NULL DEFAULT 0,   -- most played, and how alike two tastes are
+            show_activity INTEGER NOT NULL DEFAULT 0,   -- recent likes and published playlists
+            invite        TEXT UNIQUE                   -- token of the "add me" link
+        );
+        CREATE TABLE IF NOT EXISTS v1_friendships (
+            user_a       TEXT NOT NULL,                 -- user_a < user_b: one row for each pair
+            user_b       TEXT NOT NULL,
+            requested_by TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            accepted_at  TEXT,                          -- NULL: still a request
+            PRIMARY KEY (user_a, user_b)
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_friendships_b ON v1_friendships(user_b);
+        -- What each person asked for, as they typed it, whether or not there was anybody by that name: this is
+        -- what "sent requests" shows, so that it never tells which accounts exist or who said no.
+        CREATE TABLE IF NOT EXISTS v1_friend_asks (
+            id         TEXT PRIMARY KEY,
+            user_id    TEXT NOT NULL,
+            name       TEXT NOT NULL COLLATE NOCASE,
+            target_id  TEXT,
+            created_at TEXT NOT NULL,
+            UNIQUE (user_id, name)
+        );
+        CREATE TABLE IF NOT EXISTS v1_blocks (
+            user_id    TEXT NOT NULL,
+            blocked_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, blocked_id)
+        );
+        CREATE TABLE IF NOT EXISTS v1_private_sessions (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ends_at    TEXT NOT NULL                    -- planned end, or the moment it was switched off
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_private_sessions_user ON v1_private_sessions(user_id, ends_at);
+        CREATE TABLE IF NOT EXISTS v1_profile_playlists (
+            playlist_id  TEXT PRIMARY KEY,
+            owner_id     TEXT NOT NULL,
+            published_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_profile_playlists_owner ON v1_profile_playlists(owner_id);
+        CREATE TABLE IF NOT EXISTS v1_playlist_follows (
+            user_id     TEXT NOT NULL,
+            playlist_id TEXT NOT NULL,
+            created_at  TEXT NOT NULL,
+            PRIMARY KEY (user_id, playlist_id)
+        );
+        CREATE TABLE IF NOT EXISTS v1_song_messages (
+            id         TEXT PRIMARY KEY,
+            from_id    TEXT NOT NULL,
+            to_id      TEXT NOT NULL,
+            track_id   TEXT NOT NULL,
+            note       TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            read_at    TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_song_messages_to ON v1_song_messages(to_id, created_at);
+    """),
 ]
 
 def migrate(path: str | None = None) -> None:

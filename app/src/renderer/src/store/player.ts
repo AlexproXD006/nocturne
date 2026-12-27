@@ -72,6 +72,8 @@ export interface PlayerState {
   clearContextUpcoming(): void
   /** Reorders within one upcoming section (indices inside that section). */
   moveInSection(section: Q.QueueSection, from: number, to: number): void
+  /** Newer data of songs already in the queue (cover links expire). Order, position and playback stay as they are. */
+  refreshTracks(fresh: Track[]): void
   /** Arms/disarms "pause when the current track ends" (sleep timer). */
   setSleepAfterTrack(on: boolean): void
   /** Empties the Autoplay section of the queue. */
@@ -131,6 +133,8 @@ export interface PlayerDeps {
   onNativeTime?(position: number, duration: number): void
   /** Called when the service starts/stops actually playing (drives the local interpolated clock). */
   onNativePlaying?(playing: boolean): void
+  /** The store has just taken what the service was doing: at start-up and every time the app comes back to the screen. */
+  onNativeSynced?(): void
   /** "Autoplay similar songs" setting. Autoplay is off when this is missing. */
   getAutoplay?(): boolean
   /** Library songs similar to `seedId`, skipping `exclude`. Rejections are ignored (Autoplay is best effort). */
@@ -165,6 +169,7 @@ const MAX_FAILURES = 5
 
 /** The queue as sent to the native service. */
 export function toNativeItems(q: Q.QueueState): NativeQueueItem[] {
+  const places = q.ordered && new Map(q.ordered.map((it, i) => [it.uid, i]))
   return q.items.map((it) => ({
     uid: it.uid,
     trackId: it.track.id,
@@ -175,7 +180,10 @@ export function toNativeItems(q: Q.QueueState): NativeQueueItem[] {
     duration: it.track.duration,
     ...(it.track.sound && {
       mix: { sound: it.track.sound, albumId: it.track.album?.id, trackNumber: it.track.trackNumber, discNumber: it.track.discNumber }
-    })
+    }),
+    ...(it.queued && { queued: true }),
+    ...(it.autoplay && { autoplay: true }),
+    ...(places?.has(it.uid) && { place: places.get(it.uid) })
   }))
 }
 
@@ -202,6 +210,32 @@ export function keepTrack(q: Q.QueueState, next: Track): Track {
   if (oa.length > na.length) return old // native only knew the basics
   const same = oa.length === na.length && oa.every((im, i) => im.url === na[i]!.url)
   return same ? { ...next, artwork: oa } : next
+}
+
+/**
+ * The native queue as the app understands it. What it still has of `cur` (WebView recreated, songs added or
+ * shuffled from another device) keeps its data; the parts of the queue come from native.
+ */
+export function queueFromNative(cur: Q.QueueState, snap: NativeSnapshot): Q.QueueState {
+  const mine = new Map(cur.items.map((it) => [it.uid, it]))
+  const known = snap.items.some((it) => mine.has(it.uid))
+  const items = snap.items.map((it): Q.QueueItem => {
+    const old = mine.get(it.uid)
+    const queued = it.queued ?? (old?.queued === true)
+    const autoplay = it.autoplay ?? (old?.autoplay === true)
+    return { uid: it.uid, track: old?.track ?? keepTrack(cur, trackFromNative(it)), ...(queued && { queued }), ...(autoplay && { autoplay }) }
+  })
+  const context = items.filter((it) => !it.queued && !it.autoplay)
+  const places = new Map(snap.items.map((it) => [it.uid, it.place]))
+  const placed = context.length > 0 && context.every((it) => places.get(it.uid) !== undefined)
+  return {
+    items,
+    index: Math.min(Math.max(0, snap.index), items.length - 1),
+    repeat: snap.repeat,
+    shuffle: snap.shuffle,
+    ordered: !snap.shuffle ? null : placed ? [...context].sort((a, b) => places.get(a.uid)! - places.get(b.uid)!) : known ? (cur.ordered ?? context) : context,
+    context: (snap.context as Q.QueueContext | undefined) ?? (snap.contextName ? { type: 'tracks', name: snap.contextName } : known ? cur.context : null)
+  }
 }
 
 const uidSig = (q: Q.QueueState): string => q.items.map((it) => it.uid).join(',')
@@ -484,7 +518,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     if (native) {
       const q = store.getState().queue
       nativeSig = uidSig(q)
-      native.setQueue(toNativeItems(q), q.index, { play: opts.autoplay !== false, startAt: opts.startAt ?? 0, reset: true })
+      native.setQueue(toNativeItems(q), q.index, { play: opts.autoplay !== false, startAt: opts.startAt ?? 0, reset: true, context: q.context })
       if (opts.autoplay === false) store.setState({ status: 'paused', interrupted: null })
       void ensureAutoplay()
       return
@@ -604,6 +638,20 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       failures = 0
       set({ queue: Q.createQueue(tracks, startIndex, { shuffle, repeat: queue.repeat, context, rng: deps.rng }), interrupted: null })
       await startCurrent()
+    },
+
+    refreshTracks(fresh) {
+      const byId = new Map(fresh.map((track) => [track.id, track]))
+      const { queue } = get()
+      if (!queue.items.some((it) => byId.has(it.track.id))) return
+      const renew = (it: Q.QueueItem): Q.QueueItem => {
+        const track = byId.get(it.track.id)
+        return track ? { ...it, track: { ...it.track, ...track } } : it
+      }
+      const items = queue.items.map(renew)
+      const byUid = new Map(items.map((it) => [it.uid, it]))
+      set({ queue: { ...queue, items, ordered: queue.ordered && queue.ordered.map((it) => byUid.get(it.uid) ?? renew(it)) } })
+      native?.setQueue(toNativeItems(get().queue), queue.index, { context: queue.context })
     },
 
     async playItem(uid) {
@@ -867,26 +915,14 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
         const q = store.getState().queue
         if (q.items.length === 0 || uidSig(q) === nativeSig) return
         nativeSig = uidSig(q)
-        n.setQueue(toNativeItems(q), q.index)
+        n.setQueue(toNativeItems(q), q.index, { context: q.context })
       })
     })
     n.setRepeat(store.getState().queue.repeat)
     n.setShuffle(store.getState().queue.shuffle)
 
     const adopt = (snap: NativeSnapshot): void => {
-      const uids = snap.items.map((i) => i.uid)
-      let k = 0
-      const cur = store.getState().queue
-      // Same entries as the queue we already hold (restored session / WebView recreated): keep its
-      // structure (user queue, autoplay, shuffle order, context) and take only the native position.
-      const sameQueue = cur.items.length === uids.length && cur.items.every((it, i) => it.uid === uids[i])
-      const queue = sameQueue
-        ? { ...cur, index: Math.min(Math.max(0, snap.index), cur.items.length - 1), repeat: snap.repeat }
-        : Q.createQueue(snap.items.map((it) => keepTrack(cur, trackFromNative(it))), snap.index, {
-            repeat: snap.repeat,
-            uid: () => uids[k++] ?? Q.makeUid(),
-            context: snap.contextName ? { type: 'tracks', name: snap.contextName } : null
-          })
+      const queue = queueFromNative(store.getState().queue, snap)
       nativeSig = uidSig(queue)
       const item = Q.currentItem(queue)
       deps.onNativeTime?.(snap.position, item?.track.duration ?? 0)
@@ -977,8 +1013,8 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
       const stale = (): boolean => starts !== before || store.getState().queue.items !== items
       const at = await n.resync()
       if (!at || stale()) return
-      if (at.count !== items.length || !items.some((it) => it.uid === at.uid)) {
-        // Another queue altogether (started from the car or a headset).
+      if (at.changed || at.count !== items.length || !items.some((it) => it.uid === at.uid)) {
+        // Changed from another device, or another queue altogether (started from the car or a headset).
         const snap = await n.getSnapshot()
         if (snap && !stale()) adopt(snap)
         return
@@ -991,7 +1027,7 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
     }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') void resync()
+        if (document.visibilityState === 'visible') void resync().then(() => deps.onNativeSynced?.())
       })
     }
 
@@ -1005,9 +1041,9 @@ export function createPlayerStore(deps: PlayerDeps): UseBoundStore<StoreApi<Play
         // Nothing native: load the restored queue paused at the saved position.
         const q = store.getState().queue
         nativeSig = uidSig(q)
-        n.setQueue(toNativeItems(q), q.index, { play: false, startAt: store.getState().position })
+        n.setQueue(toNativeItems(q), q.index, { play: false, startAt: store.getState().position, context: q.context })
       }
-    })
+    }).then(() => deps.onNativeSynced?.())
   }
 
   // Best effort: a listen in progress is reported when the page/app is closed.

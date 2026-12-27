@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 import database as nova_db
-from nocturne_api import ids, mapping, routes_library
+from nocturne_api import ids, mapping, routes_library, sound
 from nocturne_api.db import connect
 
 ROW = ("fresh001", "Recién llegada", "Grupo Reciente, Invitada Reciente", "Disco Reciente")
@@ -90,3 +90,33 @@ async def test_bulk_limit_is_announced(client, user_token):
         assert (await client.get(f"{path}?limit=5000", headers=headers)).status_code == 200
         assert (await client.get(f"{path}?limit=5001", headers=headers)).status_code == 400
     assert (await client.get("/library/albums?limit=201", headers=headers)).status_code == 400
+
+
+async def test_songs_can_be_ordered(client, user_token, monkeypatch):
+    headers = {"Authorization": f"Bearer {user_token}"}
+
+    async def ids(query: str = "") -> list[str]:
+        answer = await client.get(f"/library/songs?limit=5000{query}", headers=headers)
+        assert answer.status_code == 200
+        return [t["id"] for t in answer.json()["items"]]
+
+    by_title = await ids()
+    assert len(by_title) > 1
+    last = by_title[-1]
+
+    me = (await client.get("/me", headers=headers)).json()["id"]
+    with connect() as conn:
+        conn.execute("INSERT INTO v1_plays(user_id, track_id, played_at) VALUES (?,?,?)", (me, last, "2020-01-01T00:00:00+00:00"))
+    try:
+        played = await ids("&sort=plays")
+        assert sorted(played) == sorted(by_title)
+        assert played.index(last) < len(by_title) - 1  # it was the last by title
+
+        lively = type("Known", (), {"wire": {last: {"energy": 90}, by_title[0]: {"energy": 10}}})()
+        monkeypatch.setattr(sound, "current", lambda: lively)
+        assert (await ids("&sort=energy"))[:2] == [last, by_title[0]]
+        assert sorted(await ids("&sort=added")) == sorted(by_title)
+        assert (await client.get("/library/songs?sort=other", headers=headers)).status_code in (400, 422)
+    finally:
+        with connect() as conn:
+            conn.execute("DELETE FROM v1_plays WHERE user_id=? AND track_id=? AND played_at LIKE '2020-01-01%'", (me, last))

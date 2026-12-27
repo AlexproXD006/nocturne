@@ -19,6 +19,19 @@ export interface NativeQueueItem {
   duration: number
   /** For levelling and mixing; absent when it isn't known how the song sounds. */
   mix?: { sound: TrackSound; albumId?: string; trackNumber?: number; discNumber?: number }
+  /** Queued by the user. */
+  queued?: boolean
+  /** Added by Autoplay. */
+  autoplay?: boolean
+  /** Place in the album or playlist before it was shuffled. */
+  place?: number
+}
+
+/** What the queue plays from. */
+export interface NativeContext {
+  type: string
+  id?: string
+  name?: string
 }
 
 /** The native queue as seen by native (used to adopt a queue that Android Auto started). */
@@ -30,6 +43,7 @@ export interface NativeSnapshot {
   repeat: NativeRepeat
   shuffle: boolean
   contextName?: string
+  context?: NativeContext
 }
 
 /** Equalizer state sent to the Media3 service (10 gains in dB, preamp in dB). */
@@ -88,6 +102,8 @@ export interface NativeNow {
   uid: string
   /** Entries in the native queue. */
   count: number
+  /** The queue changed there while this screen was away (another device, a widget). */
+  changed?: boolean
   status: 'idle' | 'buffering' | 'playing' | 'paused' | 'ended'
   /** Seconds. */
   position: number
@@ -107,6 +123,8 @@ export type NativePlayerEvent =
   | { type: 'liked'; trackId: string; liked: boolean }
   /** Buttons that need the WebView's queue model (Android Auto shuffle / repeat). */
   | { type: 'command'; kind: 'shuffle' | 'repeat' }
+  /** Something for this phone from Nocturne Connect, as the server sends it. */
+  | { type: 'connect'; event: unknown }
   /** Hardware / system volume change while remote-controlling (0..1). */
   | { type: 'remoteVolume'; volume: number }
   | { type: 'remoteMuted'; muted: boolean }
@@ -120,10 +138,25 @@ export interface SetQueueOptions {
   startAt?: number
   /** Restart the target item even if it is already the current one. */
   reset?: boolean
+  context?: NativeContext | null
+}
+
+/**
+ * This phone in Nocturne Connect. The connection is native, because Android freezes the WebView in the
+ * background and destroys it when the app is closed; meanwhile the player itself obeys the other devices.
+ */
+export interface NativeConnect {
+  /** The session kept open natively (`id` empty: none), with the volume if another device changed it meanwhile. */
+  session(): Promise<{ id: string; volume?: number; muted?: boolean }>
+  /** This screen is up to date and answers the commands from now on, until it leaves the front. */
+  attach(session: { id: string; name: string; platform: string }): Promise<void>
+  detach(): Promise<void>
+  setVolume(volume: number, muted: boolean): void
 }
 
 export interface NativePlayer {
   readonly auth: NativeAuth
+  readonly connect?: NativeConnect
   /** Replaces/aligns the native queue. Keeps the current item playing when it is still in `items`. */
   setQueue(items: NativeQueueItem[], index: number, opts?: SetQueueOptions): void
   play(): void

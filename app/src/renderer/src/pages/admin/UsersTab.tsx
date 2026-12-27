@@ -12,6 +12,7 @@ import { Modal } from '../../components/Modal'
 import { UserAvatar } from '../../components/UserAvatar'
 import { generatePassword, relativeTime } from './format'
 import { RegistrationSettings } from './RegistrationSettings'
+import { Toggle } from '../SettingsControls'
 import { Button, Card, Chip, Field, InlineError, Segmented, inputClass, useTick } from './ui'
 import { getLanguage, useT, type TFn } from '../../i18n'
 
@@ -263,15 +264,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
             <label htmlFor={`${ids}-dis`} className="block text-sm font-medium">{tr('usr.disable')}</label>
             <p className="text-xs text-fg-muted">{tr('usr.disableHint')}</p>
           </div>
-          <input
-            id={`${ids}-dis`}
-            type="checkbox"
-            role="switch"
-            checked={disabled}
-            disabled={self}
-            onChange={(e) => setDisabled(e.target.checked)}
-            className="h-5 w-5 shrink-0 accent-[var(--color-accent)] disabled:opacity-40"
-          />
+          <Toggle id={`${ids}-dis`} label={tr('usr.disable')} checked={disabled} disabled={self} onChange={setDisabled} />
         </div>
         {self && <p className="text-xs text-fg-subtle">{selfNote}</p>}
         {user.trusted !== undefined && role !== 'admin' && (
@@ -280,7 +273,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
               <label htmlFor={`${ids}-tr`} className="block text-sm font-medium">{tr('reg.admin.trusted')}</label>
               <p className="text-xs text-fg-muted">{tr('reg.admin.trustedHint')}</p>
             </div>
-            <input id={`${ids}-tr`} type="checkbox" role="switch" checked={trusted} onChange={(e) => setTrusted(e.target.checked)} className="h-5 w-5 shrink-0 accent-[var(--color-accent)]" />
+            <Toggle id={`${ids}-tr`} label={tr('reg.admin.trusted')} checked={trusted} onChange={setTrusted} />
           </div>
         )}
         {ytSupported && (
@@ -289,15 +282,7 @@ function EditUserDialog({ user, self, onClose, onSaved }: { user: AdminUser; sel
               <label htmlFor={`${ids}-yt`} className="block text-sm font-medium">{tr('yt.admin.userPerm')}</label>
               <p className="text-xs text-fg-muted">{tr('yt.admin.userPermHint')}</p>
             </div>
-            <input
-              id={`${ids}-yt`}
-              type="checkbox"
-              role="switch"
-              checked={ytPerm || role === 'admin'}
-              disabled={role === 'admin'}
-              onChange={(e) => setYtPerm(e.target.checked)}
-              className="h-5 w-5 shrink-0 accent-[var(--color-accent)] disabled:opacity-40"
-            />
+            <Toggle id={`${ids}-yt`} label={tr('yt.admin.userPerm')} checked={ytPerm || role === 'admin'} disabled={role === 'admin'} onChange={setYtPerm} />
           </div>
         )}
         <PasswordField id={`${ids}-p`} label={tr('usr.reset')} value={password} onChange={setPassword} />

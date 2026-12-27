@@ -111,6 +111,8 @@ export interface NocturneBridge {
   }
   /** Desktop offline audio store (optional so older preloads / fakes stay valid). */
   offline?: {
+    /** Where the audio is, when it is not at the Electron schemes (WebView2 only knows http addresses). */
+    urls?: { stored: string; stream: string }
     list(): Promise<OfflineAudio[]>
     /** Main downloads `url` (a signed stream URL) into the store; resolves with the size. */
     store(id: string, url: string, opts: { pinned: boolean; mime?: string }): Promise<number>

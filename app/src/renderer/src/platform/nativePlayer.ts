@@ -9,6 +9,8 @@ import type {
   NativeQueueItem,
   NativeRepeat,
   NativeAuth,
+  NativeConnect,
+  NativeContext,
   NativeSnapshot,
   NativeTokens,
   SetQueueOptions
@@ -23,7 +25,7 @@ type NativeAuthEvent = Parameters<Parameters<NativeAuth['on']>[0]>[0]
  * (android/app/src/main/java/es/alexcloudweb/nocturne/media/NocturneMediaPlugin.java).
  */
 export interface NocturneNativePlugin {
-  setQueue(args: { items: NativeQueueItem[]; index: number; play?: boolean; startAt: number; reset: boolean }): Promise<void>
+  setQueue(args: { items: NativeQueueItem[]; index: number; play?: boolean; startAt: number; reset: boolean; context: NativeContext | null }): Promise<void>
   play(): Promise<void>
   pause(): Promise<void>
   seek(args: { position: number }): Promise<void>
@@ -42,6 +44,10 @@ export interface NocturneNativePlugin {
   setSound(args: { levelling: boolean; automix: boolean }): Promise<void>
   setAppTheme(args: { theme: string; accent: string }): Promise<void>
   setRemoteControl(args: NativeRemoteControl): Promise<void>
+  connectSession(): Promise<{ id?: unknown; volume?: unknown; muted?: unknown }>
+  connectAttach(args: { id: string; name: string; platform: string }): Promise<void>
+  connectDetach(): Promise<void>
+  connectVolume(args: { volume: number; muted: boolean }): Promise<void>
   getSnapshot(): Promise<{ snapshot: NativeSnapshot | null }>
   resync(): Promise<{ listening?: unknown; now?: unknown }>
   addListener(event: 'event', listener: (e: unknown) => void): Promise<PluginListenerHandle>
@@ -77,6 +83,13 @@ function parseAuthEvent(raw: unknown): NativeAuthEvent | null {
   return r.type === 'authEnded' ? { type: 'ended', reason: str(r.reason) } : null
 }
 
+function parseContext(raw: unknown): NativeContext | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.type !== 'string' || !r.type) return null
+  return { type: r.type, ...(typeof r.id === 'string' && { id: r.id }), ...(typeof r.name === 'string' && { name: r.name }) }
+}
+
 export function parseSnapshot(raw: unknown): NativeSnapshot | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -91,9 +104,13 @@ export function parseSnapshot(raw: unknown): NativeSnapshot | null {
       album: str(i.album),
       artworkUrl: str(i.artworkUrl),
       duration: num(i.duration),
-      track: i.track
+      track: i.track,
+      ...(i.queued === true && { queued: true }),
+      ...(i.autoplay === true && { autoplay: true }),
+      ...(typeof i.place === 'number' && i.place >= 0 && { place: i.place })
     }))
   if (items.length === 0) return null
+  const context = parseContext(r.context)
   const repeat: NativeRepeat = r.repeat === 'all' || r.repeat === 'one' ? r.repeat : 'off'
   return {
     items,
@@ -102,7 +119,8 @@ export function parseSnapshot(raw: unknown): NativeSnapshot | null {
     playing: r.playing === true,
     repeat,
     shuffle: r.shuffle === true,
-    contextName: typeof r.contextName === 'string' && r.contextName ? r.contextName : undefined
+    contextName: typeof r.contextName === 'string' && r.contextName ? r.contextName : undefined,
+    ...(context && { context })
   }
 }
 
@@ -110,7 +128,7 @@ export function parseNow(raw: unknown): NativeNow | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   if (typeof r.uid !== 'string' || !r.uid || typeof r.status !== 'string' || !STATES.has(r.status)) return null
-  return { uid: r.uid, count: num(r.count), status: r.status as NativeNow['status'], position: Math.max(0, num(r.position)), duration: Math.max(0, num(r.duration)) }
+  return { uid: r.uid, count: num(r.count), status: r.status as NativeNow['status'], position: Math.max(0, num(r.position)), duration: Math.max(0, num(r.duration)), ...(r.changed === true && { changed: true }) }
 }
 
 /** Maps a raw native `event` payload to a typed event; malformed payloads give null. */
@@ -134,6 +152,8 @@ export function parseEvent(raw: unknown): NativePlayerEvent | null {
       return typeof r.trackId === 'string' ? { type: 'liked', trackId: r.trackId, liked: r.liked === true } : null
     case 'command':
       return r.kind === 'shuffle' || r.kind === 'repeat' ? { type: 'command', kind: r.kind } : null
+    case 'connect':
+      return { type: 'connect', event: r.event }
     case 'remoteVolume':
       return typeof r.volume === 'number' && Number.isFinite(r.volume) ? { type: 'remoteVolume', volume: Math.min(1, Math.max(0, r.volume)) } : null
     case 'remoteMuted':
@@ -215,10 +235,28 @@ export function createNativePlayer(box: Promise<{ plugin: NocturneNativePlugin }
       }
     }
   }
+  const connect: NativeConnect = {
+    async session() {
+      await chain
+      const { plugin } = await box
+      const s = await plugin.connectSession()
+      return { id: str(s.id), ...(typeof s.volume === 'number' && { volume: s.volume, muted: s.muted === true }) }
+    },
+    async attach(session) {
+      call((p) => p.connectAttach(session))
+      await chain
+    },
+    async detach() {
+      call((p) => p.connectDetach())
+      await chain
+    },
+    setVolume: (volume, muted) => call((p) => p.connectVolume({ volume, muted }))
+  }
   return {
     auth,
+    connect,
     setQueue(items, index, opts: SetQueueOptions = {}) {
-      call((p) => p.setQueue({ items, index, play: opts.play, startAt: opts.startAt ?? 0, reset: opts.reset === true }))
+      call((p) => p.setQueue({ items, index, play: opts.play, startAt: opts.startAt ?? 0, reset: opts.reset === true, context: opts.context ?? null }))
     },
     play: () => call((p) => p.play()),
     pause: () => call((p) => p.pause()),

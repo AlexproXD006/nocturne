@@ -7,6 +7,9 @@
 import { contrastRatio, relativeLuminance, type Rgb } from './color'
 import { type MessageKey } from '../i18n'
 
+/** Glass27 is built on Clear Glass: its colours, light and dark, its options. What differs is the glass itself. */
+export const isClearTheme = (theme: string): boolean => theme === 'clear' || theme === 'glass27'
+
 export type ClearScheme = 'system' | 'light' | 'dark'
 export type WallpaperId = 'cover' | 'ribbon' | 'lilac' | 'ocean' | 'dawn' | 'graphite'
 
@@ -59,26 +62,56 @@ const RIBBON = svgUrl(
     '</svg>'
 )
 
+/** Soft spots of colour on a base: [width %, height %, centre x %, centre y %, colour], each gone at 70 % of its size. */
+const SPOTS: Partial<Record<WallpaperId, { base: string; spots: [number, number, number, number, string][] }>> = {
+  lilac: { base: '#2a2350', spots: [[60, 70, 20, 15, '#8a6fe8'], [55, 60, 85, 80, '#c58be0'], [50, 50, 70, 10, '#5b6cf0']] },
+  ocean: { base: '#0a2038', spots: [[65, 70, 15, 85, '#0e7fa0'], [55, 60, 90, 15, '#1b3f94'], [40, 45, 55, 55, '#17b3a3']] },
+  dawn: { base: '#8a5a8c', spots: [[70, 70, 80, 20, '#ffb27a'], [60, 65, 10, 85, '#e0719b'], [50, 50, 40, 40, '#ffd9a0']] }
+}
+const spotsCss = (id: WallpaperId): string => {
+  const w = SPOTS[id]!
+  return `${w.spots.map(([sx, sy, x, y, c]) => `radial-gradient(${sx}% ${sy}% at ${x}% ${y}%, ${c} 0, transparent 70%)`).join(', ')}, ${w.base}`
+}
+const GRAPHITE: [number, string][] = [[0, '#3a3a42'], [0.55, '#1d1d22'], [1, '#101013']]
+
 export const WALLPAPERS: WallpaperDef[] = [
   { id: 'cover', labelKey: 'cg.wp.cover', css: null },
   { id: 'ribbon', labelKey: 'cg.wp.ribbon', css: `${RIBBON} center / cover no-repeat, #09090c` },
-  {
-    id: 'lilac',
-    labelKey: 'cg.wp.lilac',
-    css: 'radial-gradient(60% 70% at 20% 15%, #8a6fe8 0, transparent 70%), radial-gradient(55% 60% at 85% 80%, #c58be0 0, transparent 70%), radial-gradient(50% 50% at 70% 10%, #5b6cf0 0, transparent 70%), #2a2350'
-  },
-  {
-    id: 'ocean',
-    labelKey: 'cg.wp.ocean',
-    css: 'radial-gradient(65% 70% at 15% 85%, #0e7fa0 0, transparent 70%), radial-gradient(55% 60% at 90% 15%, #1b3f94 0, transparent 70%), radial-gradient(40% 45% at 55% 55%, #17b3a3 0, transparent 70%), #0a2038'
-  },
-  {
-    id: 'dawn',
-    labelKey: 'cg.wp.dawn',
-    css: 'radial-gradient(70% 70% at 80% 20%, #ffb27a 0, transparent 70%), radial-gradient(60% 65% at 10% 85%, #e0719b 0, transparent 70%), radial-gradient(50% 50% at 40% 40%, #ffd9a0 0, transparent 70%), #8a5a8c'
-  },
-  { id: 'graphite', labelKey: 'cg.wp.graphite', css: 'linear-gradient(160deg, #3a3a42 0%, #1d1d22 55%, #101013 100%)' }
+  { id: 'lilac', labelKey: 'cg.wp.lilac', css: spotsCss('lilac') },
+  { id: 'ocean', labelKey: 'cg.wp.ocean', css: spotsCss('ocean') },
+  { id: 'dawn', labelKey: 'cg.wp.dawn', css: spotsCss('dawn') },
+  { id: 'graphite', labelKey: 'cg.wp.graphite', css: `linear-gradient(160deg, ${GRAPHITE.map(([at, c]) => `${c} ${at * 100}%`).join(', ')})` }
 ]
+
+/** The image of a built-in wallpaper that is one, to be drawn as a cover is; null for the others (paintWallpaper). */
+export const wallpaperImage = (id: WallpaperId): string | null => (id === 'ribbon' ? RIBBON.slice(5, -2) : null)
+
+/** The other built-in wallpapers, painted on a canvas (Glass27 bends their pixels). */
+export function paintWallpaper(ctx: CanvasRenderingContext2D, w: number, h: number, id: WallpaperId): void {
+  const def = SPOTS[id]
+  if (!def) {
+    const [dx, dy] = [Math.sin((160 * Math.PI) / 180), -Math.cos((160 * Math.PI) / 180)]
+    const half = (Math.abs(w * dx) + Math.abs(h * dy)) / 2
+    const g = ctx.createLinearGradient(w / 2 - dx * half, h / 2 - dy * half, w / 2 + dx * half, h / 2 + dy * half)
+    for (const [at, c] of GRAPHITE) g.addColorStop(at, c)
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+    return
+  }
+  ctx.fillStyle = def.base
+  ctx.fillRect(0, 0, w, h)
+  for (const [sx, sy, x, y, colour] of [...def.spots].reverse()) {
+    ctx.save()
+    ctx.translate((w * x) / 100, (h * y) / 100)
+    ctx.scale((w * sx) / 100, (h * sy) / 100)
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.7)
+    g.addColorStop(0, colour)
+    g.addColorStop(1, `${colour}00`)
+    ctx.fillStyle = g
+    ctx.fillRect(-10, -10, 20, 20)
+    ctx.restore()
+  }
+}
 
 export function isWallpaperId(v: unknown): v is WallpaperId {
   return WALLPAPERS.some((w) => w.id === v)

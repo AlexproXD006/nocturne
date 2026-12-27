@@ -127,6 +127,8 @@ class Library:
             values = np.array([s[name] for s in rows], dtype=float)
             return np.searchsorted(np.sort(values), values, side="right") / len(values)
         self._energy = 0.4 * rank("attack") + 0.4 * rank("lufs") + 0.2 * rank("bright")
+        for track_id, value in zip(sounds, self._energy.tolist()):
+            self.wire[track_id]["energy"] = round(value * 100)
 
     def like(self, seed: str) -> dict[str, float]:
         """How much every song sounds like `seed`: 1 the same, 0 or less nothing alike. Empty when it's unknown."""

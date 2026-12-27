@@ -184,3 +184,14 @@ async def test_played_rejects_bad_play_id_and_uses_at(client, user_token):
                           json={"playId": "pid-fut-0001", "at": "2999-01-01T00:00:00Z"}, headers=headers)
     row = [x for x in _plays() if x["play_id"] == "pid-fut-0001"][0]
     assert not row["played_at"].startswith("2999")
+
+
+async def test_lookup_gives_known_songs_in_order_with_fresh_covers(client, admin_token):
+    h = {"Authorization": f"Bearer {admin_token}"}
+    ids = ["track002", "track001"]
+    r = await client.post("/library/tracks/lookup", headers=h, json={"trackIds": ["track002", "gone", "track001", "track002"]})
+    assert r.status_code == 200
+    assert [t["id"] for t in r.json()["items"]] == ids
+    assert r.json()["items"][1]["title"] == "Test Track"
+    assert (await client.post("/library/tracks/lookup", json={"trackIds": ids})).status_code == 401
+    assert (await client.post("/library/tracks/lookup", headers=h, json={"trackIds": ["x"] * 501})).status_code in (400, 422)

@@ -507,8 +507,11 @@ async def resolve(video_id: str, fmt: str = "m4a", force: bool = False) -> Resol
         except YoutubeError:
             raise
         except Exception as e:  # yt-dlp DownloadError & friends
-            logger.warning("resolve %s failed: %s", video_id, type(e).__name__)
-            raise YoutubeError("This video cannot be played (unavailable or restricted).", 502, "unresolvable") from None
+            err = refusal(e)
+            logger.warning("resolve %s failed: %s", video_id, err.code)
+            _refuse(video_id, err)
+            raise err from None
+        _refused.pop(video_id, None)
         r = _from_info(info)
         if not r.meta["id"]:
             r.meta["id"] = video_id
@@ -517,6 +520,94 @@ async def resolve(video_id: str, fmt: str = "m4a", force: bool = False) -> Resol
         _resolved[key] = r
         _remember([{**r.meta, "id": video_id}])
         return r
+
+
+# ── Refused videos: say why, and play another upload of the same song ────────
+# Some uploads are never served to this server (age limit, "confirm you're not a bot", removed). The refusal is
+# remembered for a while so the player's retry gets the reason at once instead of asking YouTube again, and one
+# other upload of the same song (same artist, same title, about the same length) is tried in its place.
+
+REFUSED_TTL = {"yt_age": 24 * 3600, "yt_blocked": 600}   # anything else may be a passing failure: 60 s
+SUBSTITUTE_TTL = 6 * 3600
+SAME_SONG_S = 4
+_refused: dict[str, tuple[float, YoutubeError]] = {}
+_substitutes: dict[str, tuple[float, str]] = {}
+
+
+def refusal(e: Exception) -> YoutubeError:
+    """What yt-dlp's error means for the listener."""
+    text = str(e).lower()
+    if "confirm your age" in text or "age-restricted" in text or "inappropriate for some users" in text:
+        return YoutubeError("YouTube asks for an age check on this video.", 502, "yt_age")
+    if "not a bot" in text or "429" in text or "too many requests" in text:
+        return YoutubeError("YouTube is refusing this video right now.", 502, "yt_blocked")
+    return YoutubeError("This video cannot be played (unavailable or restricted).", 502, "unresolvable")
+
+
+def _refuse(video_id: str, err: YoutubeError) -> None:
+    if len(_refused) > 500:
+        _refused.clear()
+    _refused[video_id] = (time.time() + REFUSED_TTL.get(err.code, 60), err)
+
+
+def refused(video_id: str) -> Optional[YoutubeError]:
+    """Why this video was refused a moment ago, if it was."""
+    hit = _refused.get(video_id)
+    return hit[1] if hit and hit[0] > time.time() else None
+
+
+def substitute_for(video_id: str) -> Optional[str]:
+    hit = _substitutes.get(video_id)
+    return hit[1] if hit and hit[0] > time.time() else None
+
+
+async def find_substitute(video_id: str) -> Optional[str]:
+    """Another upload of the song of a refused video, not refused itself."""
+    meta = _meta.get(video_id)
+    if not meta or not meta.get("artist") or not meta.get("title") or not meta.get("durationMs"):
+        return None
+    try:
+        found = await search(f"{meta['artist']} {meta['title']}", 10)
+    except YoutubeError:
+        return None
+    for r in found:
+        if (r["id"] != video_id and not refused(r["id"])
+                and _norm(r["artist"]) == _norm(meta["artist"]) and _norm(r["title"]) == _norm(meta["title"])
+                and abs(r["durationMs"] - meta["durationMs"]) <= SAME_SONG_S * 1000):
+            return r["id"]
+    return None
+
+
+async def resolve_playable(video_id: str, fmt: str = "m4a", starting: bool = True) -> tuple[str, Resolved]:
+    """(id really played, its audio). A refused video is replaced by one other upload of the same song, but only
+    when the audio is `starting`: bytes of two different files must never be mixed."""
+    other = substitute_for(video_id)
+    if other:
+        try:
+            return other, await resolve(other, fmt)
+        except YoutubeError:
+            _substitutes.pop(video_id, None)
+    err = refused(video_id)
+    if not err:
+        try:
+            return video_id, await resolve(video_id, fmt)
+        except YoutubeError as e:
+            if not refused(video_id):
+                raise
+            err = e
+    if starting and not other:
+        other = await find_substitute(video_id)
+        if other:
+            try:
+                r = await resolve(other, fmt)
+            except YoutubeError:
+                raise err from None
+            if len(_substitutes) > 500:
+                _substitutes.clear()
+            _substitutes[video_id] = (time.time() + SUBSTITUTE_TTL, other)
+            logger.info("youtube %s refused (%s): playing %s instead", video_id, err.code, other)
+            return other, r
+    raise err
 
 
 # ── Video (watch the clip while the audio keeps playing) ─────────────────────
@@ -643,7 +734,7 @@ async def _warm_one(video_id: str, fmt: str) -> None:
         _warm_sem = asyncio.Semaphore(3)
     try:
         async with _warm_sem:
-            if not _is_warm(video_id, fmt):
+            if not _is_warm(video_id, fmt) and not refused(video_id):
                 await resolve(video_id, fmt)
     except Exception as e:  # best effort: the real request resolves again and reports errors
         logger.debug("warm %s skipped: %s", video_id, type(e).__name__)

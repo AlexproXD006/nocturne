@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { api, useSession } from '../../services'
 import { describeError } from '../../api/errors'
 import { useUi } from '../../store/ui'
+import { Toggle } from '../SettingsControls'
 import { InlineError, Card } from './ui'
 import { useT } from '../../i18n'
 
@@ -46,15 +47,7 @@ export function YoutubeSettings(): ReactNode {
           <label htmlFor={id} className="block text-sm font-medium">{tr('yt.admin.toggle')}</label>
           <p className="text-xs text-fg-muted">{tr('yt.admin.hint')}</p>
         </div>
-        <input
-          id={id}
-          type="checkbox"
-          role="switch"
-          checked={on === true}
-          disabled={on === null || busy}
-          onChange={(e) => void toggle(e.target.checked)}
-          className="h-5 w-5 shrink-0 accent-[var(--color-accent)] disabled:opacity-40"
-        />
+        <Toggle id={id} label={tr('yt.admin.toggle')} checked={on === true} disabled={on === null || busy} onChange={(v) => void toggle(v)} />
       </div>
       <p className="mt-3 text-[13px] text-fg-muted" data-testid="yt-legal">{tr('yt.admin.legal')}</p>
       <InlineError message={error} />

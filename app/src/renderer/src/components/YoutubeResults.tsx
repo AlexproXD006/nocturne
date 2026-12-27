@@ -136,7 +136,7 @@ export function YoutubeResults({ query, limit = 20, heading = true }: { query: s
   return (
     <section className="mb-8 max-w-3xl" data-testid="yt-section" aria-label={tr('yt.section')}>
       {heading && (
-        <h2 className="mb-2 flex items-center gap-2 text-xl font-bold tracking-tight">
+        <h2 className="title-section mb-4 flex items-center gap-2">
           <MonitorPlay className="h-5 w-5 text-fg-muted" aria-hidden /> {tr('yt.section')}
           {loading && <Spinner className="h-4 w-4" />}
         </h2>

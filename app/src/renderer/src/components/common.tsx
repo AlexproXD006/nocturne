@@ -244,8 +244,8 @@ export function ExternalLink({ href, children }: { href: string; children: React
 
 export function SectionHeader({ title, action }: { title: string; action?: ReactNode }): ReactNode {
   return (
-    <div className="mb-3 flex items-end justify-between gap-4">
-      <h2 className="text-xl font-bold tracking-tight">{title}</h2>
+    <div className="mb-4 flex items-baseline justify-between gap-4">
+      <h2 className="title-section min-w-0 truncate">{title}</h2>
       {action}
     </div>
   )

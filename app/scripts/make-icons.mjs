@@ -60,12 +60,19 @@ export async function fullBleed() {
 }
 
 /** The icons of the web app: the tab, the home screen and the logo inside the app. */
+/** The logo without its tile, cut to its edges: what the app shows on its own dark background. */
+export async function bareLogo() {
+  const svg = await readIcon('foreground.svg', 'moon-384.webp')
+  return svg.replace(/viewBox="[^"]+" width="\d+" height="\d+"/, 'viewBox="204 240 572 572" width="572" height="572"')
+}
+
 export async function makeWebIcons(outDir = WEB_DIR) {
   const png = await readIcon('icon.svg')
   const svg = await readIcon('icon.svg', 'moon-384.webp')
   const files = {
     'icon.svg': svg,
     'favicon.svg': svg,
+    'logo.svg': await bareLogo(),
     'icon-192.png': renderPng(png, 192),
     'icon-512.png': renderPng(png, 512),
     'apple-touch-icon.png': renderPng(await fullBleed(), 180)

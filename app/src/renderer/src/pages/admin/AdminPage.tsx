@@ -65,10 +65,10 @@ export function AdminPage(): ReactNode {
 
   return (
     <Page>
-      <header className="fade-up mb-4 flex flex-wrap items-end gap-x-4 gap-y-1">
-        <h1 className="text-3xl font-extrabold tracking-tight">{tr('adm.title')}</h1>
+      <header className="fade-up mb-4 flex min-h-12 flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1 className="title-page">{tr('adm.title')}</h1>
         {server && (
-          <p className="pb-1 text-sm text-fg-muted">
+          <p className="text-sm text-fg-muted">
             {server.name} <span className="text-fg-subtle tabular-nums">v{server.version}</span>
           </p>
         )}
@@ -79,7 +79,7 @@ export function AdminPage(): ReactNode {
         </div>
         <JobsBadge />
       </div>
-      <div role="tabpanel" id={panelDomId(PREFIX)} aria-labelledby={tabDomId(PREFIX, tab)} tabIndex={-1} className="max-w-5xl outline-none">
+      <div role="tabpanel" id={panelDomId(PREFIX)} aria-labelledby={tabDomId(PREFIX, tab)} tabIndex={-1} className="outline-none">
         {tab === 'overview' && <OverviewTab onNavigate={select} />}
         {tab === 'add' && <AddMusicTab />}
         {tab === 'jobs' && <JobsTab />}

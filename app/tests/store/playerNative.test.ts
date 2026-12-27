@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createPlayerStore, toNativeItems, trackFromNative } from '@/store/player'
+import { createPlayerStore, queueFromNative, toNativeItems, trackFromNative } from '@/store/player'
 import type { NativeNow, NativePlayer, NativePlayerEvent } from '@/platform/nativePlayerTypes'
 import { NativeEngine } from '@/player/nativeEngine'
 import * as Q from '@/player/queue'
@@ -71,7 +71,7 @@ describe('player store on the native Android path', () => {
     await Promise.resolve()
     expect(c.n.setQueue).toHaveBeenCalledTimes(1)
     expect(c.n.setQueue.mock.calls[0]![0]).toHaveLength(5)
-    expect(c.n.setQueue.mock.calls[0]![2]).toBeUndefined()
+    expect(c.n.setQueue.mock.calls[0]![2]).toEqual({ context: null })
   })
 
   it('follows native state, position and automatic track changes', async () => {
@@ -300,6 +300,24 @@ describe('coming back to the app', () => {
     expect(c.s().queue.index).toBe(1)
   })
 
+  it('takes the songs another device queued while the app was closed, even with the same song playing', async () => {
+    const c = setup()
+    await c.s().playTracks(tracks(3), 0, { type: 'album', id: 'al1', name: 'Album' })
+    await Promise.resolve()
+    const mine = toNativeItems(c.s().queue)
+    const added = { uid: 'n1', trackId: 'z', title: 'Z', artist: 'A', album: '', artworkUrl: '', duration: 100, queued: true }
+    c.n.setQueue.mockClear()
+    c.n.resync.mockResolvedValue(at(mine[0]!.uid, { count: 4, changed: true }))
+    c.n.getSnapshot.mockResolvedValue({ items: [mine[0]!, added, mine[1]!, mine[2]!], index: 0, position: 9, playing: true, repeat: 'all', shuffle: false } as never)
+    await back()
+    const q = c.s().queue
+    expect(Q.userUpcoming(q).map((i) => i.uid)).toEqual(['n1'])
+    expect(Q.contextUpcoming(q).map((i) => i.uid)).toEqual([mine[1]!.uid, mine[2]!.uid])
+    expect(q).toMatchObject({ repeat: 'all', context: { type: 'album', id: 'al1' } })
+    expect(c.s().position).toBe(9)
+    expect(c.n.setQueue).not.toHaveBeenCalled() // native already has it
+  })
+
   it('takes the whole queue when another one was started from outside', async () => {
     const c = setup()
     await c.s().playTracks(tracks(3), 0)
@@ -324,5 +342,37 @@ describe('coming back to the app', () => {
     c.n.resync.mockResolvedValue(at(uid, { status: 'paused' }))
     await back()
     expect(c.s()).toMatchObject({ status: 'error', error: 'broken' })
+  })
+
+  it('renews the covers of the queue without touching what sounds', async () => {
+    const c = setup()
+    const [a, b] = tracks(2)
+    await c.store.getState().playTracks([a!, b!, a!], 1)
+    const before = c.store.getState()
+    const calls = c.n.setQueue.mock.calls.length
+    c.store.getState().refreshTracks([{ ...a!, artwork: [{ url: 'https://x/new' }] }])
+    const after = c.store.getState()
+    expect(after.queue.items.map((it) => it.uid)).toEqual(before.queue.items.map((it) => it.uid))
+    expect(after.queue.items.map((it) => it.track.artwork?.[0]?.url)).toEqual(['https://x/new', before.queue.items[1]!.track.artwork?.[0]?.url, 'https://x/new'])
+    expect([after.queue.index, after.status, after.position]).toEqual([before.queue.index, before.status, before.position])
+    const [items, index, opts] = c.n.setQueue.mock.calls[calls]!
+    expect(items[0]!.artworkUrl).toBe('https://x/new')
+    expect(index).toBe(1)
+    expect(opts).toEqual({ context: null })
+    c.store.getState().refreshTracks([{ ...a!, id: 'zzz' }])
+    expect(c.n.setQueue).toHaveBeenCalledTimes(calls + 1)
+  })
+})
+
+describe('queueFromNative', () => {
+  it('goes through native and back unchanged, shuffled and with queued songs', () => {
+    let q = Q.createQueue(tracks(5), 1, { context: { type: 'playlist', id: 'p' } })
+    q = Q.setShuffle(Q.append(q, tracks(1)), true, () => 0.3)
+    const snap = { items: toNativeItems(q), index: q.index, position: 0, playing: true, repeat: q.repeat, shuffle: true, context: { type: 'playlist', id: 'p' } }
+    const back = queueFromNative(Q.emptyQueue, snap)
+    expect(back.items.map((i) => [i.uid, i.queued])).toEqual(q.items.map((i) => [i.uid, i.queued]))
+    expect(back.ordered!.map((i) => i.uid)).toEqual(q.ordered!.map((i) => i.uid))
+    expect(Q.setShuffle(back, false).items.map((i) => i.uid)).toEqual(Q.setShuffle(q, false).items.map((i) => i.uid))
+    expect(back.context).toEqual({ type: 'playlist', id: 'p' })
   })
 })

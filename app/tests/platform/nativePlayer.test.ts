@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createNativePlayer, parseEvent, parseSnapshot, type NocturneNativePlugin } from '@/platform/nativePlayer'
+import { createNativePlayer, parseEvent, parseNow, parseSnapshot, type NocturneNativePlugin } from '@/platform/nativePlayer'
 
 function fakePlugin() {
   let handler: (e: unknown) => void = () => undefined
@@ -21,6 +21,10 @@ function fakePlugin() {
     setSound: vi.fn(async () => undefined),
     setAppTheme: vi.fn(async () => undefined),
     setRemoteControl: vi.fn(async () => undefined),
+    connectSession: vi.fn(async (): Promise<Record<string, unknown>> => ({ id: '' })),
+    connectAttach: vi.fn(async () => undefined),
+    connectDetach: vi.fn(async () => undefined),
+    connectVolume: vi.fn(async () => undefined),
     getSnapshot: vi.fn(async () => ({ snapshot: null })),
     resync: vi.fn(async (): Promise<{ listening?: unknown; now?: unknown }> => ({ listening: true, now: null })),
     addListener: vi.fn(async (_e: string, fn: (e: unknown) => void) => {
@@ -101,7 +105,7 @@ describe('createNativePlayer', () => {
     n.pause()
     n.seek(7)
     await vi.waitFor(() => expect(plugin.seek).toHaveBeenCalledWith({ position: 7 }))
-    expect(plugin.setQueue).toHaveBeenCalledWith({ items: [], index: 0, play: true, startAt: 5, reset: false })
+    expect(plugin.setQueue).toHaveBeenCalledWith({ items: [], index: 0, play: true, startAt: 5, reset: false, context: null })
     await vi.waitFor(() => expect(plugin.addListener).toHaveBeenCalled())
     fire({ type: 'state', status: 'paused' })
     expect(got).toEqual([{ type: 'state', status: 'paused' }])
@@ -213,5 +217,28 @@ describe('resync', () => {
     expect(await player.resync()).toBeNull()
     plugin.resync.mockResolvedValueOnce({ listening: true, now: { uid: 'u', status: 'dancing' } })
     expect(await player.resync()).toBeNull()
+  })
+})
+
+describe('Nocturne Connect bridge', () => {
+  it('reads the session kept natively and hands its events over', async () => {
+    const { plugin, fire } = fakePlugin()
+    const player = createNativePlayer(Promise.resolve({ plugin }))
+    expect(await player.connect!.session()).toEqual({ id: '' })
+    plugin.connectSession.mockResolvedValue({ id: 'cs_1', volume: 0.4, muted: false })
+    expect(await player.connect!.session()).toEqual({ id: 'cs_1', volume: 0.4, muted: false })
+    const seen: unknown[] = []
+    player.on((e) => seen.push(e))
+    await vi.waitFor(() => expect(plugin.addListener).toHaveBeenCalled())
+    fire({ type: 'connect', event: { type: 'closed' } })
+    expect(seen).toEqual([{ type: 'connect', event: { type: 'closed' } }])
+  })
+
+  it('keeps the parts of the queue in a snapshot', () => {
+    const item = { uid: 'u', trackId: 't', title: '', artist: '', album: '', artworkUrl: '', duration: 1 }
+    const snap = parseSnapshot({ items: [{ ...item, queued: true }, { ...item, uid: 'v', place: 2 }], index: 0, context: { type: 'album', id: 'a' } })!
+    expect(snap.items.map((i) => [i.queued, i.place])).toEqual([[true, undefined], [undefined, 2]])
+    expect(snap.context).toEqual({ type: 'album', id: 'a' })
+    expect(parseNow({ uid: 'u', status: 'playing', changed: true })?.changed).toBe(true)
   })
 })

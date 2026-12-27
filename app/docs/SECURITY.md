@@ -87,7 +87,7 @@ the device permission handler always returns false.
 
 ### Token storage
 
-- **Desktop:** tokens are encrypted with Electron `safeStorage` (Windows DPAPI, macOS Keychain, Linux libsecret or kwallet) and stored in
+- **Desktop (Electron, Linux):** tokens are encrypted with Electron `safeStorage` (Windows DPAPI, macOS Keychain, Linux libsecret or kwallet) and stored in
   `secure-store.json` in the user data folder, written atomically with mode `0600`. Entries are read through own-property checks
   (no prototype tricks), and an entry that no longer decrypts is discarded. If the OS offers no encryption backend, the file falls back to
   base64 with `0600` permissions and **Settings → Security** tells the user so.
@@ -95,6 +95,15 @@ the device permission handler always returns false.
 - **Hosted web:** refresh token in an `HttpOnly` cookie, access token in memory only; nothing in web storage.
 - **Web (development fallback, not hosted):** `sessionStorage`, cleared when the tab closes.
 - Passwords are never stored. Only the tokens issued by the server are kept.
+
+### Windows app (Rust, since 2.0)
+
+- The page has no Tauri capability: only the commands in `desktop/app/src/commands.rs` exist, and only for the app's own page.
+- Navigation outside `tauri.localhost` is refused; new windows are never opened, their link goes to the browser after the same checks.
+- Every permission is denied except autoplay, protected media and pointer lock. Browser keys, menus, autofill and developer tools are off.
+- The session is sealed with DPAPI in `%APPDATA%\Nocturne\session.json`. The one that Electron kept is taken over once and its file removed.
+- `nocturne-stream` only fetches signed audio addresses (`links.rs`), never any other address that the page may ask for.
+- An update runs only if its SHA-256 has a valid Ed25519 signature from the key built into the app (`update.rs`).
 
 ### Electron fuses and ASAR (`electron-builder.yml`)
 
@@ -191,7 +200,7 @@ Nocturne is only as safe as the server it signs in to. A compliant server must:
 3. **Limit login attempts** (per IP and per username, with lockout and `Retry-After`) and respond identically for unknown users and wrong passwords.
 4. **Issue short-lived access tokens** (about 15 minutes) and **rotating refresh tokens** stored hashed, with token-family reuse detection: presenting an already-used refresh token must revoke the whole family.
 5. **Sign stream URLs** with HMAC-SHA256 over track id and expiry using a secret from the environment, 5-minute expiry, constant-time signature comparison, and serve the media with correct `Content-Type` and full HTTP `Range` support (206, 416).
-6. **Send CORS headers** only for the exact origins `app://nocturne`, `https://localhost`, `capacitor://localhost` (and `http://localhost:5173` in development), expose `Content-Range`, `Accept-Ranges`, `Content-Length` and `Retry-After`, and include them on audio and artwork responses and on error responses. Never use `*` with credentials.
+6. **Send CORS headers** only for the exact origins `app://nocturne`, `http://tauri.localhost`, `https://localhost`, `capacitor://localhost` (and `http://localhost:5173` in development), expose `Content-Range`, `Accept-Ranges`, `Content-Length` and `Retry-After`, and include them on audio and artwork responses and on error responses. Never use `*` with credentials.
 7. **Never expose filesystem paths** or stack traces in responses.
 8. **Protect every mutating or administrative endpoint** (delete, upload, download jobs, imports, backups and restore, user management) behind authentication and an admin role. Validate every path, filename and URL the server receives to prevent traversal and SSRF.
 9. **Not buffer audio** in the reverse proxy and pass `Range` headers through.

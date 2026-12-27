@@ -22,6 +22,7 @@ import { createListenBrainzStore } from './store/listenbrainz'
 import { currentItem } from './player/queue'
 import { appThemePayload, sameAppTheme, type AppThemePayload } from './lib/widgetTheme'
 import { loadSavedSession, storeSavedSession } from './lib/playerSession'
+import { createQueueRefresher } from './lib/queueRefresh'
 import { createConnectivityStore } from './store/connectivity'
 import { createOfflineStore } from './store/offline'
 import { createLikeQueue } from './lib/offline/pendingLikes'
@@ -29,6 +30,7 @@ import { classify } from './lib/offline/connectivity'
 import { ApiError } from './api/errors'
 import { t as tr } from './i18n'
 import { isStreamed } from './lib/streamed'
+import { resources } from './lib/resource'
 import { createLastValueSaver } from './lib/lastValue'
 import type { Track, ServerLyrics, PlaylistDetail, AlbumDetail } from './api/types'
 import type { CollectionKind } from './lib/offline/sync'
@@ -242,6 +244,7 @@ export const usePlayer = createPlayerStore({
   saveSession: storeSavedSession,
   initialVolume: useSettings.getState().volume,
   initialMuted: useSettings.getState().muted,
+  onNativeSynced: () => void useConnect.getState().resume(),
   onVolumeChange: (volume, muted) => volumeSaver.push({ volume, muted }),
   onError: (message) => useUi.getState().toast(message, 'error')
 })
@@ -290,8 +293,15 @@ export const useConnect = createConnectStore({
   player: usePlayer,
   deviceName: deviceName(),
   platform: platform.kind,
-  resolveTracks: (ids, context, known) => resolveTracks(ids, api, { context, known, catalog: useSession.getState().server?.capabilities?.catalog === true }),
-  notify: (message, tone) => useUi.getState().toast(message, tone)
+  resolveTracks: (ids, context, known) => resolveTracks(ids, api, { context, known, catalog: useSession.getState().server?.capabilities?.catalog === true, lookup: useSession.getState().server?.capabilities?.trackLookup === true }),
+  notify: (message, tone) => useUi.getState().toast(message, tone),
+  onSocial: () => resources.invalidate('friends:'),
+  native: nativePlayer?.connect && {
+    ...nativePlayer.connect,
+    onEvent: (listener) => void nativePlayer.on((e) => {
+      if (e.type === 'connect') listener(e.event)
+    })
+  }
 })
 
 /** Routes play / transport actions to the local player or the controlled Connect device. */
@@ -351,6 +361,30 @@ if (nativeOffline) {
     if (e.type === 'network') apply(e.online, e.unmetered)
   })
 }
+/** A queue kept for days holds cover links that no longer work: ask for new ones. */
+const queueRefresher = createQueueRefresher({
+  tracks: () => usePlayer.getState().queue.items.map((it) => it.track),
+  lookup: async (ids) => (await api.lookupTracks(ids)).items,
+  apply: (fresh) => usePlayer.getState().refreshTracks(fresh)
+})
+const refreshQueue = (): void => {
+  const s = useSession.getState()
+  if (s.status !== 'signedIn' || !useConnectivity.getState().online || s.server?.capabilities?.trackLookup !== true) return
+  void queueRefresher.run()
+}
+useSession.subscribe((s, prev) => {
+  if (s.status !== prev.status || s.server !== prev.server) refreshQueue()
+})
+useConnectivity.subscribe((s, prev) => {
+  if (s.online && !prev.online) refreshQueue()
+})
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshQueue()
+  })
+}
+refreshQueue()
+
 // Storage + downloaded collections are ready once signed in; sync them (and send queued likes) whenever we are online.
 const syncOffline = (): void => {
   if (useSession.getState().status !== 'signedIn' || !useConnectivity.getState().online) return

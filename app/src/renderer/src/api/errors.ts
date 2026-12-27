@@ -92,7 +92,12 @@ export function isAbort(err: unknown): boolean {
 
 /** Human friendly message for any thrown value. */
 export function describeError(err: unknown): string {
-  if (err instanceof ApiError) return err.message
+  if (err instanceof ApiError) {
+    if (err.serverCode === 'yt_age') return t('err.ytAge')
+    if (err.serverCode === 'yt_blocked') return t('err.ytBlocked')
+    if (err.serverCode === 'unresolvable') return t('err.ytGone')
+    return err.message
+  }
   if (err instanceof Error && err.message) return err.message
   return t('err.generic')
 }

@@ -11,7 +11,7 @@ import { TrackList } from '../components/TrackList'
 import { DownloadButton } from '../components/DownloadButton'
 import { plural } from '../lib/format'
 import { genreLabel } from '../lib/genres'
-import { Page, PlayButtons } from './Page'
+import { Page, PageTitle, PlayButtons } from './Page'
 import { useT } from '../i18n'
 
 /** A titled page with every song of something: paged from the server, or a list already in hand. */
@@ -34,14 +34,14 @@ function SongList({
   return (
     <Page>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="min-w-0 text-2xl font-extrabold tracking-tight break-words sm:text-3xl">{title}</h1>
-        {total > 0 && <span className="text-sm text-fg-muted">{plural(total)}</span>}
+        <h1 className="title-page min-w-0 break-words">{title}</h1>
+        {total > 0 && <span className="text-[15px] text-fg-muted">{plural(total)}</span>}
       </div>
       <PlayButtons tracks={tracks} context={context} loadTracks={paged?.loadAll}>
         {download && <DownloadButton tracks={tracks} loadTracks={paged?.loadAll} />}
       </PlayButtons>
       {paged?.error && tracks.length === 0 && <ErrorState message={paged.error} onRetry={paged.reload} />}
-      {loading && <div className="skeleton h-14 rounded-lg" aria-busy="true" aria-label={tr('ui.loading')} />}
+      {loading && <div className="skeleton h-15 rounded-[14px]" aria-busy="true" aria-label={tr('ui.loading')} />}
       {tracks.length === 0 && (!paged || paged.done) && (
         <EmptyState icon={<LibraryIcon className="h-9 w-9" strokeWidth={1.4} />} title={tr('lib.noSongs')} />
       )}
@@ -89,7 +89,7 @@ function OfflineGenre({ name }: { name: string }): ReactNode {
   if (tracks.length === 0) {
     return (
       <Page>
-        <h1 className="mb-6 text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h1>
+        <PageTitle>{title}</PageTitle>
         <EmptyState icon={<ArrowDownToLine className="h-9 w-9" strokeWidth={1.4} />} title={tr('offline.emptyTitle')} hint={tr('offline.emptyHint')} />
       </Page>
     )

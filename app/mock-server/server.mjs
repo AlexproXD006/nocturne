@@ -34,6 +34,7 @@ export const SESSION_HEADER = 'x-nocturne-session'
 export const COOKIE_NAME = 'nocturne_rt'
 const DEFAULT_ORIGINS = [
   'app://nocturne',
+  'http://tauri.localhost',
   'https://localhost',
   'http://localhost',
   'capacitor://localhost',

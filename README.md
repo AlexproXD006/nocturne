@@ -96,7 +96,7 @@ All settings are environment variables; [`.env.example`](.env.example) documents
 | `NOCTURNE_MEDIA_SECRET` | **required** | Signs stream/artwork URLs. ≥ 32 chars, different from the JWT secret. |
 | `NOCTURNE_ADMIN_USER` / `NOCTURNE_ADMIN_PASS` | – | First admin, created only when no account exists. Password ≥ 10 chars. |
 | `NOCTURNE_PUBLIC_URL` | `http://localhost:8000` | Address clients use. Absolute media URLs, CSRF origin, `Secure` cookies when `https://`. |
-| `NOCTURNE_CORS_ORIGINS` | `app://nocturne,https://localhost,capacitor://localhost,http://localhost:5173` | Origins allowed to call `/v1` cross-origin (desktop, Android, dev server). |
+| `NOCTURNE_CORS_ORIGINS` | `http://localhost:5173` | Other origins allowed to call `/v1` cross-origin (by default, the dev server). Nocturne's own apps always are. |
 | `NOCTURNE_TRUSTED_PROXIES` | – | Proxy IPs whose `X-Forwarded-For` is trusted (rate limiting). |
 | `NOCTURNE_HSTS` | `true` | Send `Strict-Transport-Security` on web responses. |
 | `NOCTURNE_UPLOAD_MAX_MB` | `200` | Max size of one uploaded file. |

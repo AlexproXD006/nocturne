@@ -1,6 +1,8 @@
 @import '@fontsource-variable/inter';
 @import 'tailwindcss';
 @import './clear-glass.css';
+@import './glass27.css';
+@import './nocturne.css';
 
 @theme {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -378,7 +380,6 @@ textarea {
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: 6px;
 }
 
 .drag {
@@ -682,7 +683,7 @@ textarea {
 
 /* --- page background + orbs ------------------------------------------------ */
 :root[data-theme='glass'] body {
-  background: #070a12;
+  background: var(--field, #070a12);
 }
 :root[data-theme='glass'] .app-shell {
   background:
@@ -894,11 +895,6 @@ textarea {
   background: #070a12;
   animation: glass-fs-in 520ms var(--ease-glass) both;
 }
-:root[data-theme='glass'] .fs-open > .absolute.inset-0 {
-  background:
-    radial-gradient(60vmax 60vmax at 10% 0%, rgb(var(--accent-rgb) / 0.2), transparent 70%),
-    radial-gradient(50vmax 50vmax at 100% 100%, rgb(86 70 200 / 0.22), transparent 70%);
-}
 @keyframes glass-fs-in {
   from { opacity: 0; transform: translateY(28px) scale(0.985); }
   to { opacity: 1; transform: none; }
@@ -961,7 +957,8 @@ textarea {
 :root[data-theme='glass'] button:not(:disabled) {
   transition-timing-function: var(--ease-glass);
 }
-:root[data-theme='glass'] button.rounded-full[class*='bg-white/'] {
+/* Not `hover:bg-white/…`: a bare icon has no circle, and would stick out of the margin with one. */
+:root[data-theme='glass'] button.rounded-full:is([class^='bg-white/'], [class*=' bg-white/']) {
   border: 1px solid rgb(255 255 255 / 0.09);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
 }
@@ -1011,7 +1008,6 @@ textarea {
 :root[data-theme='glass'] :focus-visible {
   outline: 2px solid rgb(var(--accent-rgb));
   outline-offset: 3px;
-  border-radius: 10px;
 }
 :root[data-theme='glass'] * {
   scrollbar-color: rgb(255 255 255 / 0.16) transparent;

@@ -75,6 +75,21 @@ The bridge surface is deliberately tiny:
 - `window.minimize / toggleMaximize / close / setFullscreen / onState`: for the custom title bar.
 - `app.info / openExternal`: version, whether encryption is available, and opening `http(s)` links in the OS browser.
 
+## The Windows app (`desktop/`)
+
+Since 2.0 the Windows app is a Rust program (Tauri 2) that shows the same `out/renderer` in WebView2, at
+`http://tauri.localhost`. Linux still uses Electron. The page cannot tell them apart: `desktop/app/src/bridge.js` defines the
+same `window.nocturne` as the Electron preload, over Tauri commands (`commands.rs`).
+
+- `desktop/core` has everything that needs no window: session storage, downloaded songs and their budget, audio replies,
+  signed updates, window placement. Its tests run on any system with `cargo test`.
+- `desktop/app` has the window, the commands and what only Windows can do (`system/windows.rs`).
+- Audio comes from `http://nocturne-offline.localhost/<id>` (on the disk) and `http://nocturne-stream.localhost/?id=&u=` (from
+  the server, kept on the way). The bridge gives both addresses in `offline.urls`.
+- It uses the folder of the Electron app, `%APPDATA%\Nocturne`, with the same files for songs, window and backdrop. On its
+  first start it also takes over the session and the settings (`legacy.rs`).
+- `desktop/installer/nocturne.nsi` keeps the registry key and the folder of 1.x, so it replaces it, also when 1.x updates itself.
+
 ## The `app://` protocol
 
 The packaged renderer is not loaded from `file://`. `src/main/index.ts` registers a privileged

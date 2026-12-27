@@ -1,0 +1,96 @@
+/* ===========================================================================
+   Glass27: real glass. The panes are drawn by lib/glass27 (what is behind them
+   is bent at the rim, frosted and graded); this file only has the colours and
+   shapes on top of it, with the values of RustyFiles (MIT, © 2026 Özer Güzel;
+   see THIRD-PARTY.md). Everything not said here is Clear Glass's.
+     html[data-g27]                  the theme is chosen
+     html[data-glass27='drawn']      and the glass is being drawn
+   =========================================================================== */
+:root[data-theme][data-g27][data-g27],
+:root[data-theme][data-g27][data-g27] .fs-open {
+  --cg-r: 16px;
+  --cg-r-sm: 12px;
+  --cg-blur: 10.351px;
+  --cg-sat: 225%;
+  --cg-hover: rgb(255 255 255 / 0.06);
+  --cg-line: rgb(255 255 255 / 0.08);
+  --cg-line-strong: rgb(255 255 255 / 0.12);
+  --cg-field: rgb(255 255 255 / 0.0512);
+  --cg-sel: rgb(255 255 255 / 0.085);
+  --cg-sel-line: rgb(var(--accent-rgb) / 0.55);
+  --cg-pop-rgb: 28 28 30;
+  --cg-pop-a: 0.55;
+  --cg-sheen: linear-gradient(transparent, transparent);
+  /* Light from the top left, and what is left of it on the other side. */
+  --cg-edge: inset 1px 1px 0.5px rgb(255 255 255 / 0.28), inset -1px -1px 0.5px rgb(255 255 255 / 0.12), inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+}
+:root[data-theme][data-g27][data-g27][data-cg-scheme='light'] {
+  --cg-hover: rgb(0 0 0 / 0.045);
+  --cg-line: rgb(0 0 0 / 0.07);
+  --cg-line-strong: rgb(0 0 0 / 0.1);
+  --cg-field: rgb(0 0 0 / 0.045);
+  --cg-sel: rgb(255 255 255 / 0.55);
+  --cg-pop-rgb: 245 245 247;
+  --cg-pop-a: 0.66;
+  --cg-edge: inset 1px 1px 0.5px rgb(255 255 255 / 0.95), inset -1px -1px 0.5px rgb(255 255 255 / 0.5), inset 0 0 0 0.5px rgb(0 0 0 / 0.05);
+}
+:root[data-theme][data-g27][data-g27][data-cg-solid='true'] {
+  --cg-pop-a: 1;
+}
+
+/* The panes: nothing of their own over the drawn ones. */
+:root[data-theme][data-glass27='drawn'][data-g27] .g-panel.g-panel,
+:root[data-theme][data-glass27='drawn'][data-g27] .app-main.app-main,
+:root[data-theme][data-glass27='drawn'][data-g27] .g-chrome.g-chrome {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-theme][data-glass27='drawn'][data-g27] .g-side.g-side {
+  animation-name: overlay-in; /* the pane does not slide, so its contents do not either */
+}
+:root[data-theme][data-glass27='drawn'][data-g27] .app-shell > .drag {
+  background: transparent;
+}
+/* What is selected is under the lens. */
+:root[data-theme][data-glass27='drawn'][data-g27] .g-panel [aria-current='page'],
+:root[data-theme][data-glass27='drawn'][data-g27] .g-panel [aria-current='page']:hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* What floats over the page has the page behind it, so its glass is live. */
+:root[data-theme][data-g27][data-g27]:not([data-cg-solid='true']) :is(.g-pop, .g-toast, .g-float) {
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat)) brightness(0.8);
+  backdrop-filter: var(--live-glass, blur(var(--cg-blur))) saturate(var(--cg-sat)) brightness(0.8);
+}
+:root[data-theme][data-g27][data-g27][data-cg-scheme='light']:not([data-cg-solid='true']) :is(.g-pop, .g-toast, .g-float) {
+  -webkit-backdrop-filter: blur(var(--cg-blur)) saturate(var(--cg-sat)) contrast(0.9);
+  backdrop-filter: var(--live-glass, blur(var(--cg-blur))) saturate(var(--cg-sat)) contrast(0.9);
+}
+/* A veil with a blur or an opacity of its own (even a finished animation of it) shuts the page out of the dialog's glass:
+   it only gets darker. */
+:root[data-theme][data-g27][data-g27]:not([data-cg-solid='true']) .g-scrim {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-theme][data-g27][data-g27]:not([data-cg-solid='true']) .g-scrim:not(.overlay-fade-out) {
+  animation-name: g27-veil;
+}
+@keyframes g27-veil {
+  from { background-color: transparent; }
+}
+:root[data-theme][data-g27][data-g27] .g-card {
+  background: var(--cg-field);
+}
+
+/* A phone has the drawn glass under all of it, so its bar needs none of its own. */
+@media (max-width: 767px) {
+  :root[data-theme][data-glass27='drawn'][data-g27] :is(.g-nav, .cg-dock) {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

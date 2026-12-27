@@ -16,6 +16,7 @@ from .auth import require_user
 from .mapping import tracks_to_wire
 from . import playlists as pl
 from . import smart_playlists as smart
+from . import social
 
 import database as nova_db  # NOVA's database module (sys.path set by playlists.py)
 
@@ -54,7 +55,7 @@ def _load(playlist_id: str, account: dict, *, edit: bool = False) -> tuple[dict,
     if not row:
         raise _not_found()
     meta = pl.get_meta(playlist_id)
-    if not pl.can_view(account, meta) and not pl.share_tokens([playlist_id]):
+    if not pl.can_view(account, meta) and not pl.share_tokens([playlist_id]) and not social.shown_to(account["id"], playlist_id):
         raise _not_found()  # someone else's private playlist: don't reveal it exists
     if edit and not pl.can_edit(account, meta):
         raise _err(403, "forbidden", "You can't edit this playlist.")
@@ -128,7 +129,9 @@ async def get_playlist(playlist_id: str, account: dict = Depends(require_user)):
     if smart.is_smart(playlist_id):
         return await asyncio.to_thread(smart.detail, account, _smart(playlist_id, account))
     _load(playlist_id, account)
-    return await asyncio.to_thread(_detail, playlist_id, account)
+    out = await asyncio.to_thread(_detail, playlist_id, account)
+    followed = await asyncio.to_thread(social.follow_state, account["id"], playlist_id)
+    return out if followed is None else {**out, "followed": followed}
 
 
 # ---------------------------------------------------------------------------

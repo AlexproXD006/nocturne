@@ -39,6 +39,8 @@
     <string name="widget_config_theme">Tema</string>
     <string name="widget_theme_app">Como la app</string>
     <string name="widget_theme_cover_accent">Midnight Glass + acento de la portada</string>
+    <string name="widget_theme_nocturne">Nocturne</string>
+    <string name="widget_theme_glass27">Glass27</string>
     <string name="widget_theme_glass">Midnight Glass</string>
     <string name="widget_theme_clear">Clear Glass</string>
     <string name="widget_theme_dark">Oscuro</string>

@@ -12,19 +12,39 @@ export interface PulseMap {
   beats: Float64Array
   bass: Uint8Array
   hz: number
+  /** Outline of the whole song, 0..255 per slice; empty when the server does not send it. */
+  wave: Uint8Array
+}
+
+function bytes(text: string | undefined): Uint8Array {
+  const raw = atob(text ?? '')
+  const out = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i)
+  return out
 }
 
 export function decodePulse(trackId: string, p: TrackPulse): PulseMap | null {
   try {
-    const raw = atob(p.bass ?? '')
-    const bass = new Uint8Array(raw.length)
-    for (let i = 0; i < raw.length; i++) bass[i] = raw.charCodeAt(i)
+    const bass = bytes(p.bass)
+    const wave = bytes(p.wave)
     const beats = Float64Array.from((p.beats ?? []).filter((b) => Number.isFinite(b)), (b) => b / 1000)
-    if (!(p.hz > 0) || (bass.length === 0 && beats.length === 0)) return null
-    return { trackId, beats, bass, hz: p.hz }
+    if (!(p.hz > 0) || (bass.length === 0 && beats.length === 0 && wave.length === 0)) return null
+    return { trackId, beats, bass, hz: p.hz, wave }
   } catch {
     return null
   }
+}
+
+/** `count` bars (0..1) out of the outline: the loudest slice of each stretch, so no accent is lost. */
+export function waveBars(wave: Uint8Array, count: number): number[] {
+  if (wave.length === 0 || count <= 0) return []
+  return Array.from({ length: count }, (_, i) => {
+    const from = Math.floor((i * wave.length) / count)
+    const to = Math.max(from + 1, Math.floor(((i + 1) * wave.length) / count))
+    let top = 0
+    for (let k = from; k < to; k++) top = Math.max(top, wave[k]!)
+    return top / 255
+  })
 }
 
 /** Bass level (0..1) at `t` seconds, interpolated between frames. */
@@ -62,8 +82,16 @@ export function beatEnvelope(m: PulseMap, t: number): number {
 }
 
 let current: PulseMap | null = null
+const listeners = new Set<() => void>()
 export function setPulseMap(m: PulseMap | null): void {
+  if (m === current) return
   current = m
+  for (const fn of listeners) fn()
+}
+/** For what draws the map itself (the wave) and not a frame of it. */
+export function onPulseMap(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => void listeners.delete(fn)
 }
 export function pulseMap(): PulseMap | null {
   return current

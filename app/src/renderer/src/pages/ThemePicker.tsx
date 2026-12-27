@@ -8,7 +8,8 @@ import { ThemeMock } from './ClearGlassSettings'
 // Preview-only swatch colours (background = ink-950, bars = fg) per theme,
 // mirroring the override blocks in styles.css. The accent dot uses the live
 // accent, so it is not duplicated here.
-const THEME_PREVIEW: Record<Exclude<ThemeId, 'glass' | 'clear'>, { bg: string; fg: string }> = {
+const THEME_PREVIEW: Record<Exclude<ThemeId, 'glass' | 'glass27' | 'clear'>, { bg: string; fg: string }> = {
+  nocturne: { bg: 'linear-gradient(#0a0f1d 0 62%, #123049 62%)', fg: '#eef1fa' },
   dark: { bg: '#08080b', fg: '#f3f3f6' },
   adaptive: {
     bg: 'radial-gradient(120% 90% at 20% 10%, #ff7a5c 0%, transparent 55%), radial-gradient(100% 80% at 100% 100%, #7b5cff 0%, transparent 60%), #07070a',
@@ -59,10 +60,10 @@ export function ThemePicker({
   return (
     <div role="radiogroup" aria-label={tr('set.theme')} className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-3 sm:w-[22rem]">
       {THEMES.map((t) => {
-        if (t.id === 'glass') {
+        if (t.id === 'glass' || t.id === 'glass27') {
           return (
-            <ThemeCardShell key={t.id} selected={value === 'glass'} label={tr(t.labelKey)} onClick={() => onChange('glass')}>
-              <ThemeMock variant="midnight" selected={value === 'glass'} />
+            <ThemeCardShell key={t.id} selected={value === t.id} label={tr(t.labelKey)} onClick={() => onChange(t.id)}>
+              <ThemeMock variant={t.id === 'glass' ? 'midnight' : 'glass27'} selected={value === t.id} />
             </ThemeCardShell>
           )
         }

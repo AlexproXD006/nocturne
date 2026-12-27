@@ -11,7 +11,7 @@ import { TrackList } from '../components/TrackList'
 import { formatBytes } from '../hooks/useAvailability'
 import { GB } from '../lib/offline/policy'
 import { type DownloadedCollection } from '../lib/offline/sync'
-import { Page, PlayButtons } from './Page'
+import { Page, PageTitle, PlayButtons } from './Page'
 
 function StorageBar(): ReactNode {
   const t = useT()
@@ -148,15 +148,15 @@ export function DownloadsPage(): ReactNode {
   return (
     <Page>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{t('dl.title')}</h1>
+        <PageTitle>{t('dl.title')}</PageTitle>
         <div className="flex items-center gap-2">
           {active.length > 0 && (
             <button
               type="button"
               onClick={() => (paused ? useOffline.getState().resume() : useOffline.getState().pause())}
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-sm font-semibold hover:bg-white/[0.14]"
+              className="btn btn-quiet"
             >
-              {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+              {paused ? <Play /> : <Pause />}
               {paused ? t('dl.resumeAll') : t('dl.pauseAll')}
             </button>
           )}
@@ -164,9 +164,9 @@ export function DownloadsPage(): ReactNode {
             <button
               type="button"
               onClick={() => setConfirmAll(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-full bg-white/[0.08] px-4 text-sm font-semibold text-[#ff7a5c] hover:bg-white/[0.14]"
+              className="btn btn-quiet"
             >
-              <Trash2 className="h-4 w-4" /> {t('dl.removeAll')}
+              <Trash2 /> {t('dl.removeAll')}
             </button>
           )}
         </div>
@@ -178,7 +178,7 @@ export function DownloadsPage(): ReactNode {
         <>
           {active.length > 0 && (
             <section className="mb-8">
-              <h2 className="mb-2 text-lg font-bold tracking-tight">{t('dl.inProgress')}</h2>
+              <h2 className="title-section mb-3">{t('dl.inProgress')}</h2>
               <ul>
                 {active.map((id) => (
                   <TransferRow key={id} id={id} track={tracksMap[id]} />
@@ -188,7 +188,7 @@ export function DownloadsPage(): ReactNode {
           )}
           {cols.length > 0 && (
             <section className="mb-8">
-              <h2 className="mb-2 text-lg font-bold tracking-tight">{t('dl.collections')}</h2>
+              <h2 className="title-section mb-3">{t('dl.collections')}</h2>
               <ul>
                 {cols.map((c) => (
                   <CollectionRow key={c.key} col={c} onOpen={() => go({ name: c.kind, id: c.id })} />
@@ -198,7 +198,7 @@ export function DownloadsPage(): ReactNode {
           )}
           {stored.length > 0 && (
             <section>
-              <h2 className="mb-1 text-lg font-bold tracking-tight">{t('dl.songs')}</h2>
+              <h2 className="title-section mb-3">{t('dl.songs')}</h2>
               <PlayButtons tracks={stored} context={ctx} />
               <TrackList tracks={stored} context={ctx} searchable />
             </section>

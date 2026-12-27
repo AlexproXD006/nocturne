@@ -57,6 +57,8 @@ export interface TrackSound {
   beatOut?: number
   /** Camelot, e.g. "8A". */
   key?: string
+  /** 0..100 by its place in this library: 100 is the liveliest song of it. */
+  energy?: number
 }
 
 export interface Album {
@@ -72,6 +74,9 @@ export interface Album {
   genres?: string[]
   type?: 'album' | 'single' | 'ep' | 'compilation'
 }
+
+/** Order of all the songs: by name, newest first, what I play most, or the liveliest (capabilities.songSort). */
+export type SongSort = 'title' | 'added' | 'plays' | 'energy'
 
 export type AlbumSort = 'added' | 'title' | 'artist' | 'year'
 
@@ -123,6 +128,67 @@ export interface Playlist {
   rules?: SmartRules
   /** True for a generated "Hecho para ti" mix (opens the read-only mix page; id is `daily-1`, `rediscover`, ...). */
   mix?: boolean
+  /** Mixes: energy (0..100) of its first songs. */
+  levels?: number[]
+  /** Only for its owner: it is on their profile (capabilities.social). */
+  onProfile?: boolean
+  /** Only on a friend's playlist that they show: whether it is kept in this library. */
+  followed?: boolean
+}
+
+/** Someone as friends see them (capabilities.social). Never carries an e-mail. */
+export interface Person {
+  id: string
+  name: string
+  avatar: Image[]
+}
+
+export interface Friend extends Person {
+  /** The song they are listening to, if they show it. */
+  now?: Track
+}
+
+export interface FriendsOverview {
+  friends: Friend[]
+  received: (Person & { at: string })[]
+  /** What was typed when asking; the server does not say whether anybody has that name. */
+  sent: { id: string; name: string; at: string }[]
+  blocked: Person[]
+  unreadSongs: number
+}
+
+export interface SocialSettings {
+  bio: string
+  showProfile: boolean
+  showNow: boolean
+  showTop: boolean
+  showActivity: boolean
+  /** Private session: nothing heard until then is shown, not even later. */
+  privateUntil: string | null
+}
+
+export type ActivityItem =
+  | { kind: 'like'; person: Person; at: string; track: Track }
+  | { kind: 'playlist'; person: Person; at: string; playlist: Playlist }
+
+export interface SongMessage {
+  id: string
+  person: Person
+  track: Track
+  note: string
+  at: string
+  read: boolean
+}
+
+export interface Profile extends Person {
+  me: boolean
+  bio: string
+  playlists: (Playlist & { publishedAt: string })[]
+  topTracks?: Track[]
+  topArtists?: string[]
+  now?: Track
+  /** How alike two tastes are; only when both show what they play most. */
+  match?: { percent: number; artists: string[] }
 }
 
 /**
@@ -274,6 +340,11 @@ export interface ServerInfo {
     trackDownload?: boolean
     /** POST /v1/tracks/{id}/snippets: a few seconds of a song as MP3, or under a video drawn by the app. */
     trackSnippets?: boolean
+    /** POST /v1/library/tracks/lookup: fresh data for songs the app already holds. */
+    trackLookup?: boolean
+    /** Friends, profiles and songs sent between them. */
+    social?: boolean
+    songSort?: boolean
     /** The server separates on a GPU (fast); false = CPU fallback (slow). */
     stemsGpu?: boolean
     /** Server has the faster vocals + instrumental separation (`?mode=karaoke`). */
@@ -515,6 +586,8 @@ export type ConnectEvent =
   /** `sessionId` names the session whose state changed (absent on older servers: then it is our own). */
   | { type: 'state'; sessionId?: string; state: ConnectPlaybackState }
   | { type: 'closed' }
+  /** Something changed among friends: `what` is asked, accepted, song... */
+  | { type: 'social'; what?: string }
 
 export interface Page<T> {
   items: T[]
@@ -630,6 +703,8 @@ export interface TrackPulse {
   beats: number[]
   hz: number
   bass: string
+  /** Outline of the whole song (base64, one byte per slice). */
+  wave?: string
 }
 
 export interface StreamInfo {

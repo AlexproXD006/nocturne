@@ -94,10 +94,15 @@ UPLOAD_MAX_MB: int = int(_optional("NOCTURNE_UPLOAD_MAX_MB", "200"))
 UPLOAD_MAX_BYTES: int = UPLOAD_MAX_MB * 1024 * 1024
 
 # ── CORS ───────────────────────────────────────────────────────────────────────
-_default_cors = "app://nocturne,https://localhost,capacitor://localhost,http://localhost:5173"
-CORS_ORIGINS: list[str] = [
-    o.strip() for o in _optional("NOCTURNE_CORS_ORIGINS", _default_cors).split(",") if o.strip()
-]
+_default_cors = "http://localhost:5173"
+# Nocturne's own apps run at these fixed origins. They always get in, whatever the variable says, so that a server whose
+# list was written before an app moved (Windows went from app:// to tauri.localhost in 2.0) does not lock it out. No web
+# page can have any of them: a browser resolves *.localhost to the user's own computer.
+APP_ORIGINS: tuple[str, ...] = ("app://nocturne", "http://tauri.localhost", "https://localhost", "capacitor://localhost")
+CORS_ORIGINS: list[str] = list(dict.fromkeys([
+    *(o.strip() for o in _optional("NOCTURNE_CORS_ORIGINS", _default_cors).split(",") if o.strip()),
+    *APP_ORIGINS,
+]))
 
 # ── Trusted proxies ────────────────────────────────────────────────────────────
 TRUSTED_PROXIES: list[str] = [

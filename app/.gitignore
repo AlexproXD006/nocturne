@@ -6,6 +6,8 @@ out/
 dist-web/
 dist-hosted/
 release/
+desktop/target/
+desktop/app/gen/
 coverage/
 *.tsbuildinfo
 

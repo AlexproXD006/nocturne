@@ -3,7 +3,7 @@ import { platform } from '../services'
 import { useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
 import { t } from '../i18n'
-import { CLEAR_CHROME, isLowEndDevice, resolveRootState, type ClearEnv } from '../lib/clearGlass'
+import { CLEAR_CHROME, isClearTheme, isLowEndDevice, resolveRootState, type ClearEnv } from '../lib/clearGlass'
 
 const mq = (q: string): MediaQueryList | null => (typeof matchMedia === 'function' ? matchMedia(q) : null)
 
@@ -38,7 +38,9 @@ const ATTRS = ['data-cg-scheme', 'data-cg-solid', 'data-cg-native', 'data-cg-and
  * the acrylic / mica / vibrancy window material.
  */
 export function useClearGlass(): void {
-  const active = useSettings((s) => s.theme === 'clear')
+  const active = useSettings((s) => isClearTheme(s.theme))
+  // Glass27 bends a picture it has to know: the desktop behind the window is not one.
+  const seeThrough = useSettings((s) => s.theme === 'clear')
   const clear = useSettings((s) => s.clear)
   const env = useClearEnv()
   const [material, setMaterial] = useState<'none' | 'acrylic' | 'mica' | 'vibrancy'>('none')
@@ -51,7 +53,7 @@ export function useClearGlass(): void {
     if (!win?.setBackdrop) return
     let cancelled = false
     void win
-      .setBackdrop({ enabled: active && !solidNow, scheme: clear.scheme })
+      .setBackdrop({ enabled: seeThrough && !solidNow, scheme: clear.scheme })
       .then((res) => {
         if (cancelled) return
         setMaterial(res.material)
@@ -63,7 +65,7 @@ export function useClearGlass(): void {
     return () => {
       cancelled = true
     }
-  }, [win, active, solidNow, clear.scheme])
+  }, [win, seeThrough, solidNow, clear.scheme])
 
   const state = resolveRootState(clear, { ...env, android, native: material !== 'none' })
   const { scheme, solid, t: tr, blur, native } = state

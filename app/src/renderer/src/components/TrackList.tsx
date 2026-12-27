@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { ArrowDownToLine, Check, FileDown, Library, Clock3, Disc3, GripVertical, Layers, ListEnd, ListMinus, ListMusic, ListPlus, Mic2, MoreHorizontal, Pause, Play, Share2, UserRound } from 'lucide-react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { ArrowDownToLine, Check, GripVertical, ListEnd, MoreHorizontal, Pause, Play } from 'lucide-react'
 import type { Track } from '../api/types'
 import type { QueueContext } from '../player/queue'
 import { playback, useOffline, usePlayer } from '../services'
@@ -8,39 +8,23 @@ import { useVirtualRows } from '../hooks/useVirtualRows'
 import { useNowContext, useNowPlaying, useNowTrack } from '../hooks/useNowPlaying'
 import { useNav } from '../store/nav'
 import { useUi } from '../store/ui'
+import { useLikes } from '../store/likes'
 import { artistNames, formatTime } from '../lib/format'
 import { Artwork, LikeButton, cx } from './common'
-import { Menu, useMenu } from './Menu'
-import { useSongShare } from '../store/songShare'
-import { useStems, useStemsEnabled } from '../stemsService'
-import { isStreamed } from '../lib/streamed'
-import { saveToLibrary, shareStreamed } from '../lib/youtube'
-import { saveTrackMp3, useTrackDownloadEnabled } from '../lib/saveTrack'
-import { useLyricsEditor, useLyricsEditorEnabled } from '../store/lyricsEditor'
-import { usePlaylistsEnabled } from './Playlists'
-import { usePlaylistUi } from '../store/playlists'
+import { useMenu } from './Menu'
+import { TrackMenu } from './trackMenu'
 import { useT } from '../i18n'
 import { FastScroll } from './FastScroll'
-import { BulkBar, ListToolbar } from './TrackListTools'
+import { BulkBar, ListToolbar, PlayPair } from './TrackListTools'
 import { ConfirmDialog } from './ConfirmDialog'
 import { filterIndices, selectionClick, toggleAll, type SelectionState } from '../lib/bulk'
+import { playList } from '../lib/playAll'
 import { letterFor, sortText, type SortKey } from '../lib/fastScroll'
 
-/** Height of a song row (`h-14`). */
-export const TRACK_ROW_H = 56
+/** Height of a song row (`.tl-row` in nocturne.css). */
+export const TRACK_ROW_H = 60
 
 const NAV_KEYS = ['ArrowDown', 'ArrowUp', 'Home', 'End']
-
-/**
- * Columns of the header and the rows. They are separate grids, so from `md` the last one has a fixed width
- * (the widest row, with the drag grip) or each would measure its own and the others would not line up.
- * The album shows by the width of the list, not of the window: the open queue leaves it with little.
- */
-const COLUMNS = {
-  album: 'grid-cols-[28px_minmax(0,1fr)_auto] md:grid-cols-[28px_minmax(0,1fr)_11.5rem] md:@min-[600px]:grid-cols-[28px_minmax(0,1fr)_minmax(0,0.7fr)_11.5rem]',
-  plain: 'grid-cols-[28px_minmax(0,1fr)_auto] md:grid-cols-[28px_minmax(0,1fr)_11.5rem]'
-}
-const ALBUM_CELL = 'hidden min-w-0 md:@min-[600px]:block'
 
 /** Scrolls first (the row's scroll margins clear the sticky bars), then focuses. */
 function reveal(row: HTMLElement): void {
@@ -94,6 +78,7 @@ interface RowProps {
   number: number | string
   showArt: boolean
   showAlbum: boolean
+  showSound: boolean
   isCurrent: boolean
   isPlaying: boolean
   onPlay: (index: number) => void
@@ -115,19 +100,14 @@ interface RowProps {
   offset?: number
 }
 
-const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlbum, isCurrent, isPlaying, onPlay, onRemove, dnd, selecting, selected, onSelect, onLongPress, tabStop, rowIndex, offset }: RowProps): ReactNode {
+const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlbum, showSound, isCurrent, isPlaying, onPlay, onRemove, dnd, selecting, selected, onSelect, onLongPress, tabStop, rowIndex, offset }: RowProps): ReactNode {
   const tr = useT()
   const { menu, open, close } = useMenu()
   const go = useNav((s) => s.go)
   const toast = useUi((s) => s.toast)
   const toggle = playback.toggle
-  const playlists = usePlaylistsEnabled()
-  const lyricsEditor = useLyricsEditorEnabled()
-  const stemsOn = useStemsEnabled()
-  const saveFileOn = useTrackDownloadEnabled()
   const avail = useAvailability(track.id)
-  const pinned = useOffline((s) => s.available[track.id] === 'pinned')
-  const streamed = isStreamed(track)
+  const liked = useLikes((s) => s.overrides[track.id] ?? track.liked === true)
   const unavailable = avail === 'unavailable'
   // The row only becomes draggable while the mouse is down on the grip, so touch scrolling and
   // text selection elsewhere in the row behave normally.
@@ -140,24 +120,7 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
     if (press.current) clearTimeout(press.current.timer)
     press.current = null
   }
-
-  const items = [
-    { label: tr('tl.playNext'), icon: <ListPlus />, onSelect: () => (playback.addNext([track]), toast(tr('tl.willPlayNext', { title: track.title }))) },
-    { label: tr('tl.addToQueue'), icon: <ListEnd />, onSelect: () => (playback.addToQueue([track]), toast(tr('tl.addedToQueue'))) },
-    ...(streamed
-      ? [{ label: tr('yt.addToLibrary'), icon: <Library />, onSelect: () => void saveToLibrary(track) }]
-      : [pinned
-      ? { label: tr('dl.remove'), icon: <ArrowDownToLine />, onSelect: () => void useOffline.getState().removeTrack(track.id) }
-      : { label: tr('dl.download'), icon: <ArrowDownToLine />, onSelect: () => (void useOffline.getState().downloadTracks([track]), toast(tr('dl.queued', { count: 1 }))) }]),
-    ...(saveFileOn && !streamed ? [{ label: tr('dl.saveMp3'), icon: <FileDown />, onSelect: () => void saveTrackMp3(track) }] : []),
-    ...(playlists ? [{ label: tr('tl.addToPlaylist'), icon: <ListMusic />, onSelect: () => usePlaylistUi.getState().openPicker([track]) }] : []),
-    ...(playlists && onRemove ? [{ label: tr('tl.removeFromPlaylist'), icon: <ListMinus />, onSelect: () => onRemove(index) }] : []),
-    ...(lyricsEditor && !streamed ? [{ label: tr('lyr.edit'), icon: <Mic2 />, onSelect: () => useLyricsEditor.getState().open(track) }] : []),
-    { label: tr('share.menu'), icon: <Share2 />, onSelect: () => (streamed ? shareStreamed(track) : useSongShare.getState().open(track)) },
-    ...(stemsOn && !streamed ? [{ label: tr('stems.menu'), icon: <Layers />, onSelect: () => useStems.getState().openSheet(track) }] : []),
-    ...(track.album ? [{ label: tr('tl.goAlbum'), icon: <Disc3 />, onSelect: () => go({ name: 'album', id: track.album!.id }) }] : []),
-    ...(track.artists[0] && !streamed ? [{ label: tr('tl.goArtist'), icon: <UserRound />, onSelect: () => go({ name: 'artist', id: track.artists[0]!.id }) }] : [])
-  ]
+  const swipe = useSwipeRight(() => quickQueue(), !selecting && !unavailable)
 
   const activate = (): void => {
     if (unavailable && !isCurrent) return toast(tr('offline.unavailable', { title: track.title }))
@@ -200,8 +163,10 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
       onPointerDown={
         onLongPress
           ? (e) => {
+              swipe.down(e)
               if (e.pointerType !== 'mouse') warmSoon(80)
               touched.current = e.pointerType === 'touch'
+              swallowClick.current = false
               if (e.pointerType !== 'touch' || selecting) return
               cancelPress()
               press.current = {
@@ -214,13 +179,20 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
                 }, 450)
               }
             }
-          : (e) => e.pointerType !== 'mouse' && warmSoon(80)
+          : (e) => {
+              swipe.down(e)
+              if (e.pointerType !== 'mouse') warmSoon(80)
+            }
       }
       onPointerMove={(e) => {
+        if (swipe.move(e)) {
+          warmCancel()
+          swallowClick.current = true
+        }
         if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 8) cancelPress()
       }}
-      onPointerUp={cancelPress}
-      onPointerCancel={() => (cancelPress(), warmCancel())} // a scroll gesture cancels the press: not an intent to play
+      onPointerUp={() => (cancelPress(), swipe.up())}
+      onPointerCancel={() => (cancelPress(), warmCancel(), swipe.cancel())} // a scroll gesture cancels the press: not an intent to play
       draggable={dnd ? armed : undefined}
       onDragStart={
         dnd &&
@@ -285,67 +257,72 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
         open(e.clientX, e.clientY)
       }}
       className={cx(
-        'group grid h-14 scroll-mt-28 scroll-mb-2 cursor-default items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-100',
-        showAlbum ? COLUMNS.album : COLUMNS.plain,
+        'tl-row group cursor-default text-[15px]',
         'hover:bg-white/[0.05] focus-visible:bg-white/[0.05]',
         unavailable && 'opacity-40',
         over && 'ring-1 ring-accent/60',
-        selected && 'bg-accent/[0.12] hover:bg-accent/[0.16]'
+        selected && 'tl-picked'
       )}
     >
-      <div className="relative flex w-7 items-center justify-center text-fg-muted tabular-nums">
-        {selecting && (
+      <span aria-hidden className="tl-swipe">
+        <ListEnd className="h-5 w-5" />
+      </span>
+      <div className={cx('relative flex items-center', showArt ? 'h-11 w-11 justify-center' : 'h-11 w-7 text-fg-muted tabular-nums')}>
+        {showArt ? (
+          <Artwork images={track.artwork} size={44} className="h-11 w-11" rounded="rounded-[10px]" />
+        ) : (
+          <span className={cx('text-sm whitespace-nowrap', typeof number === 'string' && 'text-xs', isCurrent || selecting ? 'invisible' : 'group-hover:invisible')}>{number}</span>
+        )}
+        {selecting ? (
           <span
             role="checkbox"
             aria-checked={Boolean(selected)}
             aria-label={tr('bk.row', { title: track.title })}
             className={cx(
-              'absolute z-10 flex h-5 w-5 items-center justify-center rounded-md border',
-              selected ? 'border-accent bg-accent text-ink-950' : 'border-white/35 bg-ink-900/80'
+              'absolute flex items-center justify-center rounded-[10px]',
+              showArt ? 'inset-0' : 'h-7 w-7',
+              selected ? 'bg-accent text-ink-950' : cx('ring-2 ring-white/70 ring-inset', showArt && 'bg-black/45')
             )}
           >
-            {selected && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+            {selected && <Check className={showArt ? 'h-6 w-6' : 'h-4 w-4'} strokeWidth={3} />}
           </span>
+        ) : (
+          <>
+            {isCurrent && (
+              <span className={cx('absolute inset-0 flex items-center justify-center rounded-[10px] group-hover:invisible', showArt && 'bg-black/60')}>
+                <Equalizer paused={!isPlaying} />
+              </span>
+            )}
+            <button
+              type="button"
+              aria-label={isCurrent && isPlaying ? tr('tl.pauseTrack', { title: track.title }) : tr('tl.playTrack', { title: track.title })}
+              onClick={(e) => {
+                e.stopPropagation()
+                activate()
+              }}
+              className={cx('absolute inset-0 hidden items-center justify-center rounded-[10px] group-hover:flex', showArt ? 'bg-black/60 text-white' : 'text-fg')}
+            >
+              {isCurrent && isPlaying ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="h-5 w-5" fill="currentColor" />}
+            </button>
+          </>
         )}
-        <span className={cx('whitespace-nowrap group-hover:invisible', typeof number === 'string' && 'text-xs', (isCurrent || selecting) && 'invisible')}>{number}</span>
-        {isCurrent && !isPlaying && <Equalizer paused />}
-        {isCurrent && isPlaying && (
-          <span className="absolute group-hover:invisible">
-            <Equalizer />
-          </span>
-        )}
-        <button
-          type="button"
-          tabIndex={selecting ? -1 : undefined}
-          aria-label={isCurrent && isPlaying ? tr('tl.pauseTrack', { title: track.title }) : tr('tl.playTrack', { title: track.title })}
-          onClick={(e) => {
-            e.stopPropagation()
-            activate()
-          }}
-          className={cx('absolute inset-0 hidden items-center justify-center text-fg', !selecting && 'group-hover:flex')}
-        >
-          {isCurrent && isPlaying ? <Pause className="h-4 w-4" fill="currentColor" /> : <Play className="h-4 w-4" fill="currentColor" />}
-        </button>
       </div>
 
-      <div className="flex min-w-0 items-center gap-3">
-        {showArt && <Artwork images={track.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-md" />}
-        <div className="min-w-0">
-          <p className={cx('truncate font-medium', isCurrent ? 'text-accent' : 'text-fg')}>{track.title}</p>
-          <p className="truncate text-[13px] text-fg-muted">
-            {avail === 'available' && (
-              <ArrowDownToLine className="mr-1.5 inline h-3.5 w-3.5 -translate-y-px text-accent" aria-label={tr('offline.badge')} role="img" />
-            )}
-            {track.explicit && (
-              <span className="mr-1.5 inline-flex h-4 items-center rounded-[3px] bg-white/15 px-1 text-[10px] font-bold text-fg/80">E</span>
-            )}
-            <ArtistLinks track={track} />
-          </p>
-        </div>
+      <div className="min-w-0">
+        <p className={cx('truncate font-semibold', isCurrent ? 'text-accent' : 'text-fg')}>{track.title}</p>
+        <p className="truncate text-[13px] text-fg-muted">
+          {avail === 'available' && (
+            <ArrowDownToLine className="mr-1.5 inline h-3.5 w-3.5 -translate-y-px text-accent" aria-label={tr('offline.badge')} role="img" />
+          )}
+          {track.explicit && (
+            <span className="mr-1.5 inline-flex h-4 items-center rounded-[4px] bg-white/15 px-1 text-[10px] font-bold text-fg/80">E</span>
+          )}
+          <ArtistLinks track={track} />
+        </p>
       </div>
 
       {showAlbum && (
-        <div className={ALBUM_CELL}>
+        <div className="tl-album min-w-0">
           {track.album && (
             <button
               type="button"
@@ -353,15 +330,25 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
                 e.stopPropagation()
                 go({ name: 'album', id: track.album!.id })
               }}
-              className="max-w-full truncate text-[13px] text-fg-muted hover:text-fg hover:underline"
+              className="block max-w-full truncate text-sm text-fg-muted hover:text-fg hover:underline"
             >
               {track.album.title}
             </button>
           )}
         </div>
       )}
+      {showSound && <span className="tl-tempo text-sm text-fg-muted tabular-nums">{track.sound?.bpm ? tr('tl.bpm', { n: Math.round(track.sound.bpm) }) : ''}</span>}
+      {showSound && (
+        <span className="tl-energy">
+          {track.sound?.energy !== undefined && (
+            <span role="img" aria-label={tr('tl.energyOf', { n: track.sound.energy })} className="block h-1.5 overflow-hidden rounded-full bg-white/[0.12]">
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(3, track.sound.energy)}%` }} />
+            </span>
+          )}
+        </span>
+      )}
 
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center justify-end">
         {dnd && (
           <span
             aria-hidden
@@ -382,31 +369,80 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
             quickQueue()
           }}
           onDoubleClick={(e) => e.stopPropagation()}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-fg-subtle opacity-0 transition hover:bg-white/8 hover:text-fg group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted opacity-0 transition group-hover:opacity-100 hover:bg-white/8 hover:text-fg focus:opacity-100 max-md:hidden"
         >
-          <ListEnd className="h-4 w-4" />
+          <ListEnd className="h-[18px] w-[18px]" />
         </button>
-        <span className="opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+        <span className={cx('transition group-hover:opacity-100 focus-within:opacity-100 max-md:hidden', !liked && 'opacity-0')}>
           <LikeButton trackId={track.id} serverValue={track.liked} />
         </span>
-        <span className="hidden w-12 text-right text-[13px] text-fg-muted tabular-nums sm:inline">{formatTime(track.duration)}</span>
+        <span className="w-12 text-right text-sm text-fg-muted tabular-nums">{formatTime(track.duration)}</span>
         <button
           type="button"
           aria-label={tr('tl.more', { title: track.title })}
           onClick={(e) => {
             e.stopPropagation()
             const r = e.currentTarget.getBoundingClientRect()
-            open(r.left - 160, r.bottom + 4)
+            open(r.right - 208, r.bottom + 4)
           }}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted opacity-0 transition hover:bg-white/8 hover:text-fg group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="-mr-2 ml-1 flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition hover:bg-white/8 hover:text-fg"
         >
-          <MoreHorizontal className="h-4 w-4" />
+          <MoreHorizontal className="h-5 w-5" />
         </button>
       </div>
-      {menu && <Menu x={menu.x} y={menu.y} items={items} onClose={close} />}
+      {menu && <TrackMenu track={track} x={menu.x} y={menu.y} onClose={close} onRemove={onRemove && (() => onRemove(index))} />}
     </div>
   )
 })
+
+/**
+ * Swipe a row to the right with a finger to queue its song: the row follows the finger and uncovers what will happen.
+ * Written straight to the element, so the list does not repaint while it moves.
+ */
+const SWIPE_AT = 72
+function useSwipeRight(done: () => void, enabled: boolean): { down(e: ReactPointerEvent): void; move(e: ReactPointerEvent): boolean; up(): void; cancel(): void } {
+  const st = useRef<{ el: HTMLElement; x: number; y: number; dx: number; on: boolean } | null>(null)
+  const doneRef = useRef(done)
+  doneRef.current = done
+  const settle = (): number => {
+    const s = st.current
+    st.current = null
+    if (!s?.on) return 0
+    s.el.removeAttribute('data-swiping')
+    s.el.style.removeProperty('--swipe')
+    return s.dx
+  }
+  return {
+    down(e) {
+      st.current = enabled && e.pointerType === 'touch' ? { el: e.currentTarget as HTMLElement, x: e.clientX, y: e.clientY, dx: 0, on: false } : null
+    },
+    move(e) {
+      const s = st.current
+      if (!s) return false
+      const dx = e.clientX - s.x
+      if (!s.on) {
+        // The browser keeps vertical movements (touch-action: pan-y): only a clear sideways one starts it.
+        if (dx < 12 || dx < Math.abs(e.clientY - s.y) * 1.5) return false
+        s.on = true
+        s.el.setPointerCapture?.(e.pointerId)
+      }
+      const before = s.dx
+      s.dx = Math.max(0, dx - 12)
+      if (before < SWIPE_AT && s.dx >= SWIPE_AT) navigator.vibrate?.(12)
+      s.el.setAttribute('data-swiping', s.dx >= SWIPE_AT ? 'ready' : '')
+      // Past the point that counts it gets heavier.
+      s.el.style.setProperty('--swipe', `${s.dx <= SWIPE_AT ? s.dx : SWIPE_AT + (s.dx - SWIPE_AT) * 0.25}px`)
+      return true
+    },
+    up() {
+      if (settle() >= SWIPE_AT) doneRef.current()
+    },
+    cancel() {
+      settle()
+    }
+  }
+}
 
 export function TrackList({
   tracks,
@@ -423,6 +459,7 @@ export function TrackList({
   selectable,
   onRemoveMany,
   tools,
+  playable = false,
   loadAll,
   numbers
 }: {
@@ -449,6 +486,8 @@ export function TrackList({
   onRemoveMany?: (items: { index: number; track: Track }[]) => void | Promise<void>
   /** Extra control for the toolbar above the list. */
   tools?: ReactNode
+  /** Play and shuffle at the start of the toolbar, for lists with no header of their own. */
+  playable?: boolean
   /** Paged lists: fetches the whole list, so that filtering and the queue cover every song. */
   loadAll?: () => Promise<Track[]>
   /** 'album': the number column shows each song's place on the record instead of in the list. */
@@ -461,6 +500,8 @@ export function TrackList({
   const sameContext = nowCtx?.type === context.type && nowCtx?.id === context.id
   const isPlaying = useNowPlaying()
   const canSelect = (selectable ?? header) && tracks.length > 1
+  // Tempo and energy have a column only where the server measured them.
+  const showSound = useMemo(() => header && tracks.some((t) => t.sound?.energy !== undefined), [header, tracks])
 
   const [query, setQuery] = useState('')
   const [selecting, setSelecting] = useState(false)
@@ -547,6 +588,11 @@ export function TrackList({
       () => undefined // the failure has already been reported by the loader
     )
   }, [])
+  const shuffleAll = (): void => {
+    const start = (all: Track[]): void => void playList(shownIndices(all, query, offlineOnly, available).map((i) => all[i]!), context, true)
+    if (loadAll) void loadAll().then(start, () => undefined) // the failure has already been reported by the loader
+    else start(tracks)
+  }
   const fetchRest = (): void => void loadAll?.().catch(() => undefined)
   const removeRef = useRef(onRemove)
   removeRef.current = onRemove
@@ -637,11 +683,19 @@ export function TrackList({
   }
 
   return (
-    <div ref={rootRef} role="table" aria-label={tr('tl.tracks')} aria-rowcount={view.length + (header ? 1 : 0)} className="@container -mx-3">
-      {header && (searchable || canSelect || tools) && (
+    <div ref={rootRef} role="table" aria-label={tr('tl.tracks')} aria-rowcount={view.length + (header ? 1 : 0)}
+      className="tl -mx-3"
+      data-art={showArt || undefined}
+      data-album={showAlbum || undefined}
+      data-sound={showSound || undefined}
+      data-grip={hasMove || undefined}
+    >
+      {/* One song has nothing to be looked for, sorted or picked. */}
+      {header && tracks.length > 1 && (searchable || canSelect || tools) && (
         <ListToolbar
           searchable={searchable}
           extra={tools}
+          lead={playable && <PlayPair disabled={view.length === 0} onPlay={() => onPlay(0)} onShuffle={shuffleAll} />}
           selectable={canSelect}
           query={query}
           onQuery={(q) => {
@@ -663,17 +717,14 @@ export function TrackList({
         <div
           role="row"
           aria-rowindex={1}
-          className={cx(
-            'mb-1 grid h-9 items-center gap-3 border-b border-line px-3 text-xs font-medium tracking-wide text-fg-subtle uppercase',
-            showAlbum ? COLUMNS.album : COLUMNS.plain
-          )}
+          className="tl-row tl-head text-[13px] text-fg-muted max-md:sr-only"
         >
-          <span className="text-center">#</span>
-          <span>{tr('tl.title')}</span>
-          {showAlbum && <span className={ALBUM_CELL}>{tr('tl.album')}</span>}
-          <span className="flex justify-end pr-10">
-            <Clock3 className="hidden h-4 w-4 sm:block" aria-label={tr('tl.duration')} />
-          </span>
+          <span className={showArt ? 'col-span-2' : undefined}>{showArt ? tr('tl.title') : '#'}</span>
+          {!showArt && <span>{tr('tl.title')}</span>}
+          {showAlbum && <span className="tl-album">{tr('tl.album')}</span>}
+          {showSound && <span className="tl-tempo">{tr('tl.tempo')}</span>}
+          {showSound && <span className="tl-energy">{tr('tl.energy')}</span>}
+          <span className="pr-8 text-right">{tr('tl.duration')}</span>
         </div>
       )}
       {filtering && view.length === 0 && (
@@ -695,6 +746,7 @@ export function TrackList({
               tabStop={vi === tabAt}
               showArt={showArt}
               showAlbum={showAlbum}
+              showSound={showSound}
               isCurrent={isCurrent}
               isPlaying={isCurrent && isPlaying}
               onPlay={onPlay}
@@ -716,6 +768,7 @@ export function TrackList({
           allSelected={view.length > 0 && selectedViewIdx.length === view.length}
           onSelectAll={() => setSel((s) => toggleAll(s, viewKeys))}
           onClose={exitSelect}
+          onPlay={() => void playback.playTracks(selectedTracks, 0, context)}
           onRemove={onRemoveMany ? () => selectedTracks.length > 0 && setConfirmRemove(true) : undefined}
         />
       )}

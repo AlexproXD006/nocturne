@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
@@ -186,6 +187,16 @@ final class Library {
     @Nullable
     TrackInfo track(String trackId) throws IOException {
         return TrackInfo.from(api.getJson("/v1/library/tracks/" + NocturneApi.pathId(trackId)));
+    }
+
+    /** Current data of songs already known by id (500 at most). */
+    List<TrackInfo> lookUp(List<String> ids) throws IOException {
+        try {
+            JSONObject o = api.request("POST", "/v1/library/tracks/lookup", new JSONObject().put("trackIds", new JSONArray(ids)));
+            return trackInfos(o == null ? null : o.optJSONArray("items"));
+        } catch (JSONException e) {
+            throw new IOException("bad lookup");
+        }
     }
 
     /** Search results: tracks first, then albums, artists and playlists. */

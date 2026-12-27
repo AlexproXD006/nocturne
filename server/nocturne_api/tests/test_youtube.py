@@ -594,3 +594,68 @@ def test_extract_skips_a_client_whose_urls_are_refused(monkeypatch):
     monkeypatch.setattr(yt, "_probe", lambda url, h: False)
     with pytest.raises(yt.YoutubeError):
         yt._resolve_raw(VID, "m4a")
+
+
+# ── Refused videos ───────────────────────────────────────────────────────────
+
+OTHER = "otherUPLD01"
+BOT = "ERROR: [youtube] x: Sign in to confirm you’re not a bot. This helps protect our community."
+AGE = "ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate for some users."
+
+
+@pytest.fixture
+def refusing(monkeypatch, upstream):
+    """VID is refused by YouTube with `why`; every other video plays. `asked` lists what was resolved."""
+    state = {"why": BOT, "asked": [], "found": []}
+
+    def resolve(v, fmt):
+        state["asked"].append(v)
+        if v == VID:
+            raise RuntimeError(state["why"])
+        return {**fake_info(), "id": v}
+    monkeypatch.setattr(yt, "_resolve_raw", resolve)
+    monkeypatch.setattr(yt, "_search_raw", lambda q, n: state["found"])
+    for store in (yt._refused, yt._substitutes, yt._resolved, yt._search_cache, yt._meta):
+        store.clear()
+    yt._remember([{"id": VID, "title": "Some Song", "artist": "Some Singer", "durationMs": 184_000,
+                   "thumbnail": "", "isOfficial": True}])
+    yield state
+    for store in (yt._refused, yt._substitutes, yt._resolved, yt._search_cache, yt._meta):
+        store.clear()
+
+
+def test_refusal_reasons():
+    assert yt.refusal(RuntimeError(BOT)).code == "yt_blocked"
+    assert yt.refusal(RuntimeError(AGE)).code == "yt_age"
+    assert yt.refusal(RuntimeError("Video unavailable")).code == "unresolvable"
+
+
+async def test_refused_video_plays_another_upload(client, enabled, admin_token, refusing):
+    refusing["found"] = [entry(OTHER, "Some Singer - Some Song", "Some Singer", dur=185)]
+    path = (await _wire(client, admin_token))["streamUrl"].split("/v1", 1)[1]
+    r = await client.get(path, headers={"Range": "bytes=0-99"})
+    assert r.status_code == 206 and r.content == DATA[:100]
+    r = await client.get(path, headers={"Range": "bytes=100-199"})
+    assert r.status_code == 206 and r.content == DATA[100:200]
+    assert refusing["asked"].count(VID) == 1 and OTHER in refusing["asked"]
+    # The retry of the player is not told off: there is something to play.
+    assert (await client.get(f"/tracks/yt:{VID}/stream", headers=H(admin_token))).status_code == 200
+
+
+async def test_refused_video_without_another_upload_says_why(client, enabled, admin_token, refusing):
+    refusing["why"] = AGE
+    refusing["found"] = [entry(OTHER, "Some Singer - Some Song (Live)", "Some Singer", dur=260),
+                         entry("coverSONG01", "Someone Else - Some Song", "Someone Else", dur=184)]
+    path = (await _wire(client, admin_token))["streamUrl"].split("/v1", 1)[1]
+    r = await client.get(path)
+    assert r.status_code == 502 and r.json()["code"] == "yt_age"
+    again = await client.get(f"/tracks/yt:{VID}/stream", headers=H(admin_token))
+    assert again.status_code == 502 and again.json()["code"] == "yt_age"
+    assert refusing["asked"] == [VID]   # YouTube is asked once, not once per retry
+
+
+async def test_no_swap_in_the_middle_of_a_song(client, enabled, admin_token, refusing):
+    refusing["found"] = [entry(OTHER, "Some Singer - Some Song", "Some Singer", dur=184)]
+    path = (await _wire(client, admin_token))["streamUrl"].split("/v1", 1)[1]
+    r = await client.get(path, headers={"Range": "bytes=5000-5099"})
+    assert r.status_code == 502 and OTHER not in refusing["asked"]

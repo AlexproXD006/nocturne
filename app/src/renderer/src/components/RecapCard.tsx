@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Loader2, Share2, X } from 'lucide-react'
+import { useLiveGlass } from '../hooks/useLiveGlass'
 import { useUi } from '../store/ui'
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { cx } from './common'
@@ -26,6 +27,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   const [closing, setClosing] = useState(false)
+  const sheetRef = useRef<HTMLDivElement>(null)
   const toast = useUi((s) => s.toast)
   const reduced = prefersReducedMotion(useSettings((s) => s.motion))
 
@@ -106,6 +108,8 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
     }
   }
 
+  useLiveGlass(sheetRef)
+
   return createPortal(
     <div
       className={cx(
@@ -117,6 +121,7 @@ export function RecapCard({ data, onClose }: { data: RecapData; onClose: () => v
       }}
     >
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={tr('card.recapDialog')}

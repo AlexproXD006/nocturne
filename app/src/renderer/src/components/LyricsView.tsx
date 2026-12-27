@@ -8,7 +8,7 @@ import { LyricsTranslateDialog } from './LyricsTranslateDialog'
 import { useAutoHide } from '../hooks/useAutoHide'
 import { readPosition, useFrame } from '../hooks/useClock'
 import { findActiveLine, lineProgress, type LyricLine, type LyricWord } from '../lyrics/lrc'
-import { OFFSET_STEP_MS, formatOffset, lyricsTime, seekTimeFor } from '../lyrics/offset'
+import { LEAD_MS, OFFSET_STEP_MS, formatOffset, lyricsTime, seekTimeFor } from '../lyrics/offset'
 import { computeGaps, findActiveWord, findGap, wordProgress } from '../lyrics/timing'
 import { playback, useSession } from '../services'
 import { alignTranslation, badgeParts, languageName } from '../lyrics/translation'
@@ -20,15 +20,14 @@ import { useNowDuration, useNowPositionTick, useNowStatus } from '../hooks/useNo
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { pickImage } from '../lib/url'
 import { ExternalLink, Spinner, cx } from './common'
-import { LyricCard } from './LyricCard'
+import { lazyPart } from '../lib/lazyPart'
 import { lyricClip } from '../lib/lyricClip'
 import { useLanguage, useT } from '../i18n'
 
+const LyricCard = lazyPart(() => import('./LyricCard').then((m) => m.LyricCard))
+
 /** Maximum number of lyric lines that can go on a shared image. */
 const MAX_SHARE_LINES = 10
-
-/** The highlight leads the audio slightly; it feels better than lagging behind. */
-const LEAD_MS = 150
 
 interface Cursor {
   /** Index of the last line that has started (-1 before the first). */
@@ -323,9 +322,9 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           big ? 'my-5 text-[clamp(1.6rem,3.2vw,2.6rem)] leading-tight' : 'my-3.5 text-[1.35rem] leading-snug',
           end && 'lyric-line-end text-right',
           // Selection mode: uniform, tappable styling with a highlighted pick.
-          // The negative margin must not exceed the scroller's own padding (px-2 / px-5), or the
+          // The negative margin must not exceed the scroller's own padding (px-3 / px-5), or the
           // highlight and its ring get clipped by the scroller's edges.
-          selectable && cx('cursor-pointer rounded-xl py-1 transition-colors', big ? '-mx-2 px-2' : '-mx-3 px-3'),
+          selectable && cx('cursor-pointer rounded-xl py-1 transition-colors', '-mx-3 px-3'),
           selecting && picked && 'lyric-pick bg-accent/15 text-fg ring-1 ring-accent/60 ring-inset',
           selecting && !picked && !empty && 'text-fg/55 hover:bg-white/5 hover:text-fg/90',
           selecting && empty && 'text-fg/20',
@@ -335,7 +334,6 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
           !selecting && isActive && !hasWords && 'lyric-active-fill scale-[1.02]',
           !selecting && isActive && hasWords && 'lyric-live scale-[1.02]',
           !selecting && synced && !isActive && (isPast ? 'text-fg/35 hover:text-fg/70' : 'text-fg/45 hover:text-fg/80'),
-          !selecting && synced && !isActive && big && 'blur-[0.6px]'
         )}
       >
         {empty ? (
@@ -385,7 +383,7 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
       className="hide-scrollbar relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
       style={{ maskImage: 'linear-gradient(transparent, #000 10%, #000 80%, transparent)', WebkitMaskImage: 'linear-gradient(transparent, #000 10%, #000 80%, transparent)' }}
     >
-      <div className={cx('py-[35vh]', big ? 'px-2' : 'px-5')}>
+      <div className={cx('py-[35vh]', big ? 'px-3' : 'px-5')}>
         {lines.map((line, i) => {
           const gi = synced ? gapBefore.get(i) : undefined
           return (

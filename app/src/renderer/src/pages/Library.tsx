@@ -1,23 +1,24 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, AudioLines, Disc3, Heart, Library as LibraryIcon, ListMusic, Plus, Sparkles } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { ArrowDownToLine, AudioLines, Disc3, Heart, Library as LibraryIcon, ListMusic, Plus, Search, Sparkles } from 'lucide-react'
 import { api } from '../services'
 import { usePaged } from '../hooks/usePaged'
 import { useSelectedTabInView } from '../hooks/useSelectedTabInView'
 import { useNav, type LibraryTab } from '../store/nav'
 import { CardGrid, CardSkeletonGrid, type CardItem } from '../components/cards'
-import { Artwork, EmptyState, ErrorState, Spinner, cx } from '../components/common'
+import { Artwork, EmptyState, ErrorState, IconButton, Spinner, cx } from '../components/common'
 import { TrackList } from '../components/TrackList'
 import { formatTotal, plural } from '../lib/format'
 import { prefersReducedMotion, useSettings } from '../store/settings'
-import { HeroHeader, Page, PlayButtons } from './Page'
+import { HeroHeader, Page, PageTitle, PlayButtons } from './Page'
+import { readJson, writeJson } from '../lib/storage'
 import { CreatePlaylistDialog, NewPlaylistTile, usePlaylistsEnabled } from '../components/Playlists'
 import { CreateSmartPlaylistDialog, SmartPlaylistTile } from '../components/SmartPlaylistEditor'
 import { useSmartPlaylistsEnabled } from '../hooks/useSmartPlaylistsEnabled'
 import { ImportSpotifyTile, SpotifyImportDialog, SpotifyImports, useSpotifyImportEnabled } from '../components/Spotify'
 import { useT, type MessageKey } from '../i18n'
 import { DownloadButton } from '../components/DownloadButton'
-import { useConnectivity, useOffline } from '../services'
-import type { AlbumSort, LibraryGenre, Track } from '../api/types'
+import { useConnectivity, useOffline, useSession } from '../services'
+import type { AlbumSort, LibraryGenre, SongSort, Track } from '../api/types'
 import { useResource } from '../hooks/useResource'
 import { useCatalogEnabled } from '../hooks/useCatalogEnabled'
 import { useOfflineSongs } from '../hooks/useOfflineSongs'
@@ -31,22 +32,22 @@ function SongsSkeleton(): ReactNode {
   const tr = useT()
   return (
     <div aria-busy="true" aria-label={tr('ui.loading')}>
-      <div className="skeleton mb-4 h-7 w-32 rounded" />
-      <div className="skeleton my-6 h-14 w-14 rounded-full" />
-      <div className="-mx-3 space-y-1">
-        {Array.from({ length: 10 }, (_, i) => (
-          <div key={i} className="skeleton mx-3 h-14 rounded-lg" />
-        ))}
-      </div>
+      <div className="skeleton mb-12 h-11 w-60 rounded-full" />
+      {Array.from({ length: 10 }, (_, i) => (
+        <div key={i} className="mb-4 flex items-center gap-4">
+          <div className="skeleton h-11 w-11 rounded-[10px]" />
+          <div className="skeleton h-4 w-48 rounded" />
+        </div>
+      ))}
     </div>
   )
 }
 
 const TABS: { id: LibraryTab; label: MessageKey }[] = [
+  { id: 'songs', label: 'lib.songs' },
   { id: 'playlists', label: 'lib.playlists' },
   { id: 'albums', label: 'lib.albums' },
   { id: 'artists', label: 'lib.artists' },
-  { id: 'songs', label: 'lib.songs' },
   { id: 'genres', label: 'lib.genres' }
 ]
 
@@ -121,27 +122,27 @@ function LibraryGrid({ tab, view }: { tab: LibraryTab; view?: AlbumView }): Reac
                   <button
                     type="button"
                     onClick={() => setCreating(true)}
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-accent px-5 text-sm font-bold text-ink-950 transition hover:brightness-110 active:scale-[0.98]"
+                    className="btn btn-main"
                   >
-                    <Plus className="h-4 w-4" aria-hidden /> {tr('lib.newPlaylist')}
+                    <Plus aria-hidden /> {tr('lib.newPlaylist')}
                   </button>
                 )}
                 {canSmart && (
                   <button
                     type="button"
                     onClick={() => setCreatingSmart(true)}
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-white/[0.08] px-5 text-sm font-bold transition hover:bg-white/[0.14] active:scale-[0.98]"
+                    className="btn btn-quiet"
                   >
-                    <Sparkles className="h-4 w-4 text-accent" aria-hidden /> {tr('smart.kind')}
+                    <Sparkles className="text-accent" aria-hidden /> {tr('smart.kind')}
                   </button>
                 )}
                 {canImport && (
                   <button
                     type="button"
                     onClick={() => setImporting(true)}
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-white/[0.08] px-5 text-sm font-bold transition hover:bg-white/[0.14] active:scale-[0.98]"
+                    className="btn btn-quiet"
                   >
-                    <AudioLines className="h-4 w-4 text-[#1ed760]" aria-hidden /> {tr('sp.import')}
+                    <AudioLines className="text-[#1ed760]" aria-hidden /> {tr('sp.import')}
                   </button>
                 )}
               </div>
@@ -192,14 +193,14 @@ function LibraryAlbums(): ReactNode {
     <div ref={ref}>
       {/* One row. A phone scrolls it sideways with the order first; on wider screens the order goes to the right.
           The vertical padding keeps focus rings from being clipped. */}
-      <div className="hide-scrollbar -mx-4 -mt-1 mb-3 flex items-center gap-2 overflow-x-auto px-4 py-1 md:-mx-1 md:px-1">
+      <div className="chips mb-3">
         <SortSelect
           value={view.sort}
           usual="added"
           label={tr('albumSort.label')}
           options={ALBUM_SORTS.map((s) => ({ value: s, label: tr(SORT_LABEL[s]) }))}
           onChange={(sort) => change({ ...view, sort })}
-          className="h-11 shrink-0 md:order-last md:ml-auto"
+          className="h-11 shrink-0 md:order-last md:ml-auto md:h-10"
         />
         <div className="flex shrink-0 gap-2" role="group" aria-label={tr('lib.albumFilter')}>
           {ALBUM_FILTERS.map((filter) => (
@@ -208,7 +209,7 @@ function LibraryAlbums(): ReactNode {
               type="button"
               aria-pressed={view.filter === filter}
               onClick={() => change({ ...view, filter })}
-              className={cx('min-h-11 min-w-11 rounded-full px-4 text-sm font-medium whitespace-nowrap transition', view.filter === filter ? 'bg-fg text-ink-950' : 'bg-white/[0.07] hover:bg-white/[0.12]')}
+              className="chip"
             >
               {tr(FILTER_LABEL[filter])}
             </button>
@@ -220,29 +221,29 @@ function LibraryAlbums(): ReactNode {
   )
 }
 
-function GenreGrid({ genres }: { genres: LibraryGenre[] }): ReactNode {
+export function GenreGrid({ genres }: { genres: LibraryGenre[] }): ReactNode {
   const tr = useT()
   const go = useNav((s) => s.go)
   return (
-    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
       {genres.map((g) => (
         <li key={g.name}>
-          {/* Dark in every theme, so the text stays white. Tall enough for two lines of name above the cover. */}
+          {/* Dark in every theme, so the text stays white. The name keeps clear of the cover. */}
           <button
             type="button"
             onClick={() => go({ name: 'genre', id: g.name })}
             style={{ backgroundColor: genreBackground(g.name) }}
-            className="group relative flex h-32 w-full flex-col items-start justify-start overflow-hidden rounded-[var(--radius-card)] p-3 text-left text-white transition active:scale-[0.98]"
+            className="group relative flex h-28 w-full flex-col items-start justify-end overflow-hidden rounded-[20px] p-4 text-left text-white transition active:scale-[0.98]"
           >
-            <span className="line-clamp-2 text-lg leading-tight font-extrabold break-words">{genreLabel(g.name, tr)}</span>
+            <span className="line-clamp-2 max-w-[calc(100%-72px)] text-[17px] leading-tight font-bold tracking-tight break-words">{genreLabel(g.name, tr)}</span>
             {/* 75 % would fall under 4.5:1 on the yellow and cyan hues. */}
-            <span className="text-xs font-semibold opacity-85">{plural(g.trackCount)}</span>
+            <span className="mt-0.5 text-[13px] opacity-85">{plural(g.trackCount)}</span>
             {g.artwork?.length ? (
               <span
                 aria-hidden
-                className="absolute -right-2.5 -bottom-2.5 h-[72px] w-[72px] [transform:rotate(16deg)] shadow-lg shadow-black/40 transition-transform duration-200 group-hover:[transform:rotate(8deg)_scale(1.04)] motion-reduce:transition-none"
+                className="absolute top-0 right-0 h-[84px] w-[84px] overflow-hidden rounded-bl-[16px]"
               >
-                <Artwork images={g.artwork} size={72} rounded="rounded-[6px]" className="h-full w-full" />
+                <Artwork images={g.artwork} size={84} rounded="" className="h-full w-full" />
               </span>
             ) : null}
           </button>
@@ -262,9 +263,26 @@ function LibraryGenres(): ReactNode {
   return <GenreGrid genres={res.data.items} />
 }
 
+const SONG_SORTS: { value: SongSort; label: MessageKey }[] = [
+  { value: 'title', label: 'songSort.title' },
+  { value: 'added', label: 'songSort.added' },
+  { value: 'plays', label: 'songSort.plays' },
+  { value: 'energy', label: 'songSort.energy' }
+]
+const SONG_SORT_KEY = 'nocturne.library-songs.v1'
+
+function savedSongSort(): SongSort {
+  const saved = readJson<unknown>(SONG_SORT_KEY, null)
+  return SONG_SORTS.find((s) => s.value === saved)?.value ?? 'title'
+}
+
 function LibrarySongs(): ReactNode {
   const tr = useT()
-  const paged = usePaged('library:songs', (offset, limit, signal) => api.librarySongs(offset, limit, signal), 100)
+  const canSort = useSession((s) => s.server?.capabilities?.songSort === true)
+  const measured = useSession((s) => s.server?.capabilities?.sound === true)
+  const [chosen, setChosen] = useState(savedSongSort)
+  const sort = canSort && (measured || chosen !== 'energy') ? chosen : 'title'
+  const paged = usePaged(sort === 'title' ? 'library:songs' : `library:songs:${sort}`, (offset, limit, signal) => api.librarySongs(offset, limit, signal, undefined, sort === 'title' ? undefined : sort), 100)
   const ctx = { type: 'library' as const, id: 'all', name: tr('lib.allSongs') }
 
   if (paged.error && paged.items.length === 0) return <ErrorState message={paged.error} onRetry={paged.reload} />
@@ -274,12 +292,30 @@ function LibrarySongs(): ReactNode {
   }
   return (
     <>
-      <div className="mb-4 flex items-baseline gap-3">
-        <h2 className="text-xl font-bold tracking-tight">{tr('lib.songs')}</h2>
-        {paged.total > 0 && <span className="text-sm text-fg-muted">{plural(paged.total)}</span>}
-      </div>
-      <PlayButtons tracks={paged.items} context={ctx} loadTracks={paged.loadAll} />
-      <TrackList tracks={paged.items} context={ctx} total={paged.total} searchable loadAll={paged.loadAll} />
+      <TrackList
+        tracks={paged.items}
+        context={ctx}
+        total={paged.total}
+        searchable
+        playable
+        loadAll={paged.loadAll}
+        sortedBy={sort === 'title' ? 'title' : undefined}
+        tools={
+          canSort && (
+            <SortSelect
+              compact
+              value={sort}
+              usual="title"
+              label={tr('ps.label')}
+              options={SONG_SORTS.filter((o) => measured || o.value !== 'energy').map((o) => ({ value: o.value, label: tr(o.label) }))}
+              onChange={(next) => {
+                setChosen(next)
+                writeJson(SONG_SORT_KEY, next)
+              }}
+            />
+          )
+        }
+      />
       {!paged.done && (
         <div ref={paged.sentinel} className="flex justify-center py-8">
           {paged.loading && <Spinner />}
@@ -313,12 +349,7 @@ function OfflineLibrary({ tab }: { tab: LibraryTab }): ReactNode {
   const ctx = { type: 'library' as const, id: 'offline', name: tr('lib.allSongs') }
   if (tab === 'songs') {
     if (songs.length === 0) return <EmptyState icon={<ArrowDownToLine className="h-9 w-9" strokeWidth={1.4} />} title={tr('offline.emptyTitle')} hint={tr('offline.emptyHint')} />
-    return (
-      <>
-        <PlayButtons tracks={songs} context={ctx} />
-        <TrackList tracks={songs} context={ctx} searchable />
-      </>
-    )
+    return <TrackList tracks={songs} context={ctx} searchable playable />
   }
   if (tab === 'genres') {
     const genres = genresOf(songs)
@@ -347,68 +378,41 @@ function OfflineLibrary({ tab }: { tab: LibraryTab }): ReactNode {
   )
 }
 
-/** Title and shortcuts. On a phone they share one line and Downloads stays in the bottom bar. */
-function LibraryHeader(): ReactNode {
-  const tr = useT()
-  const go = useNav((s) => s.go)
-  const title = tr('lib.title')
-  const liked = tr('nav.likedSongs')
-  const row = useRef<HTMLDivElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const label = useRef<HTMLSpanElement>(null)
-  // Only the heart is left when the words do not fit; they depend on the language, so it is measured.
-  useLayoutEffect(() => {
-    const el = row.current!
-    const fit = (): void => {
-      label.current!.classList.remove('max-md:sr-only')
-      if (el.scrollWidth > el.clientWidth) label.current!.classList.add('max-md:sr-only')
-    }
-    fit()
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(fit)
-    observer.observe(el)
-    observer.observe(heading.current!) // a late web font widens it
-    return () => observer.disconnect()
-  }, [title, liked])
-  return (
-    <div ref={row} className="mb-6 flex items-center justify-between gap-3 md:flex-wrap md:gap-4">
-      <h1 ref={heading} className="shrink-0 text-2xl font-extrabold tracking-tight whitespace-nowrap sm:text-3xl">{title}</h1>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <button onClick={() => go({ name: 'downloads' })} className="hidden items-center gap-2 rounded-full bg-white/[0.07] px-4 py-2 text-sm font-medium hover:bg-white/[0.12] md:inline-flex">
-          <ArrowDownToLine className="h-4 w-4 text-accent" /> {tr('dl.nav')}
-        </button>
-        <button onClick={() => go({ name: 'liked' })} className="relative inline-flex items-center justify-center gap-2 rounded-full bg-white/[0.07] px-4 py-2 text-sm font-medium whitespace-nowrap hover:bg-white/[0.12] max-md:min-h-11 max-md:min-w-11">
-          <Heart className="h-4 w-4 text-accent" fill="currentColor" /> <span ref={label}>{liked}</span>
-        </button>
-      </div>
-    </div>
-  )
-}
-
-export function LibraryPage({ tab: asked = 'playlists' }: { tab?: LibraryTab }): ReactNode {
+export function LibraryPage({ tab: asked = 'songs' }: { tab?: LibraryTab }): ReactNode {
   const catalog = useCatalogEnabled()
   // A remembered route may ask for genres from a server that has none.
-  const tab = asked === 'genres' && !catalog ? 'playlists' : asked
+  const tab = asked === 'genres' && !catalog ? 'songs' : asked
   const tr = useT()
   const replace = useNav((s) => s.replace)
+  const go = useNav((s) => s.go)
   const reduced = prefersReducedMotion(useSettings((s) => s.motion))
   const online = useConnectivity((s) => s.online)
   const tabs = useSelectedTabInView(tab)
   return (
     <Page>
-      <LibraryHeader />
-      <div ref={tabs} className="hide-scrollbar -mx-4 mb-6 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0" role="tablist">
-        {TABS.filter((t) => catalog || t.id !== 'genres').map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => replace({ name: 'library', tab: t.id })}
-            className={cx('shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition', tab === t.id ? 'bg-fg text-ink-950' : 'bg-white/[0.07] hover:bg-white/[0.12]')}
-          >
-            {tr(t.label)}
-          </button>
-        ))}
+      <PageTitle
+        actions={
+          <IconButton label={tr('nav.search')} size="lg" onClick={() => go({ name: 'search' })} className="text-fg md:hidden">
+            <Search className="h-6 w-6" />
+          </IconButton>
+        }
+      >
+        {tr('nav.libraryShort')}
+      </PageTitle>
+      <div ref={tabs} className="chips mt-3 mb-4 md:mt-4">
+        <div className="contents" role="tablist">
+          {TABS.filter((t) => catalog || t.id !== 'genres').map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => replace({ name: 'library', tab: t.id })} className="chip">
+              {tr(t.label)}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => go({ name: 'liked' })} className="chip">
+          <Heart fill="currentColor" /> {tr('nav.likedShort')}
+        </button>
+        <button type="button" onClick={() => go({ name: 'downloads' })} className="chip">
+          <ArrowDownToLine /> {tr('lib.downloaded')}
+        </button>
       </div>
       <div key={tab} className={cx(!reduced && 'fade-up')}>
         {!online ? (
@@ -438,17 +442,17 @@ export function LikedPage(): ReactNode {
   const ctx = { type: 'library' as const, id: 'liked', name: tr('nav.likedSongs') }
   const total = paged.items.reduce((s, t) => s + t.duration, 0)
   return (
-    <Page tint="rgb(123 92 255 / 0.35)">
+    <Page>
       <HeroHeader
         images={undefined}
         kind={tr('nav.playlist')}
         title={tr('nav.likedSongs')}
         fallback={
-          <div className="flex h-48 w-48 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-accent to-[#7b5cff] shadow-2xl shadow-black/60 md:h-56 md:w-56">
-            <Heart className="h-20 w-20 text-white" fill="currentColor" />
+          <div className="head-cover flex items-center justify-center rounded-[18px] bg-accent text-ink-950">
+            <Heart className="h-1/3 w-1/3" fill="currentColor" />
           </div>
         }
-        meta={paged.total ? `${plural(paged.total)}${paged.done ? ` • ${formatTotal(total)}` : ''}` : null}
+        meta={paged.total ? `${plural(paged.total)}${paged.done ? `, ${formatTotal(total)}` : ''}` : null}
       />
       <PlayButtons tracks={paged.items} context={ctx} loadTracks={paged.loadAll}>
         <DownloadButton tracks={paged.items} loadTracks={paged.loadAll} />

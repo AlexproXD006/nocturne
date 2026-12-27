@@ -8,13 +8,17 @@ A controlling device lists the user's sessions and posts commands to them.
 Push mechanism: an in-process registry of asyncio.Queues keyed by session id.
 This works because the server runs a single uvicorn worker. Commands for an
 offline session (no live SSE listener) are reported back to the caller as such
-rather than queued.
+rather than queued. A device that has just lost its stream (network change,
+reload) still counts as online for a moment: its commands are numbered and kept
+for a while, and it gets the ones it missed when it comes back.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import secrets
+import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -38,6 +42,61 @@ SESSION_TTL_SECONDS = 60
 
 _listeners: dict[str, set[asyncio.Queue]] = {}
 
+# A stream that ended less than this ago is expected back.
+GRACE_SECONDS = 10
+# How long a command can still be handed to a device that missed it, and how many are kept.
+REPLAY_SECONDS = 30
+REPLAY_MAX = 64
+
+# session_id -> when its last listener left (monotonic).
+_left_at: dict[str, float] = {}
+# session_id -> the latest commands: [number, when, event, delivered].
+_recent: dict[str, deque] = {}
+# Starts at the clock so that numbers keep growing after a restart.
+_last_number = int(time.time() * 1000)
+
+
+def _drop_expired() -> None:
+    since = time.monotonic() - REPLAY_SECONDS
+    for session_id, kept in list(_recent.items()):
+        while kept and kept[0][1] < since:
+            kept.popleft()
+        if not kept:
+            del _recent[session_id]
+    for session_id, at in list(_left_at.items()):
+        if at < since:
+            del _left_at[session_id]
+
+
+def _send_command(session_id: str, event: dict) -> bool:
+    """Numbers a command and hands it to the device, or keeps it if it is about to come back."""
+    global _last_number
+    if not _is_online(session_id):
+        return False
+    _drop_expired()
+    _last_number += 1
+    numbered = {**event, "id": _last_number}
+    kept = _recent.setdefault(session_id, deque(maxlen=REPLAY_MAX))
+    kept.append([_last_number, time.monotonic(), numbered, _push(session_id, numbered)])
+    return True
+
+
+def _missed_commands(session_id: str, last_id: Optional[int]) -> list[dict]:
+    """What a device that opens its stream has not received. `last_id` is the last number it saw."""
+    since = time.monotonic() - REPLAY_SECONDS
+    out = []
+    for entry in _recent.get(session_id, ()):
+        number, at, event, delivered = entry
+        if at >= since and (number > last_id if last_id is not None else not delivered):
+            entry[3] = True
+            out.append(event)
+    return out
+
+
+def _forget_session(session_id: str) -> None:
+    _left_at.pop(session_id, None)
+    _recent.pop(session_id, None)
+
 
 def _push(session_id: str, event: dict) -> bool:
     """Push an event to all live listeners of a session. Returns True if any."""
@@ -54,8 +113,19 @@ def _push(session_id: str, event: dict) -> bool:
     return delivered
 
 
+async def push_to_user(user_id: str, event: dict) -> None:
+    """Tells every open app of an account. Apps that don't know the event ignore it."""
+    with connect() as conn:
+        rows = conn.execute("SELECT id FROM v1_connect_sessions WHERE user_id=?", (user_id,)).fetchall()
+    for r in rows:
+        _push(r["id"], event)
+
+
 def _is_online(session_id: str) -> bool:
-    return bool(_listeners.get(session_id))
+    if _listeners.get(session_id):
+        return True
+    left = _left_at.get(session_id)
+    return left is not None and time.monotonic() - left < GRACE_SECONDS
 
 
 def _wake_listeners() -> None:
@@ -129,6 +199,7 @@ def _prune_stale(user_id: str) -> None:
                 stale.append(r["id"])
         for sid in stale:
             conn.execute("DELETE FROM v1_connect_sessions WHERE id=?", (sid,))
+            _forget_session(sid)
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +342,7 @@ async def unregister_session(session_id: str, account: dict = Depends(require_us
         conn.execute("DELETE FROM v1_connect_sessions WHERE id=?", (session_id,))
     # Let any live listener know it was removed.
     _push(session_id, {"type": "closed"})
+    _forget_session(session_id)
     return Response(status_code=204)
 
 
@@ -330,8 +402,7 @@ async def send_command(session_id: str, body: CommandBody, account: dict = Depen
     if not row["controllable"]:
         raise HTTPException(status_code=409, detail={"message": "This device cannot be controlled.", "code": "conflict"})
     payload = _validate_payload(body.kind, body.payload or {})
-    delivered = _push(session_id, {"type": "command", "kind": body.kind, "payload": payload})
-    if not delivered:
+    if not _send_command(session_id, {"type": "command", "kind": body.kind, "payload": payload}):
         raise HTTPException(status_code=409, detail={"message": "That device is offline.", "code": "offline"})
     return {"delivered": True}
 
@@ -367,17 +438,30 @@ async def _authenticate_sse(request: Request, token: Optional[str]) -> dict:
     return account
 
 
+def _last_event_id(request: Request, given: Optional[str]) -> Optional[int]:
+    raw = request.headers.get("Last-Event-ID") or given or ""
+    return int(raw) if raw.isdecimal() and len(raw) <= 20 else None
+
+
 @router.get("/sessions/{session_id}/events")
-async def session_events(session_id: str, request: Request, access_token: Optional[str] = None):
+async def session_events(session_id: str, request: Request, access_token: Optional[str] = None,
+                         last_event_id: Optional[str] = None):
     account = await _authenticate_sse(request, access_token)
     _own_session_or_404(session_id, account["id"])
 
     queue: asyncio.Queue = asyncio.Queue(maxsize=64)
     _listeners.setdefault(session_id, set()).add(queue)
+    _left_at.pop(session_id, None)
+    for missed in _missed_commands(session_id, _last_event_id(request, last_event_id)):
+        queue.put_nowait(missed)
+    # Told at once, so that a device that loses the stream before its first command can ask from here.
+    reached = _last_number if queue.empty() else None
 
     async def event_stream():
         try:
             yield ": connected\n\n"
+            if reached is not None:
+                yield f"id: {reached}\n\n"
             while not lifecycle.is_stopping():
                 if await request.is_disconnected():
                     break
@@ -388,13 +472,15 @@ async def session_events(session_id: str, request: Request, access_token: Option
                     continue
                 if event is None:
                     break
-                yield f"data: {json.dumps(event)}\n\n"
+                number = f"id: {event['id']}\n" if event.get("type") == "command" else ""
+                yield f"{number}data: {json.dumps(event)}\n\n"
         finally:
             qs = _listeners.get(session_id)
             if qs:
                 qs.discard(queue)
                 if not qs:
                     _listeners.pop(session_id, None)
+                    _left_at[session_id] = time.monotonic()
 
     return StreamingResponse(
         event_stream(),

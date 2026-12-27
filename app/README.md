@@ -84,9 +84,12 @@ Run on Windows (CI uses `windows-latest`):
 npm run dist:win
 ```
 
-Produces an NSIS installer (per-user, choose the install folder) and a portable `.exe`, for x64 and arm64.
-Set `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` to sign the binaries with your code-signing certificate;
-without them the build is unsigned and Windows SmartScreen will warn on first run.
+It needs [Rust](https://rustup.rs) with the Visual Studio C++ tools, and [NSIS](https://nsis.sourceforge.io). Produces an
+installer (per-user, choose the install folder) and a portable `.exe`, both for x64; Windows on ARM runs them too.
+The app is written in Rust with [Tauri](https://tauri.app) and shows the page with WebView2, which Windows 11 includes; the
+installer adds it where it is missing. The binaries are not signed, so Windows SmartScreen warns on first run.
+
+To check that it compiles from Linux: `node desktop/build.mjs --target x86_64-pc-windows-gnu` (with mingw-w64 and NSIS).
 
 ### Linux
 
@@ -184,7 +187,7 @@ Replacing the NOVA web UI with Nocturne (hosted web app at `/`, `/v1/admin`, leg
 [docs/DEPLOY.md](docs/DEPLOY.md) and automated by the same prompt. The design is in
 [docs/HOSTED_AND_ADMIN.md](docs/HOSTED_AND_ADMIN.md).
 
-Server requirements in short: HTTPS, CORS for the app origins (`app://nocturne`, `https://localhost`,
+Server requirements in short: HTTPS, CORS for the app origins (`app://nocturne`, `http://tauri.localhost`, `https://localhost`,
 `capacitor://localhost`), HTTP Range support on audio, short-lived pre-signed stream URLs.
 
 ## Project structure
@@ -192,7 +195,7 @@ Server requirements in short: HTTPS, CORS for the app origins (`app://nocturne`,
 ```
 nocturne/
 ├── src/
-│   ├── main/              Electron main process: window, app:// protocol, CSP, IPC, safeStorage
+│   ├── main/              Electron main process (Linux): window, app:// protocol, CSP, IPC, safeStorage
 │   ├── preload/           Sandboxed preload exposing the minimal window.nocturne bridge
 │   ├── shared/            IPC channel names and types shared by main, preload and renderer
 │   └── renderer/          React app shared by desktop and Android
@@ -203,6 +206,7 @@ nocturne/
 │           ├── platform/  Desktop / Android / web abstraction (secure storage, media controls)
 │           ├── store/     Zustand stores (session, player, settings, UI, navigation, likes)
 │           ├── pages/ components/ hooks/ lib/
+├── desktop/               Windows app in Rust: core/ (no window needed, tested), app/ (Tauri), installer/ (NSIS)
 ├── mock-server/           Zero-dependency demo server implementing the /v1 API
 ├── tests/                 Vitest unit and integration tests
 ├── android/               Capacitor Android project (generated, then patched by scripts/patch-android.mjs)

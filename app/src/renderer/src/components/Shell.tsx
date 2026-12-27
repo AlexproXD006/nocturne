@@ -1,19 +1,22 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, BarChart3, ChevronLeft, ChevronRight, Copy, Heart, Home, Library, LogOut, Minus, Search, Settings, ShieldCheck, Square, X } from 'lucide-react'
+import { ArrowDownToLine, BarChart3, ChevronLeft, ChevronRight, ChevronsUpDown, Copy, Heart, Home, Library, LogOut, Minus, Plus, Search, Settings, ShieldCheck, Square, UserRound, Users, X } from 'lucide-react'
 import { useT, type MessageKey } from '../i18n'
 import { api, platform, useSession } from '../services'
 import { isAdmin } from '../store/session'
 import { useNav, type Route } from '../store/nav'
 import { useUi } from '../store/ui'
 import { useResource } from '../hooks/useResource'
+import { useFriends, useSocial, waitingCount } from '../hooks/useFriends'
+import { plural } from '../lib/format'
 import type { WindowState } from '../platform'
 import { Artwork, IconButton, cx } from './common'
 import { SmartMark } from './SmartMark'
 import { UserAvatar } from './UserAvatar'
 import { Menu, useMenu } from './Menu'
+import { CreatePlaylistDialog, usePlaylistsEnabled } from './Playlists'
 
 export function Logo({ className }: { className?: string }): ReactNode {
-  return <img src="./icon.svg" alt="" className={cx('h-7 w-7', className)} draggable={false} />
+  return <img src="./logo.svg" alt="" className={cx('brand-logo shrink-0', className ?? 'h-8 w-8')} draggable={false} />
 }
 
 /** Custom frameless title bar (desktop only). */
@@ -24,9 +27,9 @@ export function TitleBar(): ReactNode {
   useEffect(() => win?.onState(setState), [win])
   if (!win || state.fullscreen) return null
   return (
-    <div className={cx('app-chrome drag flex h-9 shrink-0 items-center justify-between bg-ink-950 pl-4 text-xs', !state.focused && 'opacity-70')}>
+    <div className={cx('app-chrome drag flex h-9 shrink-0 items-center justify-between bg-ink-950 pl-7 text-xs', !state.focused && 'opacity-70')}>
       <div className="flex items-center gap-2 text-fg-subtle">
-        <Logo className="h-4 w-4" />
+        <Logo className="h-5 w-5" />
         <span className="font-semibold tracking-wide">Nocturne</span>
       </div>
       <div className="no-drag flex h-full">
@@ -44,133 +47,219 @@ export function TitleBar(): ReactNode {
   )
 }
 
-const NAV: { route: Route; label: MessageKey; short?: MessageKey; icon: typeof Home }[] = [
+interface Section {
+  route: Route
+  label: MessageKey
+  icon: typeof Home
+}
+
+const NAV: Section[] = [
   { route: { name: 'home' }, label: 'nav.home', icon: Home },
   { route: { name: 'search' }, label: 'nav.search', icon: Search },
-  { route: { name: 'library' }, label: 'nav.library', short: 'nav.libraryShort', icon: Library },
-  { route: { name: 'downloads' }, label: 'dl.nav', icon: ArrowDownToLine },
-  { route: { name: 'stats' }, label: 'nav.stats', icon: BarChart3 }
+  { route: { name: 'library' }, label: 'nav.libraryShort', icon: Library }
 ]
+const FRIENDS_NAV: Section = { route: { name: 'friends' }, label: 'nav.friends', icon: Users }
 
-const ADMIN_NAV: (typeof NAV)[number] = { route: { name: 'admin' }, label: 'nav.admin', icon: ShieldCheck }
+function useSections(): Section[] {
+  return useSocial() ? [...NAV, FRIENDS_NAV] : NAV
+}
 
 function isActive(current: Route, target: Route): boolean {
-  if (target.name === 'library') return ['library', 'liked', 'genre'].includes(current.name)
+  if (target.name === 'library') return ['library', 'liked', 'genre', 'downloads'].includes(current.name)
+  if (target.name === 'friends') return ['friends', 'profile', 'privacy'].includes(current.name)
   return current.name === target.name
 }
 
-export function Sidebar(): ReactNode {
+/** Requests to answer and songs not heard yet. */
+function Waiting({ className }: { className?: string }): ReactNode {
   const t = useT()
-  const route = useNav((s) => s.route)
-  const go = useNav((s) => s.go)
-  const admin = useSession(isAdmin)
-  const items = admin ? [...NAV, ADMIN_NAV] : NAV
-  const playlists = useResource('library:playlists:sidebar', (signal) => api.libraryPlaylists(0, 50, signal))
+  const n = waitingCount(useFriends().data)
+  if (n === 0) return null
   return (
-    <aside className="hidden w-[248px] shrink-0 flex-col gap-2 p-2 pr-0 md:flex" aria-label={t('nav.main')}>
-      <nav className="g-panel rounded-2xl bg-ink-900 p-3">
-        <div className="mb-3 flex items-center gap-2.5 px-2 pt-1">
-          <Logo />
-          <span className="text-lg font-bold tracking-tight">Nocturne</span>
-        </div>
-        {items.map(({ route: r, label, icon: Icon }) => {
-          const active = isActive(route, r)
-          return (
-            <button
-              key={label}
-              onClick={() => go(r)}
-              aria-current={active ? 'page' : undefined}
-              className={cx(
-                'flex w-full items-center gap-4 rounded-lg px-3 py-2.5 text-[15px] font-semibold transition-colors',
-                active ? 'text-fg' : 'text-fg-muted hover:text-fg'
-              )}
-            >
-              <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.4 : 1.9} />
-              {t(label)}
-            </button>
-          )
-        })}
-      </nav>
-      <div className="g-panel flex min-h-0 flex-1 flex-col rounded-2xl bg-ink-900 py-3">
-        <p className="px-5 pb-2 text-xs font-semibold tracking-wide text-fg-subtle uppercase">{t('nav.playlists')}</p>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2">
-          <button
-            onClick={() => go({ name: 'liked' })}
-            className={cx('flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-white/[0.05]', route.name === 'liked' && 'bg-white/[0.07]')}
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-accent to-[#7b5cff]">
-              <Heart className="h-4 w-4 text-white" fill="currentColor" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-medium">{t('nav.likedShort')}</span>
-              <span className="block truncate text-xs text-fg-muted">{t('nav.playlist')}</span>
-            </span>
-          </button>
-          {playlists.data?.items.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => go({ name: 'playlist', id: p.id })}
-              className={cx(
-                'flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-white/[0.05]',
-                route.name === 'playlist' && route.id === p.id && 'bg-white/[0.07]'
-              )}
-            >
-              <Artwork images={p.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-md" />
-              <span className="min-w-0">
-                <span className="flex items-center gap-1.5 text-sm font-medium">
-                  <span className="truncate">{p.name}</span>
-                  {p.smart && <SmartMark />}
-                </span>
-                <span className="block truncate text-xs text-fg-muted">{p.owner?.name ?? t('nav.playlist')}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </aside>
+    <span className={cx('flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-bold text-ink-950 tabular-nums', className)}>
+      <span className="sr-only">{t('friends.waiting', { count: n })}</span>
+      <span aria-hidden>{n > 99 ? '99+' : n}</span>
+    </span>
   )
 }
 
-/** Sticky header inside the content column: history arrows + account menu. */
-export function TopBar({ children, solid }: { children?: ReactNode; solid?: boolean }): ReactNode {
+/** The account menu: the person, their pages and the settings. */
+export function AccountButton({ named = false, className }: { /** With the name beside the photo. */ named?: boolean; className?: string }): ReactNode {
   const t = useT()
-  const { canBack, canForward, back, forward, go } = useNav()
+  const go = useNav((s) => s.go)
   const user = useSession((s) => s.session?.user)
   const logout = useSession((s) => s.logout)
   const admin = useSession(isAdmin)
+  const social = useSocial()
   const { menu, open, close } = useMenu()
+  const name = user?.displayName || user?.username || ''
   return (
-    <div className={cx('safe-top sticky top-0 z-20 flex min-h-16 items-center gap-3 px-4 transition-colors md:px-6', solid ? 'g-top bg-ink-900/90 backdrop-blur-xl' : 'bg-transparent')}>
-      <div className="hidden gap-2 md:flex">
-        <IconButton label={t('nav.back')} onClick={back} disabled={!canBack} className="cg-iconbtn bg-black/40">
-          <ChevronLeft className="h-5 w-5" />
-        </IconButton>
-        <IconButton label={t('nav.forward')} onClick={forward} disabled={!canForward} className="cg-iconbtn bg-black/40">
-          <ChevronRight className="h-5 w-5" />
-        </IconButton>
-      </div>
-      <div className="min-w-0 flex-1">{children}</div>
+    <>
       <button
+        type="button"
         aria-label={t('nav.account')}
+        aria-haspopup="menu"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
-          open(r.right - 210, r.bottom + 6)
+          if (named) open(r.left, r.top - 8)
+          else open(r.right - 210, r.bottom + 8)
         }}
-        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-black/40 p-0.5 hover:scale-105 cg-iconbtn"
+        className={cx('no-drag flex shrink-0 items-center transition active:scale-[0.98]', named ? 'h-14 w-full gap-3 rounded-xl px-3 text-left hover:bg-white/[0.06]' : 'rounded-full', className)}
       >
-        <UserAvatar user={user} size={32} className="h-8 w-8 text-sm" />
+        <UserAvatar user={user} size={40} className={named ? 'h-10 w-10 text-base' : 'h-9 w-9 text-sm'} />
+        {named && <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>}
+        {named && <ChevronsUpDown className="h-4 w-4 shrink-0 text-fg-subtle" aria-hidden />}
       </button>
       {menu && (
         <Menu
           x={menu.x}
           y={menu.y}
+          above={named}
           onClose={close}
           items={[
+            ...(social && user ? [{ label: t('nav.profile'), icon: <UserRound />, onSelect: () => go({ name: 'profile', id: user.id }) }] : []),
+            { label: t('dl.nav'), icon: <ArrowDownToLine />, onSelect: () => go({ name: 'downloads' }) },
+            { label: t('nav.stats'), icon: <BarChart3 />, onSelect: () => go({ name: 'stats' }) },
             ...(admin ? [{ label: t('nav.admin'), icon: <ShieldCheck />, onSelect: () => go({ name: 'admin' }) }] : []),
             { label: t('nav.settings'), icon: <Settings />, onSelect: () => go({ name: 'settings' }) },
             { label: t('nav.signOut'), icon: <LogOut />, onSelect: () => void logout() }
           ]}
         />
+      )}
+    </>
+  )
+}
+
+/** A list in the menu: cover, name and how many songs. */
+function SideList({ art, name, count, smart, active, onClick }: { art: ReactNode; name: string; count?: number; smart?: boolean; active: boolean; onClick: () => void }): ReactNode {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={cx('flex h-14 w-full items-center gap-3 rounded-xl px-3 text-left transition-colors', active ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]')}
+    >
+      {art}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 text-sm font-semibold">
+          <span className="truncate">{name}</span>
+          {smart && <SmartMark />}
+        </span>
+        <span className="block truncate text-[13px] text-fg-muted">{count === undefined ? t('nav.playlist') : plural(count)}</span>
+      </span>
+    </button>
+  )
+}
+
+/**
+ * Left column of a computer. Everything in it starts 28 px from the edge of the window (logo, icons, covers, photo),
+ * the same as the cover of the player bar below.
+ */
+export function Sidebar(): ReactNode {
+  const t = useT()
+  const route = useNav((s) => s.route)
+  const { canBack, canForward, back, forward, go } = useNav()
+  const sections = useSections()
+  const canCreate = usePlaylistsEnabled()
+  const [creating, setCreating] = useState(false)
+  const playlists = useResource('library:playlists:sidebar', (signal) => api.libraryPlaylists(0, 50, signal))
+  return (
+    <aside className="hidden w-[248px] shrink-0 flex-col gap-2 p-2 pr-0 md:flex" aria-label={t('nav.main')}>
+      <nav className="g-panel rounded-2xl bg-ink-900 p-2">
+        <div className="mb-2 flex h-12 items-center gap-2.5 pr-1 pl-3">
+          <Logo className="h-7 w-7" />
+          <span className="flex-1 text-lg font-bold tracking-tight">Nocturne</span>
+          <IconButton label={t('nav.back')} size="sm" onClick={back} disabled={!canBack}>
+            <ChevronLeft className="h-5 w-5" />
+          </IconButton>
+          <IconButton label={t('nav.forward')} size="sm" onClick={forward} disabled={!canForward} className="-ml-2.5">
+            <ChevronRight className="h-5 w-5" />
+          </IconButton>
+        </div>
+        {sections.map(({ route: r, label, icon: Icon }) => {
+          const active = isActive(route, r)
+          return (
+            <button
+              key={label}
+              type="button"
+              onClick={() => go(r)}
+              aria-current={active ? 'page' : undefined}
+              className={cx(
+                'flex h-11 w-full items-center gap-3.5 rounded-xl px-3 text-[15px] font-semibold transition-colors',
+                active ? 'bg-white/[0.08] text-fg' : 'text-fg-muted hover:bg-white/[0.04] hover:text-fg'
+              )}
+            >
+              <Icon className="h-[22px] w-[22px] shrink-0" strokeWidth={active ? 2.3 : 2} />
+              <span className="flex-1 text-left">{t(label)}</span>
+              {r.name === 'friends' && <Waiting />}
+            </button>
+          )
+        })}
+      </nav>
+      <div className="g-panel flex min-h-0 flex-1 flex-col rounded-2xl bg-ink-900 p-2">
+        <div className="flex h-11 shrink-0 items-center justify-between pr-1 pl-3">
+          <h2 className="text-[15px] font-bold tracking-tight">{t('nav.yourLists')}</h2>
+          {canCreate && (
+            <IconButton label={t('plui.new')} size="sm" onClick={() => setCreating(true)}>
+              <Plus className="h-5 w-5" />
+            </IconButton>
+          )}
+        </div>
+        <div className="hide-scrollbar min-h-0 flex-1 overflow-y-auto">
+          <SideList
+            art={
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-ink-950">
+                <Heart className="h-[18px] w-[18px]" fill="currentColor" />
+              </span>
+            }
+            name={t('nav.likedShort')}
+            active={route.name === 'liked'}
+            onClick={() => go({ name: 'liked' })}
+          />
+          {playlists.data?.items.map((p) => (
+            <SideList
+              key={p.id}
+              art={<Artwork images={p.artwork} size={40} className="h-10 w-10 shrink-0" rounded="rounded-lg" />}
+              name={p.name}
+              count={p.trackCount}
+              smart={p.smart}
+              active={route.name === 'playlist' && route.id === p.id}
+              onClick={() => go({ name: 'playlist', id: p.id })}
+            />
+          ))}
+        </div>
+        <AccountButton named className="mt-2" />
+      </div>
+      {creating && <CreatePlaylistDialog onClose={() => setCreating(false)} />}
+    </aside>
+  )
+}
+
+/**
+ * What stays at the top of a page. On a computer only a `children` header (the search box); on phones also the way
+ * back of the pages `below` a section. A section's own page has nothing there: just the strip of the status bar.
+ */
+export function TopBar({ children, solid, below = false, actions }: { children?: ReactNode; solid?: boolean; below?: boolean; actions?: ReactNode }): ReactNode {
+  const t = useT()
+  const canBack = useNav((s) => s.canBack)
+  const back = useNav((s) => s.back)
+  const go = useNav((s) => s.go)
+  return (
+    <div className={cx('top-strip sticky top-0 z-20 transition-colors', solid && 'g-top bg-ink-900/90 backdrop-blur-xl', !children && 'md:hidden')}>
+      {children ? (
+        <div className="flex h-16 items-center px-gutter">
+          <div className="min-w-0 flex-1">{children}</div>
+        </div>
+      ) : (
+        below && (
+          <div className="flex h-12 items-center justify-between px-gutter">
+            <IconButton label={t('nav.back')} size="lg" onClick={() => (canBack ? back() : go({ name: 'home' }))} className="cg-iconbtn -ml-4 text-fg">
+              <ChevronLeft className="h-7 w-7" />
+            </IconButton>
+            {actions && <div className="-mr-2.5 flex items-center">{actions}</div>}
+          </div>
+        )
       )}
     </div>
   )
@@ -181,19 +270,24 @@ export function MobileNav(): ReactNode {
   const t = useT()
   const route = useNav((s) => s.route)
   const go = useNav((s) => s.go)
+  const sections = useSections()
   return (
-    <nav className="app-chrome-fade g-nav safe-bottom flex shrink-0 justify-around bg-gradient-to-t from-ink-950 via-ink-950/95 to-ink-950/80 pt-1 md:hidden" aria-label={t('nav.main')}>
-      {NAV.map(({ route: r, label, short, icon: Icon }) => {
+    <nav className="app-chrome-fade g-nav safe-bottom flex shrink-0 justify-around bg-ink-950 px-2 md:hidden" aria-label={t('nav.main')}>
+      {sections.map(({ route: r, label, icon: Icon }) => {
         const active = isActive(route, r)
         return (
           <button
             key={label}
+            type="button"
             onClick={() => go(r)}
             aria-current={active ? 'page' : undefined}
-            className={cx('flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-medium', active ? 'text-fg' : 'text-fg-subtle')}
+            className={cx('flex h-15 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors', active ? 'text-fg' : 'text-fg-subtle')}
           >
-            <Icon className="h-6 w-6" strokeWidth={active ? 2.4 : 1.8} />
-            {t(short ?? label)}
+            <span className="relative">
+              <Icon className="h-6 w-6" strokeWidth={active ? 2.3 : 1.9} />
+              {r.name === 'friends' && <Waiting className="absolute -top-1 left-3.5" />}
+            </span>
+            {t(label)}
           </button>
         )
       })}
@@ -205,7 +299,7 @@ export function Toasts(): ReactNode {
   const toasts = useUi((s) => s.toasts)
   const dismiss = useUi((s) => s.dismissToast)
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-28 z-[90] flex flex-col items-center gap-2 px-4 md:bottom-24" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-40 z-[90] flex flex-col items-center gap-2 px-4 md:bottom-26" aria-live="polite">
       {toasts.map((t) =>
         t.action ? (
           <div

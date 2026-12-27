@@ -8,7 +8,7 @@ import { RecapCard } from '../components/RecapCard'
 import { useNav } from '../store/nav'
 import { artistNames } from '../lib/format'
 import { RANGE_TABS, periodLabel, barRatios, buildRecapData, canGoForward, describeDelta, formatBigMinutes, formatMinutes, shortDate } from '../lib/stats'
-import { Page } from './Page'
+import { Page, PageTitle } from './Page'
 import { useT } from '../i18n'
 import { formatNumber } from '../i18n/format'
 
@@ -68,9 +68,9 @@ function Row({ rank, images, round, title, subtitle, plays, minutes, onOpen }: {
         type="button"
         onClick={onOpen}
         disabled={!onOpen}
-        className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors enabled:hover:bg-white/[0.07]"
+        className="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-xl p-2 text-left transition-colors enabled:hover:bg-white/[0.07]"
       >
-        <span className="w-6 shrink-0 text-center text-sm font-semibold text-fg-subtle tabular-nums">{rank}</span>
+        <span className="w-6 shrink-0 text-sm font-semibold text-fg-subtle tabular-nums">{rank}</span>
         <Artwork images={images} size={48} round={round} className="h-12 w-12 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold">{title}</span>
@@ -107,9 +107,9 @@ export function StatsPage(): ReactNode {
 
   return (
     <Page>
-      <div className="fade-up flex flex-wrap items-center justify-between gap-x-3 gap-y-3 pt-2">
-        <h1 className="text-3xl font-extrabold tracking-tight">{tr('st.title')}</h1>
-        <div role="tablist" aria-label={tr('st.period')} className="g-seg inline-flex max-w-full min-w-0 rounded-full bg-ink-900 p-1 max-sm:flex max-sm:w-full">
+      <div className="fade-up flex flex-wrap items-center justify-between gap-3">
+        <PageTitle>{tr('st.title')}</PageTitle>
+        <div role="tablist" aria-label={tr('st.period')} className="g-seg inline-flex max-w-full min-w-0 rounded-full bg-white/[0.07] p-1 max-sm:flex max-sm:w-full">
           {RANGE_TABS.map((t) => (
             <button
               key={t.id}
@@ -118,7 +118,7 @@ export function StatsPage(): ReactNode {
               aria-selected={range === t.id}
               onClick={() => pick(t.id)}
               className={cx(
-                'rounded-full px-4 py-1.5 text-sm font-medium whitespace-nowrap transition-colors max-sm:min-w-0 max-sm:flex-1 max-sm:px-2',
+                'rounded-full px-4 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors max-sm:min-h-9 max-sm:min-w-0 max-sm:flex-1 max-sm:px-2',
                 range === t.id ? 'bg-accent text-ink-950' : 'text-fg-muted hover:text-fg'
               )}
             >
@@ -130,11 +130,11 @@ export function StatsPage(): ReactNode {
 
       <div className="mt-6 flex items-center gap-2">
         {range !== 'all' && (
-          <IconButton label={tr('st.prev')} onClick={() => setOffset((o) => o + 1)}>
+          <IconButton className="-ml-2.5" label={tr('st.prev')} onClick={() => setOffset((o) => o + 1)}>
             <ChevronLeft className="h-5 w-5" />
           </IconButton>
         )}
-        <p className="min-w-0 flex-1 text-lg font-semibold whitespace-nowrap" aria-live="polite">{data ? periodLabel(data, true) : ' '}</p>
+        <p className="min-w-0 text-lg font-semibold whitespace-nowrap" aria-live="polite">{data ? periodLabel(data, true) : ' '}</p>
         {range !== 'all' && (
           <IconButton label={tr('st.next')} onClick={() => setOffset((o) => Math.max(0, o - 1))} disabled={!canGoForward(range, offset)}>
             <ChevronRight className="h-5 w-5" />
@@ -146,9 +146,9 @@ export function StatsPage(): ReactNode {
             onClick={() => setSharing(true)}
             aria-label={tr('st.share')}
             title={tr('st.share')}
-            className="ml-1 inline-flex shrink-0 items-center gap-2 rounded-full bg-accent p-2.5 text-sm font-semibold text-ink-950 transition-transform active:scale-95 sm:px-4 sm:py-2"
+            className="btn btn-main ml-auto max-sm:w-11 max-sm:p-0"
           >
-            <Share2 className="h-4 w-4" /> <span className="max-sm:hidden">{tr('st.share')}</span>
+            <Share2 /> <span className="max-sm:hidden">{tr('st.share')}</span>
           </button>
         )}
       </div>
@@ -157,7 +157,7 @@ export function StatsPage(): ReactNode {
 
       {data && (
         <section className="fade-up mt-4 mb-8" aria-label={tr('st.totals')}>
-          <p className="text-6xl leading-none font-extrabold tracking-tight tabular-nums md:text-7xl">{formatBigMinutes(data.totals.minutes)}</p>
+          <p className="text-6xl leading-none font-bold tracking-[-0.045em] tabular-nums md:text-8xl">{formatBigMinutes(data.totals.minutes)}</p>
           <p className="mt-2 text-fg-muted">{tr('st.minutes')}</p>
           {delta && (
             <p

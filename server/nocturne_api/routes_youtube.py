@@ -303,8 +303,12 @@ async def item_wire(video_id: str, request: Request, fmt: Optional[str], account
 async def stream_info_for(video_id: str, request: Request, account: dict) -> dict:
     """StreamInfo ({url, expiresAt, mimeType}) of a YouTube item (GET /v1/tracks/yt:<id>/stream)."""
     w = await item_wire(video_id, request, None, account)
+    vid = _vid(video_id)
+    why = yt.refused(vid)
+    if why and not yt.substitute_for(vid) and not await asyncio.to_thread(yt.cached_file, vid):
+        raise _yt_err(why)   # the player asks again after a failure: tell it the reason
     # The client asks for this right before playing (or on press intent): resolve meanwhile.
-    yt.warm([_vid(video_id)], yt.choose_fmt(None, request.headers.get("user-agent", "")), limit=1)
+    yt.warm([vid], yt.choose_fmt(None, request.headers.get("user-agent", "")), limit=1)
     return {"url": w["streamUrl"], "expiresAt": w["streamExpiresAt"], "mimeType": w["mimeType"]}
 
 
@@ -450,6 +454,9 @@ async def audio_response(vid: str, request: Request, fmt: Optional[str]) -> Resp
     base = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", **_CORS}
 
     cached = await asyncio.to_thread(yt.cached_file, vid)
+    other = None if cached else yt.substitute_for(vid)
+    if other:
+        cached = await asyncio.to_thread(yt.cached_file, other)
     if cached:
         size = cached.stat().st_size
         mime = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".webm": "audio/webm", ".opus": "audio/ogg; codecs=opus"}.get(cached.suffix, "audio/mp4")
@@ -466,7 +473,7 @@ async def audio_response(vid: str, request: Request, fmt: Optional[str]) -> Resp
         return StreamingResponse(_iter_file(str(cached), a, b - a + 1), status_code=206, media_type=mime, headers=hdrs)
 
     try:
-        r = await yt.resolve(vid, f)
+        vid, r = await yt.resolve_playable(vid, f, starting=not rng or rng.startswith("bytes=0-"))
         if r.ext == "webm" and fmt != "opus" and yt.is_apple(request.headers.get("user-agent", "")):
             hdrs = {"Cache-Control": "no-store", **_CORS, "X-Yt-Transcode": "aac"}
             if head:
