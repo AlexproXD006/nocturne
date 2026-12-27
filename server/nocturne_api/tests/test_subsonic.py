@@ -589,3 +589,19 @@ async def test_empty_search_pages_through_2500_songs(rest, user, tmp_path, monke
         assert time.perf_counter() - started < 0.25, offset
         seen += [s["id"] for s in found["song"]]
     assert len(seen) == 2500 and len(set(seen)) == 2500
+
+
+async def test_login_name_is_only_for_its_owner(client, rest, user):
+    """A friend's playlist says the name they show, never what they sign in with."""
+    from nocturne_api import social
+    other = await _user(client)
+    pid = (await _ok(rest, user, "createPlaylist", name="Shown", songId=["sub01"]))["playlist"]["id"]
+    social.save_settings(user.id, None, {})
+    a, b = sorted((user.id, other.id))
+    with connect() as conn:
+        conn.execute("UPDATE v1_accounts SET display_name='Ana' WHERE id=?", (user.id,))
+        conn.execute("UPDATE v1_profiles SET show_profile=1 WHERE user_id=?", (user.id,))
+        conn.execute("INSERT INTO v1_friendships(user_a, user_b, requested_by, created_at, accepted_at) VALUES (?,?,?,'now','now')", (a, b, a))
+        conn.execute("INSERT INTO v1_profile_playlists(playlist_id, owner_id, published_at) VALUES (?,?,'now')", (pid, user.id))
+    assert (await _ok(rest, user, "getPlaylist", id=pid))["playlist"]["owner"] == user.name
+    assert (await _ok(rest, other, "getPlaylist", id=pid))["playlist"]["owner"] == "Ana"

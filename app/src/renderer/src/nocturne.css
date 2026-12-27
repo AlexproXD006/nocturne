@@ -164,7 +164,7 @@
   --stick: calc(64px + var(--safe-top));
 }
 .page-header > .page-body {
-  padding-top: 0;
+  padding-top: 12px;
 }
 
 .px-gutter {
@@ -315,6 +315,16 @@
     border-radius: 0;
     box-shadow: none;
   }
+}
+/* An iPhone whose system draws the bars, over the page (NativeBars.tsx): it leaves them room at its end. */
+:root[data-bars='native'] .web-bars > :is(nav, .mini-dock) {
+  display: none;
+}
+:root[data-bars='native'] .web-bars:has(> :not(nav, .mini-dock)) {
+  padding-bottom: var(--bars, 0px);
+}
+:root[data-bars='native'] .page {
+  padding-bottom: var(--bars, 0px);
 }
 .top-strip {
   padding-top: var(--safe-top);

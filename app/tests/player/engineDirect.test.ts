@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '@/player/engine'
-import { inIosBrowser } from '@/lib/ios'
+import { onIos } from '@/lib/ios'
 import { DEFAULT_EQ } from '@/lib/eq'
 import { FakeAudio, FakeAudioContext } from '../helpers/fake-audio'
 
-/** The engine as an iPhone's browser gets it: see `direct` in EngineOptions. */
+/** The engine as an iPhone gets it: see `direct` in EngineOptions. */
 const gesture = { isActive: true }
 let els: FakeAudio[]
 let engine: AudioEngine
@@ -52,7 +52,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('direct playback (iOS browsers)', () => {
+describe('direct playback (iOS)', () => {
   it('plays without Web Audio, which iOS silences with the screen locked', async () => {
     engine.setEq({ ...DEFAULT_EQ }) // on, but flat: how every account starts
     await playing()
@@ -188,21 +188,20 @@ describe('direct playback (iOS browsers)', () => {
   })
 })
 
-describe('inIosBrowser', () => {
-  const as = (userAgent: string, maxTouchPoints: number, native = false): boolean => {
+describe('onIos', () => {
+  const as = (userAgent: string, maxTouchPoints: number): boolean => {
     vi.stubGlobal('navigator', { userAgent, maxTouchPoints })
-    vi.stubGlobal('Capacitor', { isNativePlatform: () => native })
-    const r = inIosBrowser()
+    const r = onIos()
     vi.unstubAllGlobals()
     return r
   }
-  it('knows iPhones and iPads, not Macs, other systems or the sideloaded app', () => {
+  it('knows iPhones and iPads, also in the app, not Macs or other systems', () => {
     const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/27.3 Mobile/15E148 Safari/604.1'
     const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/27.3 Safari/605.1.15'
     expect(as(iphone, 5)).toBe(true)
     expect(as(mac, 5)).toBe(true) // iPad
     expect(as(mac, 0)).toBe(false)
     expect(as('Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile', 5)).toBe(false)
-    expect(as(iphone, 5, true)).toBe(false)
+    expect(as(iphone.replace(' Version/27.3', '').replace(' Safari/604.1', ''), 5)).toBe(true) // the app
   })
 })

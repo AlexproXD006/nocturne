@@ -316,3 +316,43 @@ async def test_deleting_an_account_leaves_nothing(people):
     assert await bruno.names() == [] and (await bruno("GET", "/me/songs"))["items"] == []
     with connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM v1_profiles WHERE user_id=?", (ana.id,)).fetchone()[0] == 0
+
+
+async def test_turning_private_on_again_makes_it_longer(people):
+    ana, *_ = people
+    for _ in range(5):
+        assert (await ana("PUT", "/me/social/private", json={"on": True}))["privateUntil"]
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM v1_private_sessions WHERE user_id=?", (ana.id,)).fetchone()[0] == 1
+
+
+async def test_a_disabled_account_is_not_a_friend_meanwhile(people):
+    ana, bruno, _ = people
+    await befriend(ana, bruno)
+    await ana("PATCH", "/me/social", json=ALL_ON)
+    await bruno("PATCH", "/me/social", json=ALL_ON)
+    pid = (await ana("POST", "/playlists", 201, json={"name": "Mine", "trackIds": ["track001"]}))["id"]
+    await ana("PUT", f"/playlists/{pid}/profile", json={"on": True})
+    await bruno("GET", f"/playlists/{pid}")
+    for disabled, status in ((1, 404), (0, 200)):
+        with connect() as conn:
+            conn.execute("UPDATE v1_accounts SET disabled=? WHERE id=?", (disabled, ana.id))
+        await bruno("GET", f"/playlists/{pid}", status)
+        assert social.are_friends(ana.id, bruno.id) is not bool(disabled)
+        if disabled:
+            await bruno("GET", f"/friends/{ana.id}/blend", 404)
+            await bruno("POST", f"/friends/{ana.id}/songs", 404, json={"trackId": "track001"})
+
+
+async def test_two_people_with_one_name_can_both_be_taken_back(people):
+    ana, bruno, carla = people
+    with connect() as conn:
+        conn.execute("UPDATE v1_accounts SET display_name='Ana' WHERE id=?", (carla.id,))
+    for who in (ana, carla):
+        token = (await who("POST", "/me/social/invite", json={}))["token"]
+        await bruno("POST", "/friends/requests", 202, json={"invite": token})
+    sent = (await bruno("GET", "/friends"))["sent"]
+    assert sorted(a["name"] for a in sent) == ["Ana", "Ana (2)"]
+    for a in sent:
+        await bruno("DELETE", f"/friends/requests/{a['id']}", 204)
+    assert await ana.names("received") == [] and await carla.names("received") == []

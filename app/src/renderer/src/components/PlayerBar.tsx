@@ -134,7 +134,7 @@ export function MiniPlayer(): ReactNode {
         role="button"
         tabIndex={0}
         onClick={() => setFullscreen(true)}
-        onKeyDown={(e) => e.key === 'Enter' && setFullscreen(true)}
+        onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setFullscreen(true)}
         className={cx('relative flex items-center gap-3 overflow-hidden bg-ink-700/90 p-3 pb-3.5 backdrop-blur-xl', !remote && 'rounded-xl')}
       >
         <Artwork images={t.artwork} size={44} className="h-11 w-11 shrink-0" rounded="rounded-[10px]" />

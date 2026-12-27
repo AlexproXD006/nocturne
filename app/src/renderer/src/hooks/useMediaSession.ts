@@ -1,20 +1,21 @@
 import { useEffect } from 'react'
 import { api, platform, sendLike, usePlayer } from '../services'
+import type { Track } from '../api/types'
 import { currentItem } from '../player/queue'
 import { applyRemoteCommand, hasNextOf, hasPrevOf, isPositionJump, nowPlayingInfo } from '../player/remote'
 import { useLikes } from '../store/likes'
 import { useUi } from '../store/ui'
 import { describeError } from '../api/errors'
 import { artistNames } from '../lib/format'
+import { onIos } from '../lib/ios'
 
 /** Toggles "liked" on the current track through the same store/API path as the heart buttons. */
-function toggleCurrentLike(): void {
-  const it = currentItem(usePlayer.getState().queue)
-  if (!it) return
+export function toggleLike(track: Track | null | undefined = currentItem(usePlayer.getState().queue)?.track): void {
+  if (!track) return
   const likes = useLikes.getState()
-  const id = it.track.id
+  const id = track.id
   likes
-    .toggle(id, likes.isLiked(id, it.track.liked), (trackId, liked) => sendLike(trackId, liked))
+    .toggle(id, likes.isLiked(id, track.liked), (trackId, liked) => sendLike(trackId, liked))
     .catch((err: unknown) => useUi.getState().toast(describeError(err), 'error'))
 }
 
@@ -60,10 +61,15 @@ export function useMediaSession(): void {
       ['stop', () => p().pause()],
       ['nexttrack', () => void p().next()],
       ['previoustrack', () => void p().previous()],
-      ['seekto', (d) => d.seekTime !== undefined && p().seek(d.seekTime)],
-      ['seekbackward', (d) => p().seek(p().position - (d.seekOffset ?? 10))],
-      ['seekforward', (d) => p().seek(p().position + (d.seekOffset ?? 10))]
+      ['seekto', (d) => d.seekTime !== undefined && p().seek(d.seekTime)]
     ]
+    // The lock screen of iOS has room for one pair of buttons: with these it shows ±10 s instead of the next song.
+    if (!onIos()) {
+      handlers.push(
+        ['seekbackward', (d) => p().seek(p().position - (d.seekOffset ?? 10))],
+        ['seekforward', (d) => p().seek(p().position + (d.seekOffset ?? 10))]
+      )
+    }
     if (ms) {
       for (const [action, fn] of handlers) {
         try {
@@ -83,7 +89,7 @@ export function useMediaSession(): void {
         seek: (seconds) => p().seek(seconds),
         toggleShuffle: () => p().setShuffle(!p().queue.shuffle),
         cycleRepeat: () => p().cycleRepeat(),
-        toggleLike: toggleCurrentLike
+        toggleLike: () => toggleLike()
       })
     )
     return () => {

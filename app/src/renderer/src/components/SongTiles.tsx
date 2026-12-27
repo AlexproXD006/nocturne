@@ -78,7 +78,7 @@ export function SongTiles({ tracks, context }: { tracks: Track[]; context: Queue
     <ul className="song-tiles">
       {tracks.slice(0, 9).map((t, i) => {
         const current = here && t.id === currentId
-        return <SongTile key={t.id} track={t} current={current} playing={playing} onPlay={() => (current ? playback.toggle() : void playback.playTracks(tracks, i, context))} />
+        return <SongTile key={t.id} track={t} current={current} playing={playing} onPlay={() => (current ? (playing ? playback.pause() : playback.restart()) : void playback.playTracks(tracks, i, context))} />
       })}
     </ul>
   )

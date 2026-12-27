@@ -5,7 +5,7 @@ import { playback } from '../services'
 import { readPosition, useFrame } from '../hooks/useClock'
 import { useHasNowPlaying, useNowDuration, useNowPositionTick, useNowRepeat, useNowShuffle, useNowStatus, useNowVolume, useIsRemote } from '../hooks/useNowPlaying'
 import { formatTime } from '../lib/format'
-import { inIosBrowser } from '../lib/ios'
+import { onIos } from '../lib/ios'
 import { IconButton, cx } from './common'
 
 /** Seek bar that animates smoothly from the engine clock; dragging previews without seeking. */
@@ -126,7 +126,7 @@ export function TransportControls({ size = 'md' }: { size?: 'md' | 'lg' }): Reac
 export function VolumeControl({ className, width = 'w-24' }: { className?: string; width?: string }): ReactNode {
   const t = useT()
   const { volume, muted } = useNowVolume()
-  const slider = useIsRemote() || !inIosBrowser()
+  const slider = useIsRemote() || !onIos()
   const setVolume = playback.setVolume
   const toggleMute = playback.toggleMute
   const v = muted ? 0 : volume

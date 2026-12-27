@@ -7,7 +7,7 @@ import { Modal } from '../components/Modal'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { cx } from '../components/common'
 import { describeError } from '../api/errors'
-import { inIosBrowser } from '../lib/ios'
+import { onIos } from '../lib/ios'
 import { useUi } from '../store/ui'
 import { isPresetDirty, type EqStore } from '../store/eq'
 import { platform, useEq } from '../services'
@@ -161,7 +161,7 @@ export function EqualizerPage(): ReactNode {
         </PageTitle>
         <p className="mt-2 mb-6 text-[15px] text-fg-muted">
           {tr('eq.intro')}
-          {inIosBrowser() && ` ${tr('eq.iosLocked')}`}
+          {onIos() && ` ${tr('eq.iosLocked')}`}
         </p>
 
         <section className="g-card eq-card mb-6 rounded-2xl bg-white/[0.035] p-4 sm:p-5 fade-up">

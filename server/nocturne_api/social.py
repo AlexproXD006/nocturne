@@ -122,12 +122,15 @@ def save_settings(user_id: str, bio: Optional[str], switches: dict[str, bool]) -
 
 
 def set_private(user_id: str, on: bool) -> dict:
+    """Turning it on again makes the one that is on last longer: every play is compared with every session."""
     now = _now()
+    ends = now + timedelta(hours=PRIVATE_HOURS) if on else now
     with connect() as conn:
-        conn.execute("UPDATE v1_private_sessions SET ends_at=? WHERE user_id=? AND ends_at>?", (_iso(now), user_id, _iso(now)))
-        if on:
+        active = conn.execute("UPDATE v1_private_sessions SET ends_at=? WHERE user_id=? AND ends_at>?",
+                              (_iso(ends), user_id, _iso(now))).rowcount
+        if on and not active:
             conn.execute("INSERT INTO v1_private_sessions(user_id, started_at, ends_at) VALUES (?,?,?)",
-                         (user_id, _iso(now), _iso(now + timedelta(hours=PRIVATE_HOURS))))
+                         (user_id, _iso(now), _iso(ends)))
     return settings(user_id)
 
 
@@ -166,9 +169,11 @@ def friend_ids(user_id: str) -> list[str]:
 
 
 def are_friends(a: str, b: str) -> bool:
+    """Not while one of the two accounts cannot sign in: nothing of it is shown meanwhile."""
     with connect() as conn:
-        return conn.execute("SELECT 1 FROM v1_friendships WHERE user_a=? AND user_b=? AND accepted_at IS NOT NULL",
-                            _pair(a, b)).fetchone() is not None
+        return conn.execute("SELECT 1 FROM v1_friendships f JOIN v1_accounts x ON x.id=f.user_a JOIN v1_accounts y ON y.id=f.user_b"
+                            " WHERE f.user_a=? AND f.user_b=? AND f.accepted_at IS NOT NULL"
+                            " AND x.disabled=0 AND x.pending=0 AND y.disabled=0 AND y.pending=0", _pair(a, b)).fetchone() is not None
 
 
 def _blocked_between(conn, a: str, b: str) -> bool:
@@ -180,8 +185,15 @@ def _forget_asks(conn, a: str, b: str) -> None:
     conn.execute("DELETE FROM v1_friend_asks WHERE (user_id=? AND target_id=?) OR (user_id=? AND target_id=?)", (a, b, b, a))
 
 
-def _note_ask(user_id: str, name: str, target: Optional[str]) -> None:
+def _note_ask(user_id: str, name: str, target: Optional[str], known: bool = False) -> None:
+    """`known`: who it is was seen (an invite), so two people with one name are told apart. For a typed name that
+    would say that it exists."""
     with connect() as conn:
+        base, n = name, 1
+        while known and (row := conn.execute("SELECT target_id FROM v1_friend_asks WHERE user_id=? AND name=?",
+                                             (user_id, name)).fetchone()) and row["target_id"] != target:
+            n += 1
+            name = f"{base} ({n})"
         conn.execute("INSERT OR IGNORE INTO v1_friend_asks(id, user_id, name, target_id, created_at) VALUES (?,?,?,?,?)",
                      (f"fa_{secrets.token_urlsafe(9)}", user_id, name, target, _iso()))
 
@@ -262,7 +274,7 @@ def use_invite(user_id: str, token: str) -> tuple[str, Optional[str]]:
     if are_friends(user_id, person["id"]):
         return person["id"], None
     _room_for_more(user_id)
-    _note_ask(user_id, person["name"] or person["id"], person["id"])
+    _note_ask(user_id, person["name"] or person["id"], person["id"], known=True)
     return person["id"], _ask(user_id, person["id"])
 
 

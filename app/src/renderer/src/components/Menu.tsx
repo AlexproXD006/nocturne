@@ -62,6 +62,7 @@ export function Menu({ x, y, items, onClose, above = false }: { x: number; y: nu
     <div
       ref={ref}
       role="menu"
+      onClick={(e) => e.stopPropagation()} // React takes it to whoever opened the menu: a song would play
       style={{ left: pos.left, top: pos.top }}
       className="fade-up g-pop g-menu hide-scrollbar fixed z-[100] max-h-[calc(100dvh-16px)] w-max max-w-[min(20rem,calc(100vw-16px))] min-w-52 overflow-y-auto rounded-xl border border-line bg-ink-800/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl"
     >

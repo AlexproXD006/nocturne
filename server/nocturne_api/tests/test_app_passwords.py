@@ -121,7 +121,19 @@ async def test_admin_password_change_and_account_deletion(client, admin_token):
                      (user_id,))
         conn.execute("INSERT INTO v1_subsonic_queue(user_id, track_ids, changed_at) VALUES (?,'[]','now')",
                      (user_id,))
+        conn.execute("INSERT INTO v1_plays(user_id, track_id, played_at, seconds) VALUES (?,'track001','now',100)", (user_id,))
+        conn.execute("INSERT INTO v1_playlist_meta(playlist_id, owner_id, created_at, updated_at) VALUES ('pl_gone',?,'now','now')",
+                     (user_id,))
+        conn.execute("INSERT INTO v1_playlist_shares(playlist_id, token, created_at) VALUES ('pl_gone','gone-token','now')")
     assert (await client.delete(f"/admin/users/{user_id}", headers=admin)).status_code == 204
     assert _count(user_id) == 0
+    with connect() as conn:
+        assert not conn.execute("SELECT 1 FROM v1_playlist_shares WHERE playlist_id='pl_gone'").fetchone()
+        conn.execute("DELETE FROM v1_playlist_meta WHERE playlist_id='pl_gone'")
+        personal = [t for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                    if any(c[1] == "user_id" for c in conn.execute(f"PRAGMA table_info({t})"))]
+        # What they did for everybody stays: corrected lyrics and the reports about them.
+        left = {t for t in personal if conn.execute(f"SELECT 1 FROM {t} WHERE user_id=?", (user_id,)).fetchone()}
+    assert "v1_plays" in personal and left == set()
     with connect() as conn:
         assert not conn.execute("SELECT 1 FROM v1_subsonic_queue WHERE user_id=?", (user_id,)).fetchone()

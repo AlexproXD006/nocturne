@@ -6,6 +6,7 @@ import { platform, useOffline, usePlayer, useSession } from './services'
 import { currentItem } from './player/queue'
 import { useNav } from './store/nav'
 import { useUi } from './store/ui'
+import { keepPageInPlace } from './lib/ios'
 import { parseWidgetLink } from './lib/widgetLink'
 import { closeTopOverlay } from './lib/overlays'
 import { targetPlatform, useUpdates } from './store/updates'
@@ -59,6 +60,7 @@ async function setupAndroid(): Promise<void> {
 }
 
 async function setupIos(): Promise<void> {
+  keepPageInPlace()
   try {
     const { StatusBar, Style } = await import('@capacitor/status-bar')
     await StatusBar.setStyle({ style: Style.Dark })

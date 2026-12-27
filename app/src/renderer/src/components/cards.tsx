@@ -69,7 +69,7 @@ export function MediaCard({ card, className }: { card: CardItem; className?: str
       role="link"
       tabIndex={0}
       onClick={open}
-      onKeyDown={(e) => e.key === 'Enter' && open()}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
       className={cx('group w-full cursor-pointer rounded-[var(--radius-card)] p-2.5 transition-colors duration-200 hover:bg-white/[0.045] focus-visible:bg-white/[0.045]', className)}
     >
       <div className="relative mb-3 aspect-square w-full">

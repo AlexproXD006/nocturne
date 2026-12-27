@@ -260,13 +260,14 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
     inputRef.current?.focus()
   }
 
-  // Rows are played by double click, Enter or a tap; everything else by a click.
+  // Rows are played by double click, Enter or a tap; everything else by a click. The click of a tap is not marked as one in WebKit.
+  const touched = useRef(false)
   const noteAction = (e: SyntheticEvent): void => {
     const el = e.target as Element
     const row = el.closest(SONG_ROW)
     const acted =
       e.type === 'click'
-        ? el.closest(RESULT_ACTIONS) || (row && (e.nativeEvent as PointerEvent).pointerType === 'touch')
+        ? el.closest(RESULT_ACTIONS) || (row && (touched.current || (e.nativeEvent as PointerEvent).pointerType === 'touch'))
         : e.type === 'dblclick'
           ? row
           : (e as KeyboardEvent).key === 'Enter' && (row === el || el.getAttribute('role') === 'link')
@@ -364,7 +365,7 @@ export function SearchPage({ initial }: { initial?: string }): ReactNode {
             {loading && online && <Spinner className="ml-2 h-5 w-5 self-center" />}
           </div>
           {error && online && !offlineOnly && <ErrorState message={error} />}
-          <div ref={resultsRef} onKeyDown={onResultsKey} onClickCapture={noteAction} onDoubleClickCapture={noteAction} onKeyDownCapture={noteAction}>
+          <div ref={resultsRef} onKeyDown={onResultsKey} onPointerDownCapture={(e) => (touched.current = e.pointerType === 'touch')} onClickCapture={noteAction} onDoubleClickCapture={noteAction} onKeyDownCapture={noteAction}>
             {view && filter !== 'youtube' && <Results results={view.data} hits={local ? null : hits} hitsError={!local && hitsError} filter={activeFilter} setFilter={setFilter} query={view.query} />}
             {ytAllowed && online && !offlineOnly && (filter === 'youtube' || filter === 'all') && ytQuery.length >= 2 && <YoutubeResults query={ytQuery} limit={filter === 'youtube' ? 25 : 8} />}
           </div>

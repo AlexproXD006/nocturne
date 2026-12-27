@@ -97,6 +97,7 @@ async def change_settings(body: SettingsBody, account: dict = Depends(require_us
 
 @router.put("/me/social/private")
 async def private_session(body: OnBody, account: dict = Depends(require_user)):
+    _limit("private-session", account["id"], 60)
     return await _run(social.set_private, account["id"], body.on)
 
 

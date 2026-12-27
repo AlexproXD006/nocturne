@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react'
 import { ArrowDownToLine, Check, GripVertical, ListEnd, MoreHorizontal, Pause, Play } from 'lucide-react'
 import type { Track } from '../api/types'
 import type { QueueContext } from '../player/queue'
@@ -48,7 +48,8 @@ export function Equalizer({ paused }: { paused?: boolean }): ReactNode {
   )
 }
 
-function ArtistLinks({ track }: { track: Track }): ReactNode {
+/** Under a finger they are too small to aim at, and the row plays wherever it is touched: the menu has the way to the artist. */
+function ArtistLinks({ track, touched }: { track: Track; touched: RefObject<boolean> }): ReactNode {
   const go = useNav((s) => s.go)
   return (
     <>
@@ -58,6 +59,7 @@ function ArtistLinks({ track }: { track: Track }): ReactNode {
           <button
             type="button"
             onClick={(e) => {
+              if (touched.current && e.detail > 0) return // with the keyboard there is no detail
               e.stopPropagation()
               go({ name: 'artist', id: a.id })
             }}
@@ -105,7 +107,6 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
   const { menu, open, close } = useMenu()
   const go = useNav((s) => s.go)
   const toast = useUi((s) => s.toast)
-  const toggle = playback.toggle
   const avail = useAvailability(track.id)
   const liked = useLikes((s) => s.overrides[track.id] ?? track.liked === true)
   const unavailable = avail === 'unavailable'
@@ -122,9 +123,10 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
   }
   const swipe = useSwipeRight(() => quickQueue(), !selecting && !unavailable)
 
+  /** The song that is on starts again: to go on where it was there is the player bar. */
   const activate = (): void => {
     if (unavailable && !isCurrent) return toast(tr('offline.unavailable', { title: track.title }))
-    if (isCurrent) toggle()
+    if (isCurrent) playback.restart()
     else onPlay(index)
   }
   const pick = (shift: boolean): void => onSelect?.(index, shift)
@@ -163,9 +165,9 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
       onPointerDown={
         onLongPress
           ? (e) => {
+              touched.current = e.pointerType === 'touch'
               swipe.down(e)
               if (e.pointerType !== 'mouse') warmSoon(80)
-              touched.current = e.pointerType === 'touch'
               swallowClick.current = false
               if (e.pointerType !== 'touch' || selecting) return
               cancelPress()
@@ -180,6 +182,7 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
               }
             }
           : (e) => {
+              touched.current = e.pointerType === 'touch'
               swipe.down(e)
               if (e.pointerType !== 'mouse') warmSoon(80)
             }
@@ -231,7 +234,7 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
           dnd.end()
         })
       }
-      onDoubleClick={selecting ? undefined : activate}
+      onDoubleClick={selecting ? undefined : (e) => !touched.current && !(e.target as Element).closest('button') && activate()}
       onClick={(e) => {
         if (swallowClick.current) {
           swallowClick.current = false
@@ -241,14 +244,15 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
           pick(e.shiftKey)
           return
         }
-        // Single tap plays on touch screens; desktop uses double-click like other players.
-        if ((e.nativeEvent as PointerEvent).pointerType === 'touch') activate()
+        // Single tap plays on touch screens; desktop uses double-click like other players. What was pressed says which:
+        // the click of a tap says 'mouse' in WebKit (bug 282988), or nothing. A second tap in a row is not a pause.
+        if (e.detail < 2 && (touched.current || (e.nativeEvent as PointerEvent).pointerType === 'touch')) activate()
       }}
       onKeyDown={(e) => {
         if (selecting && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
           pick(e.shiftKey)
-        } else if (e.key === 'Enter') activate()
+        } else if (e.key === 'Enter' && e.target === e.currentTarget) activate()
       }}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -298,7 +302,9 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
               aria-label={isCurrent && isPlaying ? tr('tl.pauseTrack', { title: track.title }) : tr('tl.playTrack', { title: track.title })}
               onClick={(e) => {
                 e.stopPropagation()
-                activate()
+                if (e.detail > 1) return
+                if (isCurrent && isPlaying) playback.pause()
+                else activate()
               }}
               className={cx('absolute inset-0 hidden items-center justify-center rounded-[10px] group-hover:flex', showArt ? 'bg-black/60 text-white' : 'text-fg')}
             >
@@ -317,7 +323,7 @@ const TrackRow = memo(function TrackRow({ track, index, number, showArt, showAlb
           {track.explicit && (
             <span className="mr-1.5 inline-flex h-4 items-center rounded-[4px] bg-white/15 px-1 text-[10px] font-bold text-fg/80">E</span>
           )}
-          <ArtistLinks track={track} />
+          <ArtistLinks track={track} touched={touched} />
         </p>
       </div>
 

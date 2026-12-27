@@ -1,3 +1,4 @@
+import { currentItem } from './queue'
 import type { StoreApi } from 'zustand'
 import { CONNECT_MAX_TRACK_IDS, type ConnectContext, type Track } from '../api/types'
 import type { PlayerState } from '../store/player'
@@ -20,6 +21,8 @@ export interface Playback {
   addToQueue(tracks: Track[]): (() => void) | null
   addNext(tracks: Track[]): void
   toggle(): void
+  /** The song that is on, from the beginning. */
+  restart(): void
   play(): void
   pause(): void
   next(): void
@@ -31,6 +34,8 @@ export interface Playback {
   toggleMute(): void
   /** Current position (remote: interpolated). */
   position(): number
+  /** Length of the song that is on, in seconds (0: not known yet). */
+  duration(): number
   volume(): number
   shuffle(): boolean
   /** Something is loaded (remote track, or a non-empty local queue). */
@@ -115,6 +120,15 @@ export function createPlayback({ player, connect }: PlaybackDeps): Playback {
       void c().remoteCommand(playing ? 'pause' : 'play', undefined, { status: playing ? 'paused' : 'playing' })
     },
 
+    restart() {
+      const item = remote() ? null : currentItem(p().queue)
+      // Still loading, maybe to go on from the middle: it is loaded again.
+      if (item && p().status === 'loading') return void p().playItem(item.uid)
+      api.seek(0)
+      const status = remote() ? c().remote!.state.status : p().status
+      if (!ACTIVE.has(status ?? '')) api.play()
+    },
+
     play() {
       if (!remote()) return p().play()
       void c().remoteCommand('play', undefined, { status: 'playing' })
@@ -165,6 +179,11 @@ export function createPlayback({ player, connect }: PlaybackDeps): Playback {
 
     position() {
       return remote() ? c().remotePosition() : p().position
+    },
+
+    duration() {
+      const state = remote() ? c().remote!.state : null
+      return (state ? state.duration || state.track?.duration : p().duration) || 0
     },
 
     volume() {

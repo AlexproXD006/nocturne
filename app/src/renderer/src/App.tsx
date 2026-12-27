@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { RotateCw, X } from 'lucide-react'
 import { t, useT } from './i18n'
-import { api, useConnectivity, useSession } from './services'
+import { api, platform, useConnectivity, useSession } from './services'
 import { describeError } from './api/errors'
 import { takeSharedToken } from './lib/sharedLink'
 import { usePulseLoader } from './hooks/usePulse'
@@ -16,6 +16,7 @@ import { usePalette } from './hooks/useAccent'
 import { useAdaptiveRoot } from './hooks/useAdaptive'
 import { FALLBACK_ACCENT, paletteAccent, type Rgb } from './lib/color'
 import { useMediaSession } from './hooks/useMediaSession'
+import { useOverlay } from './hooks/useOverlay'
 import { useShortcuts } from './hooks/useShortcuts'
 import { useTheme } from './hooks/useTheme'
 import { useClearGlass } from './hooks/useClearGlass'
@@ -38,6 +39,8 @@ import { CrashReportPrompt } from './components/CrashReportPrompt'
 import { AdaptiveBackdrop } from './components/AdaptiveBackdrop'
 import { ClearBackdrop } from './components/ClearBackdrop'
 import { Logo, MobileNav, Sidebar, TitleBar, Toasts } from './components/Shell'
+import { ShortcutsHost } from './components/Shortcuts'
+import { NativeBars } from './components/NativeBars'
 import { AlbumPage } from './pages/Album'
 import { ArtistPage } from './pages/Artist'
 import { ArtistSongsPage, GenrePage } from './pages/Songs'
@@ -274,14 +277,16 @@ function SignedInShell(): ReactNode {
         <SidePanel />
       </div>
       <PlayerBar />
-      <div className="md:hidden">
+      <div className="web-bars md:hidden">
         <MiniPlayer />
         <MobileNav />
       </div>
+      {platform.nativeGlass && <NativeBars />}
       {fullscreen && <FullscreenPlayer />}
       <DevicesSheet />
       <PlaylistPickerHost />
       <SongShareHost />
+      <ShortcutsHost />
       <SendSongHost />
       <StemsHost />
       <LyricsEditorHost />
@@ -311,6 +316,7 @@ export function App(): ReactNode {
   // Offline, or with the session ended, nothing can be changed: never lock the downloads behind it.
   const mustChange = useSession((s) => s.session?.user.mustChangePassword === true) && online
   const signInOpen = status === 'signedIn' && ended !== null && loginOpen
+  useOverlay(() => useSession.getState().closeLogin(), signInOpen)
 
   useTheme()
   useClearGlass()

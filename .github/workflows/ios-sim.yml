@@ -1,0 +1,148 @@
+name: ios-sim
+
+# Uses the app in an iPhone simulator, against the server of this repository (see app/ios/sim/README.md).
+# Every check comes out as an annotation. Publishes nothing. Independent of ios.yml.
+
+on:
+  push:
+    branches: [prueba-ios]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-sim-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+
+jobs:
+  simulator:
+    name: App in an iPhone simulator
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            server/requirements.txt
+            server/requirements-dev.txt
+      - run: npm ci
+      - run: npm run build:web
+      - run: npx cap sync ios
+      - name: Prepare the copy that gets built (probe, plain http)
+        run: python ios/sim/sim.py prepare ios/App/App
+      - name: Choose the iPhone
+        run: |
+          xcodebuild -version
+          mkdir -p "$RUNNER_TEMP/sim"
+          if ! id=$(python ios/sim/sim.py device 2> "$RUNNER_TEMP/sim/device.txt"); then
+            echo "::error title=Simulator::$(tail -1 "$RUNNER_TEMP/sim/device.txt")"
+            exit 1
+          fi
+          echo "::notice title=Simulator::$(cat "$RUNNER_TEMP/sim/device.txt"), $(xcodebuild -version | head -1)"
+          echo "IPHONE=$id" >> "$GITHUB_ENV"
+      # The builds go first: a mistake in the Swift code shows up before anything else is set up.
+      - name: Build the app
+        run: |
+          ios/sim/xcodebuild.sh "$RUNNER_TEMP/sim/build-app.log" build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -destination "id=$IPHONE" \
+            -derivedDataPath "$RUNNER_TEMP/app" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+      - name: Build the test
+        run: |
+          ios/sim/xcodebuild.sh "$RUNNER_TEMP/sim/build-test.log" build-for-testing \
+            -project ios/sim/SimTests.xcodeproj \
+            -scheme SimTests \
+            -destination "id=$IPHONE" \
+            -derivedDataPath "$RUNNER_TEMP/test"
+      # Without any output the song might never advance. A virtual one is enough; the tool is only used here.
+      - name: Sound output
+        continue-on-error: true
+        run: |
+          if ! system_profiler SPAudioDataType | grep -q "Output Channels"; then
+            brew install --cask blackhole-2ch
+            sudo killall coreaudiod || true
+            sleep 5
+          fi
+          system_profiler SPAudioDataType
+          if system_profiler SPAudioDataType | grep -q "Output Channels"; then
+            echo "::notice title=Sound output::there is one"
+          else
+            echo "::warning title=Sound output::there is none, so the checks of the song may fail because of it"
+          fi
+      - name: Start the server with three songs
+        working-directory: server/backend
+        env:
+          NOCTURNE_PUBLIC_URL: http://127.0.0.1:8000
+          NOCTURNE_ADMIN_USER: tester
+          NOCTURNE_ADMIN_PASS: simulatoronly
+          NOCTURNE_RELEASES_REPO: ''
+          NOCTURNE_CATALOG_ONLINE: '0'
+          NOCTURNE_SOUND_ANALYSIS: '0'
+        run: |
+          pip install -q -r ../requirements-dev.txt
+          export MUSIC_DIR="$RUNNER_TEMP/music"
+          NOCTURNE_JWT_SECRET=$(openssl rand -hex 32)
+          NOCTURNE_MEDIA_SECRET=$(openssl rand -hex 32)
+          export NOCTURNE_JWT_SECRET NOCTURNE_MEDIA_SECRET
+          python ../../app/ios/sim/sim.py songs "$MUSIC_DIR"
+          nohup python -m uvicorn main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/sim/server.log" 2>&1 &
+          nohup python ../../app/ios/sim/sim.py listen "$RUNNER_TEMP/sim" > "$RUNNER_TEMP/sim/listen.log" 2>&1 &
+          for address in http://127.0.0.1:8000/v1/info http://127.0.0.1:8099/state; do
+            if ! curl -fsS -o /dev/null --retry 60 --retry-delay 2 --retry-connrefused "$address"; then
+              echo "::error title=Server::$address does not answer: $(tail -1 "$RUNNER_TEMP/sim/server.log")"
+              exit 1
+            fi
+          done
+      - name: Start the iPhone and install the app
+        run: |
+          xcrun simctl boot "$IPHONE"
+          xcrun simctl bootstatus "$IPHONE"
+          # The keyboard explains itself the first time, over the form.
+          xcrun simctl spawn "$IPHONE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          built="$RUNNER_TEMP/app/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl install "$IPHONE" "$built"
+          echo "APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$built/Info.plist")" >> "$GITHUB_ENV"
+      - name: Use the app
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          TEST_RUNNER_SERVER: http://127.0.0.1:8000
+          TEST_RUNNER_USERNAME: tester
+          TEST_RUNNER_PASSWORD: simulatoronly
+        run: |
+          export TEST_RUNNER_APP_ID="$APP_ID"
+          ios/sim/xcodebuild.sh "$RUNNER_TEMP/sim/test.log" test-without-building \
+            -project ios/sim/SimTests.xcodeproj \
+            -scheme SimTests \
+            -destination "id=$IPHONE" \
+            -derivedDataPath "$RUNNER_TEMP/test" \
+            -resultBundlePath "$RUNNER_TEMP/sim/SimTests.xcresult"
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: python3 ios/sim/sim.py report "$RUNNER_TEMP/sim"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-sim
+          path: ${{ runner.temp }}/sim
+          if-no-files-found: ignore
+          retention-days: 14

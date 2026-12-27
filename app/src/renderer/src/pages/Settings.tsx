@@ -15,10 +15,11 @@ import { ExternalLink, cx } from '../components/common'
 import { Logo } from '../components/Shell'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Page, PageTitle } from './Page'
+import { ShortcutList } from '../components/Shortcuts'
 import { SpotifySettings, useSpotifyImportEnabled } from '../components/Spotify'
 import { ListenBrainzSettings, useListenBrainzEnabled } from '../components/ListenBrainz'
 import { OtherAppsSettings, useOtherAppsEnabled } from '../components/OtherApps'
-import { inIosBrowser } from '../lib/ios'
+import { onIos } from '../lib/ios'
 import { isPrerelease } from '../lib/version'
 import { Row, Segmented, Toggle } from './SettingsControls'
 import { AdaptiveSettingsPanel } from './AdaptiveSettings'
@@ -140,25 +141,6 @@ function AccentPicker({ value, onChange }: { value: AccentId; onChange: (id: Acc
   )
 }
 
-const SHORTCUTS: [MessageKey | string, MessageKey][] = [
-  ['sc.space', 'sc.playPause'],
-  ['← / →', 'sc.seek'],
-  ['Shift + ← / →', 'sc.prevNext'],
-  ['↑ / ↓', 'sc.volume'],
-  ['M', 'sc.mute'],
-  ['L', 'sc.lyrics'],
-  ['Q', 'sc.queue'],
-  ['F', 'sc.fullscreen'],
-  ['S', 'sc.shuffle'],
-  ['R', 'sc.repeat'],
-  ['sc.searchKeys', 'sc.search'],
-  ['Esc', 'sc.esc']
-]
-
-function Kbd({ children }: { children: string }): ReactNode {
-  return <kbd className="rounded-md border border-line bg-white/[0.06] px-2 py-0.5 font-mono text-xs text-fg">{children}</kbd>
-}
-
 function SecurityStatus(): ReactNode {
   const tr = useT()
   const [state, setState] = useState<'checking' | 'secure' | 'weak'>('checking')
@@ -261,7 +243,7 @@ export function SettingsPage(): ReactNode {
         <SectionIndex sections={sections} />
       <div ref={sections} className="min-w-0">
         <Section title={tr('set.playback')}>
-          {sound && !inIosBrowser() && (
+          {sound && !onIos() && (
             <>
               <Row label={tr('set.levelling')} hint={tr('set.levellingHint')}>
                 <Toggle label={tr('set.levelling')} checked={levelling} onChange={(v) => update({ levelling: v })} />
@@ -271,7 +253,7 @@ export function SettingsPage(): ReactNode {
               </Row>
             </>
           )}
-          {!platform.nativePlayer && !inIosBrowser() && (
+          {!platform.nativePlayer && !onIos() && (
           <Row
             label={tr('set.crossfade')}
             htmlFor={fadeId}
@@ -447,16 +429,7 @@ export function SettingsPage(): ReactNode {
         </Section>
 
         <Section title={tr('set.shortcuts')}>
-          <dl className="grid grid-cols-1 gap-x-10 gap-y-2.5 sm:grid-cols-2">
-            {SHORTCUTS.map(([keys, action]) => (
-              <div key={keys} className="flex items-center justify-between gap-4 text-sm">
-                <dt className="text-fg-muted">{tr(action)}</dt>
-                <dd className="shrink-0">
-                  <Kbd>{keys.startsWith('sc.') ? tr(keys as MessageKey) : keys}</Kbd>
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <ShortcutList />
         </Section>
 
         {!platform.hostedOrigin && <UpdatesSection />}

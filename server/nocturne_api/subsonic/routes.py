@@ -29,6 +29,7 @@ from ..lyrics_translate import lines_from_payload
 from ..names import fold
 from ..routes_library import record_play, set_liked, _play_time
 from ..routes_playlists import _clean_description, _clean_ids, _clean_name, _load
+from ..social import public_name
 from . import online
 from .answer import SubsonicError, render
 from .auth import authenticate
@@ -457,7 +458,8 @@ def _playlist_songs(call: Call, playlist_id: str) -> list[str]:
 def _playlists_wire(call: Call, lib: Library, rows: list[tuple[dict, Optional[dict]]],
                     with_songs: bool = False) -> list[dict]:
     with connect() as conn:
-        usernames = {r["id"]: r["username"] for r in conn.execute("SELECT id, username FROM v1_accounts")}
+        names = {r["id"]: public_name(r) for r in conn.execute("SELECT id, username, display_name FROM v1_accounts")}
+    names[call.account["id"]] = call.account["username"]   # the login name is only for its owner
     shares = pl.share_tokens(r["id"] for r, _ in rows)
     filled = smart.track_ids(call.account["id"], [r for r, _ in rows if smart.is_smart(r["id"])])
     out = []
@@ -472,7 +474,7 @@ def _playlists_wire(call: Call, lib: Library, rows: list[tuple[dict, Optional[di
             "id": row["id"],
             "name": row.get("name") or "",
             "comment": (meta or {}).get("description"),
-            "owner": usernames.get(owner),
+            "owner": names.get(owner) or None,
             "public": editable and row["id"] in shares,
             "songCount": len(songs),
             "duration": sum(lib.rows[t]["duration"] or 0 for t in songs),

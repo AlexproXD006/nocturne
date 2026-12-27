@@ -60,20 +60,24 @@ const NAV: Section[] = [
 ]
 const FRIENDS_NAV: Section = { route: { name: 'friends' }, label: 'nav.friends', icon: Users }
 
-function useSections(): Section[] {
+export function useSections(): Section[] {
   return useSocial() ? [...NAV, FRIENDS_NAV] : NAV
 }
 
-function isActive(current: Route, target: Route): boolean {
+export function isActive(current: Route, target: Route): boolean {
   if (target.name === 'library') return ['library', 'liked', 'genre', 'downloads'].includes(current.name)
   if (target.name === 'friends') return ['friends', 'profile', 'privacy'].includes(current.name)
   return current.name === target.name
 }
 
 /** Requests to answer and songs not heard yet. */
+export function useWaitingCount(): number {
+  return waitingCount(useFriends().data)
+}
+
 function Waiting({ className }: { className?: string }): ReactNode {
   const t = useT()
-  const n = waitingCount(useFriends().data)
+  const n = useWaitingCount()
   if (n === 0) return null
   return (
     <span className={cx('flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-bold text-ink-950 tabular-nums', className)}>

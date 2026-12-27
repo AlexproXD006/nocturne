@@ -337,6 +337,20 @@ body,
   height: 100%;
 }
 
+/* The app on an iPhone: always the whole screen. Until the first scroll, 100% can leave out the bars of the system. */
+:root[data-app='ios'],
+:root[data-app='ios'] :is(body, #root) {
+  height: 100vh;
+}
+/* iOS zooms into a field with smaller letters, and stays there. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type='range'], [type='checkbox'], [type='radio']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 body {
   margin: 0;
   background: var(--color-ink-950);
