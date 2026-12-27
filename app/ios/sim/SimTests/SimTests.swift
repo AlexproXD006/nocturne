@@ -141,18 +141,19 @@ final class SimTests: XCTestCase {
     }
 
     private func checkTap() -> Bool {
-        // Found by its button: how WebKit groups the texts of a row is not to be relied on.
-        let more = page.buttons["More options for Tone Two"]
-        guard more.waitForExistence(timeout: 20) else {
-            Probe.keep(app.debugDescription, as: "elements-list")
-            return check("tap", false, "the song is not in the list; page «\(Probe.state()?.heading ?? "")», dialog «\(Probe.state()?.dialog ?? "")»")
+        guard let song = wait(20, until: { $0.songs.contains { $0.title == "Tone Two" } })?.songs.first(where: { $0.title == "Tone Two" }) else {
+            let state = Probe.state()
+            return check("tap", false, "the song is not in the list; page «\(state?.heading ?? "")», dialog «\(state?.dialog ?? "")», songs \(state?.songs.map(\.title) ?? [])")
         }
+        // The page says where it is. What the system sees of the page goes into the result: VoiceOver reads the same.
+        let seen = page.buttons["More options for Tone Two"].exists
+        if !seen { Probe.keep(app.debugDescription, as: "elements-list") }
         let before = Probe.state()?.touch.count ?? 0
-        touch(CGPoint(x: more.frame.minX - 100, y: more.frame.midY))
+        touch(CGPoint(x: song.x, y: song.y))
         let state = wait(20) { $0.title == "Tone Two" && $0.time > 1 }
         picture("8-playing")
         let taps = (Probe.state()?.touch.count ?? 0) - before
-        return check("tap", state != nil && taps == 1, state.map { "«\($0.title)» at \($0.time) s, \(taps) tap" } ?? "not playing 20 s later, \(taps) tap; now: \(Probe.state().map { "«\($0.title)» at \($0.time) s" } ?? "nothing")")
+        return check("tap", state != nil && taps == 1, state.map { "«\($0.title)» at \($0.time) s, \(taps) tap; the system \(seen ? "sees" : "does NOT see") its row" } ?? "not playing 20 s later, \(taps) tap; now: \(Probe.state().map { "«\($0.title)» at \($0.time) s" } ?? "nothing")")
     }
 
     private func checkPlayer() {

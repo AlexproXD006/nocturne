@@ -24,6 +24,14 @@
     return `server «${field('server')}», username «${field('username')}», password of ${field('password')?.length}, ${busy ? 'waiting' : 'idle'}, says «${says}»`
   }
 
+  /** The songs in sight and where to touch them: their title, away from the artist and the buttons. */
+  const songs = () =>
+    [...document.querySelectorAll('[role=row][data-index]')].slice(0, 9).map((row) => {
+      const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, (n) => (/^Tone /.test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()
+      const box = (text?.parentElement ?? row).getBoundingClientRect()
+      return { title: text?.data ?? '', x: box.left + Math.min(box.width / 2, 20), y: box.top + box.height / 2 }
+    })
+
   let last = 0
   function tell() {
     if (Date.now() - last < 400) return
@@ -44,6 +52,7 @@
       title: navigator.mediaSession?.metadata?.title ?? '',
       menu: Boolean(document.querySelector('[role=menu]')),
       dialog: document.querySelector('[role=dialog]')?.textContent.slice(0, 60) ?? '',
+      songs: songs(),
       touch,
       time: song ? song.currentTime : -1
     }
