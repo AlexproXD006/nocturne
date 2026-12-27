@@ -69,6 +69,7 @@ function ForgotPasswordDialog({ serverUrl, onClose }: { serverUrl: string; onClo
             autoComplete="username"
             spellCheck={false}
             autoCapitalize="none"
+            autoCorrect="off"
           />
           <p role="alert" className={cx('mt-2 min-h-5 text-sm text-[#ff9b9b]', !error && 'invisible')}>{error ?? '.'}</p>
         </form>
@@ -160,6 +161,7 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
               inputMode="url"
               spellCheck={false}
               autoCapitalize="none"
+              autoCorrect="off"
               required
             />
           </div>
@@ -178,6 +180,7 @@ export function Login({ onClose }: { onClose?: () => void } = {}): ReactNode {
               autoComplete="username"
               spellCheck={false}
               autoCapitalize="none"
+              autoCorrect="off"
               required
             />
           </div>

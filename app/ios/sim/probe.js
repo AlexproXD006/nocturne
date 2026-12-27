@@ -15,6 +15,15 @@
     true
   )
 
+  /** What the sign-in form holds and says; the account is a throwaway one. */
+  const form = () => {
+    const field = (id) => document.getElementById(id)?.value
+    if (field('username') === undefined) return ''
+    const busy = document.querySelector('form [type=submit]')?.disabled
+    const says = [...document.querySelectorAll('form [role=alert]')].map((e) => e.textContent).join(' ')
+    return `server «${field('server')}», username «${field('username')}», password of ${field('password')?.length}, ${busy ? 'waiting' : 'idle'}, says «${says}»`
+  }
+
   let last = 0
   function tell() {
     if (Date.now() - last < 400) return
@@ -23,6 +32,7 @@
     const song = [...media].find((m) => !m.paused && m.duration > 5)
     const state = {
       signedIn: Boolean(document.querySelector('.app-main')),
+      form: form(),
       heading: document.querySelector('.app-main h1')?.textContent ?? '',
       nativeBars: document.documentElement.dataset.bars === 'native',
       barsHeight: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bars')) || 0,

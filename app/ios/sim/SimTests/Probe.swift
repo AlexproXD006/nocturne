@@ -11,6 +11,8 @@ enum Probe {
             let y: Double
         }
         let signedIn: Bool
+        /// What the sign-in form holds and says; empty once inside.
+        let form: String
         let heading: String
         let nativeBars: Bool
         let barsHeight: Double

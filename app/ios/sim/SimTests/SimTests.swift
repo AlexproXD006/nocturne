@@ -42,7 +42,7 @@ final class SimTests: XCTestCase {
         }
         let state = wait(60) { $0.signedIn }
         picture("3-signed-in")
-        return check("sign-in", state != nil, state.map { "the page says «\($0.heading)»" } ?? "still in the form after 60 s")
+        return check("sign-in", state != nil, state.map { "the page says «\($0.heading)»" } ?? "still in the form after 60 s: \(Probe.state()?.form ?? "the page says nothing")")
     }
 
     private func checkZoom() {
