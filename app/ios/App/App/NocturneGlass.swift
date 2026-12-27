@@ -77,7 +77,7 @@ final class GlassBars: UIView, UITabBarDelegate {
     private let title = UILabel()
     private let subtitle = UILabel()
     private let toggle = UIButton(type: .system)
-    private let next = UIButton(type: .system)
+    private let skip = UIButton(type: .system)
     private var shownTabs: [String] = []
     private var coverAddress: String?
     private var coverTask: URLSessionDataTask?
@@ -107,17 +107,17 @@ final class GlassBars: UIView, UITabBarDelegate {
         names.spacing = 1
         names.isAccessibilityElement = true
         names.accessibilityTraits = .button
-        for button in [toggle, next] {
+        for button in [toggle, skip] {
             button.tintColor = .label
             button.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold), forImageIn: .normal)
             button.widthAnchor.constraint(equalToConstant: 44).isActive = true
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true
         }
-        next.setImage(UIImage(systemName: "forward.fill"), for: .normal)
+        skip.setImage(UIImage(systemName: "forward.fill"), for: .normal)
         toggle.addAction(UIAction { [weak self] _ in self?.send?("player", ["action": "toggle"]) }, for: .touchUpInside)
-        next.addAction(UIAction { [weak self] _ in self?.send?("player", ["action": "next"]) }, for: .touchUpInside)
+        skip.addAction(UIAction { [weak self] _ in self?.send?("player", ["action": "next"]) }, for: .touchUpInside)
 
-        let line = UIStackView(arrangedSubviews: [cover, names, toggle, next])
+        let line = UIStackView(arrangedSubviews: [cover, names, toggle, skip])
         line.alignment = .center
         line.spacing = 10
         line.setCustomSpacing(0, after: toggle)
@@ -220,7 +220,7 @@ final class GlassBars: UIView, UITabBarDelegate {
         let playing = (song["playing"] as? Bool) ?? false
         toggle.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill"), for: .normal)
         toggle.accessibilityLabel = song["toggleLabel"] as? String
-        next.accessibilityLabel = song["nextLabel"] as? String
+        skip.accessibilityLabel = song["nextLabel"] as? String
         showCover(song["cover"] as? String)
     }
 

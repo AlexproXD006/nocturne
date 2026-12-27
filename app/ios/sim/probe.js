@@ -15,6 +15,23 @@
     true
   )
 
+  /** What the sign-in form holds and says; the account is a throwaway one. */
+  const form = () => {
+    const field = (id) => document.getElementById(id)?.value
+    if (field('username') === undefined) return ''
+    const busy = document.querySelector('form [type=submit]')?.disabled
+    const says = [...document.querySelectorAll('form [role=alert]')].map((e) => e.textContent).join(' ')
+    return `server «${field('server')}», username «${field('username')}», password of ${field('password')?.length}, ${busy ? 'waiting' : 'idle'}, says «${says}»`
+  }
+
+  /** The songs in sight and where to touch them: their title, away from the artist and the buttons. */
+  const songs = () =>
+    [...document.querySelectorAll('[role=row][data-index]')].slice(0, 9).map((row) => {
+      const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, (n) => (/^Tone /.test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)).nextNode()
+      const box = (text?.parentElement ?? row).getBoundingClientRect()
+      return { title: text?.data ?? '', x: box.left + Math.min(box.width / 2, 20), y: box.top + box.height / 2 }
+    })
+
   let last = 0
   function tell() {
     if (Date.now() - last < 400) return
@@ -23,6 +40,7 @@
     const song = [...media].find((m) => !m.paused && m.duration > 5)
     const state = {
       signedIn: Boolean(document.querySelector('.app-main')),
+      form: form(),
       heading: document.querySelector('.app-main h1')?.textContent ?? '',
       nativeBars: document.documentElement.dataset.bars === 'native',
       barsHeight: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bars')) || 0,
@@ -33,6 +51,8 @@
       hidden: document.hidden,
       title: navigator.mediaSession?.metadata?.title ?? '',
       menu: Boolean(document.querySelector('[role=menu]')),
+      dialog: document.querySelector('[role=dialog]')?.textContent.slice(0, 60) ?? '',
+      songs: songs(),
       touch,
       time: song ? song.currentTime : -1
     }

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 're
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useOverlay } from '../hooks/useOverlay'
+import { onIos } from '../lib/ios'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -45,7 +46,8 @@ export function Modal({ title, description, onClose, children, footer, dismissib
     const previous = document.activeElement as HTMLElement | null
     const root = ref.current
     const target = initialRef.current?.() ?? root?.querySelector<HTMLElement>('[data-autofocus]') ?? focusables(root)[0] ?? root
-    target?.focus()
+    // On an iPhone the keyboard would come up by itself and cover the dialog: it waits until the field is touched.
+    ;(onIos() && target?.matches('input, textarea') ? root : target)?.focus()
     return () => {
       if (previous && document.contains(previous)) previous.focus()
     }

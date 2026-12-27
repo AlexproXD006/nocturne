@@ -37,6 +37,7 @@ CHECKS = {
     "bar": "The native tab bar is there and changes the page",
     "sides": "Touches beside the tab bar reach the page",
     "menu": "An option of the menu of a song does not play it",
+    "dialog": "A dialog stays above the keyboard and closes",
     "tap": "One tap on a song plays it",
     "player": "The native small player shows the song",
     "locked": "The song goes on with the screen locked",
@@ -160,6 +161,10 @@ def report(out: Path) -> int:
         row = done.get(name, {"ok": False, "detail": "never ran: the test stopped before"})
         failed += not row["ok"]
         print(f"::{'notice' if row['ok'] else 'error'} title={escape(title)}::{'yes' if row['ok'] else 'NO'}. {escape(row['detail'])}")
+    log = out / "server.log"
+    if failed and log.exists():
+        lines = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+        print(f"::notice title=Last words of the server::{escape(chr(10).join(lines[-8:]))}")
     return 1 if failed else 0
 
 

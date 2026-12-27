@@ -33,4 +33,22 @@ describe('keepPageInPlace', () => {
     vi.advanceTimersByTime(500)
     expect(scrollTo).not.toHaveBeenCalled()
   })
+
+  it('keeps the page still while typing in a dialog, which goes above the keyboard', () => {
+    stop()
+    const view = Object.assign(new EventTarget(), { height: 800, scale: 1 })
+    vi.stubGlobal('visualViewport', view)
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800)
+    document.body.innerHTML = '<div class="g-scrim"><input id="a"></div>'
+    stop = keepPageInPlace()
+    field('a').focus()
+    view.height = 464
+    view.dispatchEvent(new Event('resize'))
+    expect(document.documentElement.style.getPropertyValue('--keyboard')).toBe('336px')
+    vi.advanceTimersByTime(500)
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0)
+    view.height = 800
+    view.dispatchEvent(new Event('resize'))
+    expect(document.documentElement.style.getPropertyValue('--keyboard')).toBe('0px')
+  })
 })

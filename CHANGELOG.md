@@ -4,7 +4,7 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 
 ## 2.0.0 — 2026-12-27
 
-**Nuevo diseño, amigos y app de Windows renovada** · web, android, windows, linux
+**Nuevo diseño, amigos y app de Windows renovada** · web, android, windows, linux, ios
 
 ### Novedades
 
@@ -16,12 +16,16 @@ Historial de versiones de Nocturne. Las versiones `-beta` se publican en el cana
 - Tema nuevo Glass27, con efecto de cristal
 - Gestos: desliza una canción a la derecha para ponerla en la cola; en la portada del reproductor, a los lados para cambiar de canción y hacia abajo para cerrar
 - Atajos nuevos: 0 a 9 para saltar dentro de la canción, G me gusta, A añadir a una lista, D dispositivos, Alt + ← / → para volver o avanzar de página, Ctrl + , para Ajustes y ? para verlos todos
+- iPhone y iPad (iOS 26 o posterior): barra de abajo y mini reproductor del sistema, con Liquid Glass
 - Listas de canciones: ritmo y energía de cada una en pantallas anchas, y ordenar la biblioteca por energía
 - Tocar la canción que ya está sonando la empieza desde el principio. Para pausar, usa el reproductor
+- La app de iPhone y iPad ya no tiene mismo volumen, mezcla automática ni fundido entre canciones: era necesario para que la música siga con la pantalla bloqueada
 - Al borrar una cuenta se borran también su historial, sus me gusta y sus accesos. Sus listas se conservan, sin enlace público
 
 ### Correcciones
 
+- iPhone y iPad: la música sigue con la pantalla bloqueada, con botones de anterior y siguiente. Con el ecualizador activado todavía puede callarse
+- iPhone y iPad: la canción empieza con un solo toque, la pantalla ya no se queda ampliada o movida después de escribir, y el teclado no tapa las ventanas
 - Android: con la música sonando y la app cerrada, tus otros dispositivos siguen viendo qué suena y controlándolo, y lo que añaden a la cola ya no se pierde
 - Ordenador: la barra espaciadora siempre pausa o continúa la canción, en vez de pulsar el último botón
 - Las portadas de la cola ya no desaparecen al cabo de unos días

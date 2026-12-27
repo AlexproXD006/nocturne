@@ -342,6 +342,13 @@ body,
 :root[data-app='ios'] :is(body, #root) {
   height: 100vh;
 }
+/* Dialogs sit above the keyboard, which covers the page without making it smaller (lib/ios.ts). */
+:root[data-app='ios'] .g-scrim.fixed {
+  padding-bottom: var(--keyboard, 0px);
+}
+:root[data-app='ios'] .g-scrim.fixed > [role='dialog'] {
+  max-height: calc(92dvh - var(--keyboard, 0px));
+}
 /* iOS zooms into a field with smaller letters, and stays there. */
 @supports (-webkit-touch-callout: none) {
   input:not([type='range'], [type='checkbox'], [type='radio']),

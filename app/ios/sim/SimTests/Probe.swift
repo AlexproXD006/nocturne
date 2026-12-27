@@ -10,7 +10,14 @@ enum Probe {
             let x: Double
             let y: Double
         }
+        struct Song: Decodable {
+            let title: String
+            let x: Double
+            let y: Double
+        }
         let signedIn: Bool
+        /// What the sign-in form holds and says; empty once inside.
+        let form: String
         let heading: String
         let nativeBars: Bool
         let barsHeight: Double
@@ -20,6 +27,9 @@ enum Probe {
         let top: Double
         let hidden: Bool
         let menu: Bool
+        /// How the open dialog begins; empty when there is none.
+        let dialog: String
+        let songs: [Song]
         let touch: Touch
         let title: String
         /// Of the song that is playing; -1 when none is.

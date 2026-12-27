@@ -42,7 +42,7 @@ final class SimTests: XCTestCase {
         }
         let state = wait(60) { $0.signedIn }
         picture("3-signed-in")
-        return check("sign-in", state != nil, state.map { "the page says «\($0.heading)»" } ?? "still in the form after 60 s")
+        return check("sign-in", state != nil, state.map { "the page says «\($0.heading)»" } ?? "still in the form after 60 s: \(Probe.state()?.form ?? "the page says nothing")")
     }
 
     private func checkZoom() {
@@ -111,20 +111,49 @@ final class SimTests: XCTestCase {
         let played = wait(5) { $0.time > 0 }
         picture("7-after-menu")
         check("menu", played == nil, played.map { "«\($0.title)» started to play" } ?? "nothing plays 5 s later")
+        checkDialog()
+    }
+
+    /// The option of before opened one, with a field to search. The keyboard only comes up when the field is touched.
+    private func checkDialog() {
+        let field = page.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", "Search your playlists", "Search your playlists")).firstMatch
         let close = page.buttons["Close dialog"]
-        if close.waitForExistence(timeout: 5) { touch(close) }
+        guard field.waitForExistence(timeout: 5), close.exists else {
+            Probe.keep(app.debugDescription, as: "elements-dialog")
+            check("dialog", false, "it did not open, or has no way out; dialog «\(Probe.state()?.dialog ?? "")»")
+            return
+        }
+        let quiet = !app.keyboards.firstMatch.exists
+        touch(field)
+        let keyboard = app.keyboards.firstMatch
+        let came = keyboard.waitForExistence(timeout: 10)
+        pause(1.5)
+        picture("7-dialog-keyboard")
+        let end = field.frame.maxY
+        let top = came ? keyboard.frame.minY : 0
+        let above = !came || end <= top + 1
+        let onScreen = close.frame.minY >= 0
+        let moved = Probe.state()?.top ?? -1
+        touch(close)
+        let closed = wait(8) { $0.dialog.isEmpty } != nil
         pause(1)
+        check("dialog", quiet && above && onScreen && closed, "keyboard \(quiet ? "waited" : "came by itself"), \(came ? "from \(top)" : "never seen"); field to \(end), page moved \(moved), \(closed ? "closed" : "still open")")
     }
 
     private func checkTap() -> Bool {
-        let song = page.staticTexts["Tone Two"].firstMatch
-        guard song.waitForExistence(timeout: 20) else { return check("tap", false, "the song is not in the list") }
+        guard let song = wait(20, until: { $0.songs.contains { $0.title == "Tone Two" } })?.songs.first(where: { $0.title == "Tone Two" }) else {
+            let state = Probe.state()
+            return check("tap", false, "the song is not in the list; page «\(state?.heading ?? "")», dialog «\(state?.dialog ?? "")», songs \(state?.songs.map(\.title) ?? [])")
+        }
+        // The page says where it is. What the system sees of the page goes into the result: VoiceOver reads the same.
+        let seen = page.buttons["More options for Tone Two"].exists
+        if !seen { Probe.keep(app.debugDescription, as: "elements-list") }
         let before = Probe.state()?.touch.count ?? 0
-        touch(song)
+        touch(CGPoint(x: song.x, y: song.y))
         let state = wait(20) { $0.title == "Tone Two" && $0.time > 1 }
         picture("8-playing")
         let taps = (Probe.state()?.touch.count ?? 0) - before
-        return check("tap", state != nil && taps == 1, state.map { "«\($0.title)» at \($0.time) s, \(taps) tap" } ?? "not playing 20 s later, \(taps) tap; now: \(Probe.state().map { "«\($0.title)» at \($0.time) s" } ?? "nothing")")
+        return check("tap", state != nil && taps == 1, state.map { "«\($0.title)» at \($0.time) s, \(taps) tap; the system \(seen ? "sees" : "does NOT see") its row" } ?? "not playing 20 s later, \(taps) tap; now: \(Probe.state().map { "«\($0.title)» at \($0.time) s" } ?? "nothing")")
     }
 
     private func checkPlayer() {

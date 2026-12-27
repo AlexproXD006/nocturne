@@ -2,11 +2,13 @@ name: ios
 
 # Builds an UNSIGNED iOS .ipa (for sideloading with AltStore / SideStore / Sideloadly, which
 # re-sign it with the user's own Apple ID) on a macOS runner (free for public repos), plus the
-# AltStore source JSON. On a version tag the files are attached to the GitHub Release.
+# AltStore source JSON. On a version tag the files are attached to the GitHub Release; a push to the branch
+# ios-publish attaches them to the release of the version in app/package.json (when there was no Mac for the tag).
 # Independent of ci.yml / apps.yml.
 
 on:
   push:
+    branches: [ios-publish]
     tags: ['v*']
   workflow_dispatch:
 
@@ -26,6 +28,8 @@ jobs:
     name: Unsigned iOS .ipa
     runs-on: macos-latest
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.archive.outputs.version }}
     defaults:
       run:
         working-directory: app
@@ -118,7 +122,7 @@ jobs:
 
   release:
     name: Attach to GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/ios-publish'
     needs: [ipa]
     runs-on: ubuntu-latest
     permissions:
@@ -133,7 +137,8 @@ jobs:
       # just adds these assets when it already exists.
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.ipa.outputs.version }}
           files: artifacts/*
           # vX.Y.Z-beta.N tags are pre-releases (beta channel), never "Latest".
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.ipa.outputs.version, '-') }}
           fail_on_unmatched_files: true
