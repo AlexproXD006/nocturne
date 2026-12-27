@@ -43,6 +43,7 @@
       hidden: document.hidden,
       title: navigator.mediaSession?.metadata?.title ?? '',
       menu: Boolean(document.querySelector('[role=menu]')),
+      dialog: document.querySelector('[role=dialog]')?.textContent.slice(0, 60) ?? '',
       touch,
       time: song ? song.currentTime : -1
     }

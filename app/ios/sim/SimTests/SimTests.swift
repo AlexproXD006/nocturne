@@ -113,14 +113,23 @@ final class SimTests: XCTestCase {
         check("menu", played == nil, played.map { "«\($0.title)» started to play" } ?? "nothing plays 5 s later")
         let close = page.buttons["Close dialog"]
         if close.waitForExistence(timeout: 5) { touch(close) }
-        pause(1)
+        if wait(5, until: { $0.dialog.isEmpty }) == nil {
+            // What comes next needs it closed, and it is not what this check is about.
+            Probe.keep(app.debugDescription, as: "elements-dialog")
+            app.typeText(XCUIKeyboardKey.escape.rawValue)
+            pause(1)
+        }
     }
 
     private func checkTap() -> Bool {
-        let song = page.staticTexts["Tone Two"].firstMatch
-        guard song.waitForExistence(timeout: 20) else { return check("tap", false, "the song is not in the list") }
+        // Found by its button: how WebKit groups the texts of a row is not to be relied on.
+        let more = page.buttons["More options for Tone Two"]
+        guard more.waitForExistence(timeout: 20) else {
+            Probe.keep(app.debugDescription, as: "elements-list")
+            return check("tap", false, "the song is not in the list; page «\(Probe.state()?.heading ?? "")», dialog «\(Probe.state()?.dialog ?? "")»")
+        }
         let before = Probe.state()?.touch.count ?? 0
-        touch(song)
+        touch(CGPoint(x: more.frame.minX - 100, y: more.frame.midY))
         let state = wait(20) { $0.title == "Tone Two" && $0.time > 1 }
         picture("8-playing")
         let taps = (Probe.state()?.touch.count ?? 0) - before

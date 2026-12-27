@@ -22,6 +22,8 @@ enum Probe {
         let top: Double
         let hidden: Bool
         let menu: Bool
+        /// How the open dialog begins; empty when there is none.
+        let dialog: String
         let touch: Touch
         let title: String
         /// Of the song that is playing; -1 when none is.
