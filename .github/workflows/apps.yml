@@ -6,7 +6,7 @@ name: apps
 
 on:
   push:
-    branches: [main]
+    branches: [main, prueba-windows]
     tags: ['v*']
     paths:
       - 'app/**'
@@ -74,6 +74,7 @@ jobs:
 
   linux:
     name: Desktop (Linux)
+    if: github.ref_name != 'prueba-windows'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -100,6 +101,7 @@ jobs:
 
   android:
     name: Android APK
+    if: github.ref_name != 'prueba-windows'
     # Pinned: ubuntu-latest moved to Ubuntu 26, where android-actions/setup-android@v3
     # fails. 24.04 ships the Android SDK + cmdline-tools preinstalled.
     runs-on: ubuntu-24.04
