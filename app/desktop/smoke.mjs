@@ -24,10 +24,21 @@ const until = async (what, test, ms = 60_000) => {
   throw new Error(`Gave up waiting: ${what}`)
 }
 let failed = 0
+const results = []
 const check = (name, ok, got) => {
   if (!ok) failed++
   console.log(ok ? '✓' : '✗', name, ok ? '' : JSON.stringify(got))
+  results.push(`${ok ? '✓' : '✗'} ${name}${ok ? '' : ` ${JSON.stringify(got)}`}`)
 }
+// As an annotation of the run too, which can be read without signing in to GitHub.
+process.on('exit', (code) => {
+  const text = [...results, code ? 'FAILED' : 'ALL GOOD'].join('\n')
+  console.log(`::${code ? 'error' : 'notice'} title=Windows smoke test::${text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`)
+})
+process.on('uncaughtException', (e) => {
+  results.push(`✗ ${e.stack}`)
+  process.exit(1)
+})
 const powershell = (script) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim()
 const running = () => powershell('(Get-Process Nocturne -ErrorAction SilentlyContinue | Measure-Object).Count') !== '0'
 const stop = () => powershell('Get-Process Nocturne -ErrorAction SilentlyContinue | Stop-Process -Force')
