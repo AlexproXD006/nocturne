@@ -142,7 +142,7 @@ def analyze_track_mood(track_id: str) -> dict[str, Any]:
     with db.connect() as conn:
         conn.execute(
             """
-            UPDATE tracks SET 
+            UPDATE main.tracks SET
                 mood = ?,
                 bpm = ?,
                 energy = ?,

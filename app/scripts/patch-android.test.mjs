@@ -44,6 +44,12 @@ import {
   OFFLINE_PLUGIN_REGISTER,
   ensureDownloadService,
   DOWNLOAD_SERVICE_MARKER,
+  ensurePushService,
+  PUSH_SERVICE_MARKER,
+  PUSH_CONNECTOR_VERSION,
+  PUSH_DISTRIBUTOR_VERSION,
+  PUSH_PLUGIN_IMPORT,
+  PUSH_PLUGIN_REGISTER,
   SHARE_PLUGIN_IMPORT,
   SHARE_PLUGIN_REGISTER,
   ensureFileProvider,
@@ -343,6 +349,22 @@ test('gradle: Palette dependency added once, after WorkManager, version kept cur
   assert.match(patchBuildGradle(old), new RegExp(`palette:${PALETTE_VERSION.replace(/\./g, '\\.')}`))
 })
 
+test('gradle: UnifiedPush dependencies added once, after Palette, versions kept current', () => {
+  const out = patchBuildGradle(GRADLE)
+  const deps = out.slice(out.indexOf('dependencies {'))
+  assert.ok(deps.includes(`implementation "org.unifiedpush.android:connector:${PUSH_CONNECTOR_VERSION}"`))
+  assert.ok(deps.includes(`implementation "org.unifiedpush.android:embedded-fcm-distributor:${PUSH_DISTRIBUTOR_VERSION}"`))
+  assert.equal(out.split('nocturne:push-begin').length - 1, 1)
+  assert.ok(out.indexOf('nocturne:palette-end') < out.indexOf('nocturne:push-begin'))
+  assert.equal(patchBuildGradle(out), out)
+  const old = out.replace(`connector:${PUSH_CONNECTOR_VERSION}`, 'connector:3.0.0').replace(`distributor:${PUSH_DISTRIBUTOR_VERSION}`, 'distributor:3.0.0')
+  assert.equal(patchBuildGradle(old), out)
+  // A project patched before push existed gains the block once.
+  const legacy = out.replace(/[ \t]*\/\/ nocturne:push-begin[\s\S]*?\/\/ nocturne:push-end\n/, '')
+  assert.doesNotMatch(legacy, /unifiedpush/)
+  assert.equal(patchBuildGradle(legacy), out)
+})
+
 test('gradle: adds minifyEnabled false when missing', () => {
   const out = patchBuildGradle(GRADLE.replace('minifyEnabled true\n', ''))
   assert.match(out, /minifyEnabled false/)
@@ -428,7 +450,7 @@ test('MainActivity: NocturneUpdates plugin registered after NocturneMedia, befor
     assert.equal(patchMainActivity(out), out)
   }
   // Patching the previous generation of the template yields exactly the current template.
-  const previous = mainActivityJava().replace(`${UPDATES_PLUGIN_IMPORT}\n`, '').replace(`        ${UPDATES_PLUGIN_REGISTER}\n`, '').replace(`${DIAG_PLUGIN_IMPORT}\n`, '').replace(`        ${DIAG_PLUGIN_REGISTER}\n`, '').replace(`${SHARE_PLUGIN_IMPORT}\n`, '').replace(`        ${SHARE_PLUGIN_REGISTER}\n`, '').replace(`${OFFLINE_PLUGIN_IMPORT}\n`, '').replace(`        ${OFFLINE_PLUGIN_REGISTER}\n`, '')
+  const previous = mainActivityJava().replace(`${UPDATES_PLUGIN_IMPORT}\n`, '').replace(`        ${UPDATES_PLUGIN_REGISTER}\n`, '').replace(`${DIAG_PLUGIN_IMPORT}\n`, '').replace(`        ${DIAG_PLUGIN_REGISTER}\n`, '').replace(`${SHARE_PLUGIN_IMPORT}\n`, '').replace(`        ${SHARE_PLUGIN_REGISTER}\n`, '').replace(`${OFFLINE_PLUGIN_IMPORT}\n`, '').replace(`        ${OFFLINE_PLUGIN_REGISTER}\n`, '').replace(`${PUSH_PLUGIN_IMPORT}\n`, '').replace(`        ${PUSH_PLUGIN_REGISTER}\n`, '')
   assert.doesNotMatch(previous, /NocturneUpdatesPlugin/)
   assert.equal(patchMainActivity(previous), mainActivityJava())
   // No onCreate(super): untouched. No imports at all: the import goes after the package line.
@@ -487,8 +509,11 @@ test('patchProject applies to a project copy and is idempotent', async (t) => {
     assert.match(manifest, /APPWIDGET_CONFIGURE/)
     assert.match(gradle, /androidx\.palette:palette:/)
     assert.match(gradle, /androidx\.work:work-runtime:/)
+    assert.match(gradle, /org\.unifiedpush\.android:embedded-fcm-distributor:/)
+    assert.match(manifest, /NocturnePushService/)
     const activity = await readFile(join(dir, 'app/src/main/java/es/alexcloudweb/nocturne/MainActivity.java'), 'utf8')
     assert.ok(activity.includes(UPDATES_PLUGIN_REGISTER))
+    assert.ok(activity.includes(PUSH_PLUGIN_REGISTER))
     const lan = await patchProject({ androidDir: dir, env: { NOCTURNE_LAN_HOSTS: '10.0.0.5' } })
     assert.ok(lan.changed.some((f) => f.endsWith('network_security_config.xml')))
   } finally {
@@ -505,7 +530,7 @@ test('patchManifest points the application at NocturneApplication (crash reporte
 test('the share plugin is registered in the generated MainActivity and added to an older one', () => {
   const j = mainActivityJava()
   assert.ok(j.includes(SHARE_PLUGIN_IMPORT) && j.includes(SHARE_PLUGIN_REGISTER))
-  const previous = j.replace(`${SHARE_PLUGIN_IMPORT}\n`, '').replace(`        ${SHARE_PLUGIN_REGISTER}\n`, '').replace(`${OFFLINE_PLUGIN_IMPORT}\n`, '').replace(`        ${OFFLINE_PLUGIN_REGISTER}\n`, '')
+  const previous = j.replace(`${SHARE_PLUGIN_IMPORT}\n`, '').replace(`        ${SHARE_PLUGIN_REGISTER}\n`, '').replace(`${OFFLINE_PLUGIN_IMPORT}\n`, '').replace(`        ${OFFLINE_PLUGIN_REGISTER}\n`, '').replace(`${PUSH_PLUGIN_IMPORT}\n`, '').replace(`        ${PUSH_PLUGIN_REGISTER}\n`, '')
   assert.equal(patchMainActivity(previous), j)
 })
 
@@ -571,7 +596,7 @@ test('patchManifest adds provider + queries and stays idempotent', () => {
 test('the offline plugin is registered in the generated MainActivity and added to an older one', () => {
   const j = mainActivityJava()
   assert.ok(j.includes(OFFLINE_PLUGIN_IMPORT) && j.includes(OFFLINE_PLUGIN_REGISTER))
-  const previous = j.replace(`${OFFLINE_PLUGIN_IMPORT}\n`, '').replace(`        ${OFFLINE_PLUGIN_REGISTER}\n`, '')
+  const previous = j.replace(`${OFFLINE_PLUGIN_IMPORT}\n`, '').replace(`        ${OFFLINE_PLUGIN_REGISTER}\n`, '').replace(`${PUSH_PLUGIN_IMPORT}\n`, '').replace(`        ${PUSH_PLUGIN_REGISTER}\n`, '')
   assert.equal(patchMainActivity(previous), j)
 })
 
@@ -583,4 +608,26 @@ test('the downloads foreground service is declared once (dataSync type, not expo
   assert.match(once, /android:permission="android\.permission\.BIND_JOB_SERVICE"/)
   assert.equal(patchManifest(once), once)
   assert.equal(ensureDownloadService('<manifest></manifest>'), '<manifest></manifest>')
+})
+
+test('the push service is declared once (not exported), inside <application>, and upgraded in place', () => {
+  const once = patchManifest(MANIFEST)
+  assert.equal(once.split(PUSH_SERVICE_MARKER).length - 1, 2) // opening + closing marker comments
+  assert.match(once, /<service\s+android:name="\.push\.NocturnePushService"\s+android:exported="false">\s*<intent-filter>\s*<action android:name="org\.unifiedpush\.android\.connector\.PUSH_EVENT" \/>/)
+  assert.ok(once.indexOf(PUSH_SERVICE_MARKER) < once.indexOf('</application>'))
+  assert.equal(patchManifest(once), once)
+  const old = once.replace('android:name=".push.NocturnePushService"', 'android:name=".push.OldService"')
+  assert.equal(ensurePushService(old), once)
+  assert.equal(ensurePushService('<manifest></manifest>'), '<manifest></manifest>')
+})
+
+test('the push plugin is registered last in the generated MainActivity and added to an older one', () => {
+  const j = mainActivityJava()
+  assert.ok(j.indexOf(OFFLINE_PLUGIN_REGISTER) < j.indexOf(PUSH_PLUGIN_REGISTER))
+  assert.ok(j.indexOf(PUSH_PLUGIN_REGISTER) < j.indexOf('super.onCreate(savedInstanceState);'))
+  assert.ok(j.indexOf(OFFLINE_PLUGIN_IMPORT) < j.indexOf(PUSH_PLUGIN_IMPORT))
+  const previous = j.replace(`${PUSH_PLUGIN_IMPORT}\n`, '').replace(`        ${PUSH_PLUGIN_REGISTER}\n`, '')
+  assert.doesNotMatch(previous, /NocturnePushPlugin/)
+  assert.equal(patchMainActivity(previous), j)
+  assert.equal(patchMainActivity(j), j)
 })

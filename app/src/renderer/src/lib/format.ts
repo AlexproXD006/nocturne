@@ -36,6 +36,25 @@ export function timeAgo(iso: string, now = Date.now()): string {
   return new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto', style: 'short' }).format(-Math.floor(s / size), unit)
 }
 
+/** The time of a moment: "18:05". */
+export function clockTime(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(getLocale(), { hour: 'numeric', minute: '2-digit' }).format(d)
+}
+
+/** The day of a moment, as said now: "Hoy", "Ayer", "lunes, 4 de mayo", and the year when it is another one. */
+export function dayName(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const midnight = (x: Date): number => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((midnight(now) - midnight(d)) / 86_400_000)
+  const said =
+    days === 0 || days === 1
+      ? new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' }).format(-days, 'day')
+      : new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) }).format(d)
+  return said.charAt(0).toLocaleUpperCase(getLocale()) + said.slice(1)
+}
+
 export function artistNames(artists: ArtistRef[] | undefined): string {
   return (artists ?? []).map((a) => a.name).join(', ')
 }

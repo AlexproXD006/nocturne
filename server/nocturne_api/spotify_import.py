@@ -49,7 +49,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from . import cleanup, config, ownership
+from . import cleanup, config, ownership, uploads
 from . import playlists as pl
 from . import spotify
 from . import spotify_catalog as sc
@@ -389,6 +389,7 @@ def _dedupe_key(cand: ca.Candidate) -> tuple:
 # NOVA library access (sync, run in threads)
 # ---------------------------------------------------------------------------
 
+@uploads.as_anybody()     # what comes from outside is never taken for a song that is not public
 def _all_tracks() -> list[dict]:
     conn = nova_db.connect()
     try:
@@ -614,7 +615,8 @@ async def _worker_loop() -> None:
         if not import_id:
             return
         try:
-            with ownership.adding_as(_row(import_id)["user_id"], "spotify"):
+            # The task goes on from the request that started it, which may be of another account.
+            with uploads.as_anybody(), ownership.adding_as(_row(import_id)["user_id"], "spotify"):
                 await run_import(import_id)
         except Exception as e:  # never leave an import stuck in a running state
             logger.exception("Spotify import %s crashed", import_id)

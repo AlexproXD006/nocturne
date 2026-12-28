@@ -62,6 +62,8 @@ function mediaErrorMessage(el: HTMLAudioElement): string {
 /** How long an output may take to wake up, and to show that it is sounding. */
 const WAKE_MS = 1500
 const STALL_MS = 3000
+/** How much of the analyser's last reading stays in the next one, a sixtieth of a second later. */
+const SMOOTHING = 0.78
 
 function evenCurve(from: number, to: number): Float32Array {
   return Float32Array.from({ length: 33 }, (_, i) => {
@@ -94,6 +96,7 @@ export class AudioEngine {
   private sounded: AudioContext | null = null
   private mainMuted = false
   private analyser: AnalyserNode | null = null
+  private analysedAt = 0
   private eqGraph: EqGraph | null = null
   private eq: EqState = { ...DEFAULT_EQ, gains: [...DEFAULT_EQ.gains] }
   private volume = 1
@@ -217,7 +220,8 @@ export class AudioEngine {
       this.master.gain.value = this.volume
       this.analyser = this.ctx.createAnalyser()
       this.analyser.fftSize = 2048
-      this.analyser.smoothingTimeConstant = 0.78
+      this.analyser.smoothingTimeConstant = SMOOTHING
+      this.analysedAt = 0
       this.analyser.connect(this.ctx.destination)
       for (const d of this.decks) this.connect(d)
       // master -> equalizer -> analyser (the equalizer wires itself around the filters while disabled).
@@ -724,6 +728,12 @@ export class AudioEngine {
   /** Fills `out` with frequency data. Returns false when no analyser is available. */
   getFrequencyData(out: Uint8Array<ArrayBuffer>): boolean {
     if (!this.analyser) return false
+    // The browser smooths once per read, not per unit of time: at 240 Hz the bars would move four times as fast.
+    const now = this.ctx!.currentTime
+    if (now > this.analysedAt) {
+      this.analyser.smoothingTimeConstant = SMOOTHING ** ((now - this.analysedAt) * 60)
+      this.analysedAt = now
+    }
     this.analyser.getByteFrequencyData(out)
     return true
   }

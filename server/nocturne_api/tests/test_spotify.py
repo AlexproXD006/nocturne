@@ -146,7 +146,7 @@ def _nova_track(tid, title, artist, duration):
     conn = nova_db.connect()
     with conn:
         conn.execute(
-            "INSERT OR REPLACE INTO tracks(id,title,artist,album,duration,file_path,cover_path,added_at,play_count)"
+            "INSERT OR REPLACE INTO main.tracks(id,title,artist,album,duration,file_path,cover_path,added_at,play_count)"
             " VALUES (?,?,?,?,?,?,?,?,0)",
             (tid, title, artist, None, duration, f"/tmp/{tid}.opus", None, "2026-11-01T00:00:00+00:00"),
         )

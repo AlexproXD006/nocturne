@@ -22,7 +22,7 @@ from typing import Optional
 
 import database as nova_db
 
-from . import lifecycle, lyrics_auto, lyrics_status
+from . import lifecycle, lyrics_auto, lyrics_status, uploads
 from .db import connect
 
 logger = logging.getLogger(__name__)
@@ -88,6 +88,7 @@ def candidates(limit: int, now: Optional[datetime] = None) -> list[dict]:
     return [t for t in tracks if st[t["id"]][0] == lyrics_status.NONE][:limit]
 
 
+@uploads.as_server()       # all the songs, also when an administrator asks for it
 def run_once(max_n: int = MAX_PER_RUN, trigger: str = "schedule") -> dict:
     """Blocking (call from a thread). Returns {checked, found, errors, retryLater}."""
     if not _run_lock.acquire(blocking=False):

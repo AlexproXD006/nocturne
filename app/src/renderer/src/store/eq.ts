@@ -97,6 +97,9 @@ export function createEqStore(deps: EqDeps): UseBoundStore<StoreApi<EqStore>> {
   let timer: ReturnType<typeof setTimeout> | null = null
   let saving = false
   let resave = false
+  /** Changes made here, and times it was asked for: an answer on its way may be from before them. */
+  let edits = 0
+  let loads = 0
 
   const store = create<EqStore>((set, get) => {
     const snap = (): EqState => {
@@ -109,7 +112,10 @@ export function createEqStore(deps: EqDeps): UseBoundStore<StoreApi<EqStore>> {
     }
     const commit = (patch: Partial<EqStore>, sync = true): void => {
       set(patch)
-      if (sync) set({ unsynced: true })
+      if (sync) {
+        edits++
+        set({ unsynced: true })
+      }
       persist()
       deps.apply(snap())
       if (sync) schedule()
@@ -160,11 +166,14 @@ export function createEqStore(deps: EqDeps): UseBoundStore<StoreApi<EqStore>> {
       async load() {
         let remote: EqStateWire
         let presets: EqPresetWire[]
+        const asked = ++loads
+        const before = edits
         try {
           ;[remote, presets] = await Promise.all([deps.api.eqState(), deps.api.eqPresets().then((r) => r.items)])
         } catch {
           return // offline / old server: keep the local copy
         }
+        if (asked !== loads) return // asked again since, or for the account before
         const list = presets.map(toPreset)
         const local = snap()
         const neverSaved = remote.updatedAt === null
@@ -175,6 +184,12 @@ export function createEqStore(deps: EqDeps): UseBoundStore<StoreApi<EqStore>> {
           persist()
           deps.apply(snap())
           schedule()
+          return
+        }
+        if (edits !== before) {
+          // Changed, and already saved, while this was on its way.
+          set({ presets: list, synced: true })
+          persist()
           return
         }
         const next = sanitizeEq(remote)
@@ -246,6 +261,7 @@ export function createEqStore(deps: EqDeps): UseBoundStore<StoreApi<EqStore>> {
       reset() {
         if (timer) clearTimeout(timer)
         timer = null
+        loads++
         const flat = { ...DEFAULT_EQ, gains: [...DEFAULT_EQ.gains] }
         set({ ...flat, presets: [], autoHeadroom: true, synced: false, unsynced: false })
         persist()

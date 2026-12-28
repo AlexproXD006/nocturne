@@ -3,7 +3,7 @@ import { Lock } from 'lucide-react'
 import type { SocialSettings } from '../api/types'
 import { describeError } from '../api/errors'
 import { api } from '../services'
-import { FRIENDS, refreshFriends, useFriends } from '../hooks/useFriends'
+import { FRIENDS, refreshFriends, useChatEnabled, useFriends } from '../hooks/useFriends'
 import { useResource } from '../hooks/useResource'
 import { resources } from '../lib/resource'
 import { useUi } from '../store/ui'
@@ -27,6 +27,7 @@ export function PrivacyPage(): ReactNode {
   const tr = useT()
   const res = useResource<SocialSettings>(KEY, (s) => api.socialSettings(s))
   const blocked = useFriends().data?.blocked ?? []
+  const chat = useChatEnabled()
   const s = res.data
 
   const save = async (ahead: Partial<SocialSettings>, run: () => Promise<SocialSettings>): Promise<void> => {
@@ -74,6 +75,7 @@ export function PrivacyPage(): ReactNode {
               </li>
             ))}
           </ul>
+          {chat && <p className="mt-4 px-5 text-sm text-fg-muted">{tr('priv.chat')}</p>}
           <section className="mt-5 rounded-[18px] bg-accent/20 px-5 py-4">
             <div className="flex items-center gap-3.5">
               <Lock className="h-5 w-5 shrink-0" aria-hidden />

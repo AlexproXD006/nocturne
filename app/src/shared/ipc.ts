@@ -110,6 +110,15 @@ export interface NocturneBridge {
      * Optional so older preloads / test fakes stay valid.
      */
     notifyUpdate?(info: { version: string; url: string; locale?: string }): Promise<boolean>
+    /**
+     * Native notification of a message, for when the window is behind others; a new one of the same sender takes the
+     * place of the old one. Resolves false when it cannot be shown. Optional as above.
+     */
+    notifyMessage?(message: { title: string; body: string; from: string }): Promise<boolean>
+    /** Takes away the one of that sender. */
+    clearMessage?(from: string): Promise<void>
+    /** Somebody clicked one: the window has been brought to the front. */
+    onMessageTapped?(listener: (from: string) => void): () => void
   }
   /** Links of ours that the system opened the app with (see shared/appLinks.ts). Optional as above. */
   links?: {

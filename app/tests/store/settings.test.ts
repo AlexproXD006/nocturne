@@ -21,7 +21,7 @@ describe('sanitizeSettings', () => {
 
   it('keeps valid values', () => {
     const valid = { crossfade: 5, visualizer: 'spectrum', motion: 'reduced', lyrics: false, volume: 0.25, muted: true, theme: 'nord', accent: 'blue', deviceName: 'Living room' }
-    expect(sanitizeSettings(valid)).toEqual({ ...valid, adaptive: DEFAULT_SETTINGS.adaptive, clear: DEFAULT_SETTINGS.clear, language: 'system', autoplay: true, levelling: true, automix: false, lyricsInCar: false })
+    expect(sanitizeSettings(valid)).toEqual({ ...valid, adaptive: DEFAULT_SETTINGS.adaptive, clear: DEFAULT_SETTINGS.clear, language: 'system', autoplay: true, levelling: true, automix: false, lyricsInCar: false, errorReports: false })
     expect(sanitizeSettings({ levelling: false, automix: true })).toMatchObject({ levelling: false, automix: true })
     expect(sanitizeSettings({ levelling: 'no', automix: 1 })).toMatchObject({ levelling: true, automix: false })
   })

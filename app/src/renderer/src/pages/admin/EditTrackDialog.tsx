@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import type { AdminTrack, TrackFields } from '../../api/types'
+import type { Track, TrackFields } from '../../api/types'
 import { describeError } from '../../api/errors'
 import { Modal } from '../../components/Modal'
 import { api } from '../../services'
@@ -26,8 +26,11 @@ async function undoEdit(changeId: string): Promise<void> {
   }
 }
 
-/** Corrects title, artists and album of one song; the file is not touched. */
-export function EditTrackDialog({ track, onClose }: { track: AdminTrack; onClose: () => void }): ReactNode {
+/**
+ * Corrects title, artists and album of one song; the file is not touched. `onSave` does it another way than as an
+ * administrator, who can undo it from the clean-up.
+ */
+export function EditTrackDialog({ track, onSave, onClose }: { track: Track; onSave?: (fields: TrackFields) => Promise<void>; onClose: () => void }): ReactNode {
   const tr = useT()
   const id = useId()
   const previous: TrackFields = { title: track.title, artist: track.artists.map((a) => a.name).join(', '), album: track.album?.title ?? '' }
@@ -47,7 +50,7 @@ export function EditTrackDialog({ track, onClose }: { track: AdminTrack; onClose
     setBusy(true)
     setError(null)
     try {
-      const changeId = await save(track.id, next)
+      const changeId = onSave ? (await onSave(next), null) : await save(track.id, next)
       const undo = changeId ? { action: { label: t('cln.undo'), run: () => void undoEdit(changeId) } } : undefined
       useUi.getState().toast(t('albl.saved'), 'info', undo)
       onClose()

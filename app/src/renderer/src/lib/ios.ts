@@ -13,8 +13,8 @@ const KEYBOARD_MS = 400
 
 /**
  * The app on iOS: what scrolls is inside the page, which never moves itself. iOS does move it to make room for the
- * keyboard and may leave it there, so it is put back once nothing is being typed. Dialogs are kept above the keyboard
- * instead (`--keyboard`, in styles.css), so with one of them the page has no reason to move at all.
+ * keyboard and may leave it there, so it is put back once nothing is being typed. Dialogs and the box of a chat are
+ * kept above the keyboard instead (`--keyboard`, in the style sheets), so with them the page has no reason to move at all.
  */
 export function keepPageInPlace(): () => void {
   document.documentElement.dataset['app'] = 'ios'
@@ -23,7 +23,7 @@ export function keepPageInPlace(): () => void {
     clearTimeout(timer)
     timer = setTimeout(() => {
       const typing = document.activeElement?.closest('input, textarea, select, [contenteditable]')
-      if (!typing || typing.closest('.g-scrim')) window.scrollTo(0, 0)
+      if (!typing || typing.closest('.g-scrim, .chat-page')) window.scrollTo(0, 0)
     }, KEYBOARD_MS)
   }
   const view = window.visualViewport

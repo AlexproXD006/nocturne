@@ -9,7 +9,7 @@ import hmac
 import time
 from typing import Optional
 
-from . import config
+from . import config, uploads
 
 _STREAM_TTL = 3600      # 1 hour
 _ART_TTL = 86400 * 7    # 7 days (art is static; long TTL keeps browser caches useful)
@@ -20,12 +20,32 @@ def _sign(secret: str, path: str, exp: int) -> str:
     return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()[:32]
 
 
+def _for(path: str, user_id: Optional[str]) -> str:
+    """What is signed of a link: the account it is for goes in the signature too."""
+    return f"{path}|{user_id}" if user_id else path
+
+
+def sign_song(track_id: str, path: str, exp: int) -> str:
+    """The query that lets `path`, something of a song, be read without a session. That of a song that is not public
+    only works for the account it was made for (uploads.py)."""
+    user_id = uploads.link_owner(track_id)
+    return f"sig={_sign(config.MEDIA_SECRET, _for(path, user_id), exp)}&exp={exp}" + (f"&u={user_id}" if user_id else "")
+
+
+def open_song(path: str, sig: str, exp: str, user_id: Optional[str]) -> bool:
+    """False if the link is not good. If it is, the rest of the request sees what the account it was made for does, or
+    what anybody does: the song may not be there for them any more."""
+    if not verify_media_url(_for(path, user_id), sig, exp):
+        return False
+    uploads.open_link(user_id)
+    return True
+
+
 def sign_stream_url(track_id: str) -> tuple[str, str]:
     """Returns (absolute_url, expires_at_iso)."""
     exp = int(time.time()) + _STREAM_TTL
     path = f"/v1/media/stream/{track_id}"
-    sig = _sign(config.MEDIA_SECRET, path, exp)
-    url = f"{config.PUBLIC_URL}{path}?sig={sig}&exp={exp}"
+    url = f"{config.PUBLIC_URL}{path}?{sign_song(track_id, path, exp)}"
     from datetime import datetime, timezone
     expires_at = datetime.fromtimestamp(exp, tz=timezone.utc).isoformat()
     return url, expires_at
@@ -53,7 +73,7 @@ def sign_art_urls(track_id: str, sizes: list[Optional[int]], version: Optional[s
     """sign_art_url for several sizes: the signature doesn't depend on the size, so it is computed once."""
     exp = _stable_art_exp()
     path = f"/v1/media/art/{track_id}"
-    signature = [f"sig={_sign(config.MEDIA_SECRET, path, exp)}", f"exp={exp}"]
+    signature = [sign_song(track_id, path, exp)]
     urls = []
     for size in sizes:
         query = [f"s={size}"] if size else []

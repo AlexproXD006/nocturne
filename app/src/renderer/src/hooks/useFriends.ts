@@ -13,6 +13,11 @@ export function useSocial(): boolean {
   return useSession((s) => s.server?.capabilities?.social === true)
 }
 
+/** True when friends can write to each other (capabilities.chat). */
+export function useChatEnabled(): boolean {
+  return useSession((s) => s.server?.capabilities?.social === true && s.server.capabilities.chat === true)
+}
+
 /** How often what friends are listening to is asked for: nobody is told when a friend changes song. */
 const LIVE_MS = 30_000
 
@@ -32,7 +37,7 @@ export function useFriends(live = false): ResourceState<FriendsOverview> {
   return res
 }
 
-/** What is waiting for an answer or to be heard: the number on the tab. */
+/** What is waiting for an answer or to be read: the number on the tab. */
 export function waitingCount(f: FriendsOverview | undefined): number {
-  return f ? f.received.length + f.unreadSongs : 0
+  return f ? f.received.length + (f.unreadMessages ?? f.unreadSongs) : 0
 }

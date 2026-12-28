@@ -94,6 +94,7 @@ The app is configured by environment variables, normally in a `0600` env file re
 | `NOCTURNE_CORS_ORIGINS` | Origins allowed besides Nocturne's own apps, which always are; default `http://localhost:5173` (development) |
 | `NOCTURNE_TRUSTED_PROXIES` | Proxy IPs allowed to set `X-Forwarded-For`; run uvicorn with `--proxy-headers --forwarded-allow-ips=<ip>` |
 | `NOCTURNE_UPLOAD_MAX_MB` | Upload cap (default 200). Advertised as `capabilities.uploadMaxBytes`; the proxy limit must be at least this |
+| `NOCTURNE_USER_UPLOAD_GB` | What each account may upload for itself (default 3; 0 turns it off). Nothing gets in when it would leave less than 5 GB free |
 | `NOCTURNE_DB_PATH`, `NOCTURNE_DATA_DIR` | SQLite file for accounts, sessions and jobs; art cache directory |
 | `NOCTURNE_MAX_JOBS` | Concurrent download jobs (default 2) |
 | `NOCTURNE_HSTS` | `1` (default) or `0` when the proxy already sends HSTS |
@@ -150,8 +151,8 @@ location ^~ /v1/media/ {
     gzip off;
 }
 
-# Uploads from the Admin section: big bodies, streamed
-location ^~ /v1/admin/uploads {
+# Uploads from the Admin section and from “Your music”: big bodies, streamed
+location ~ ^/v1/(admin|library)/uploads {
     client_max_body_size 256m;      # >= NOCTURNE_UPLOAD_MAX_MB
     proxy_pass http://UPSTREAM_HOST:UPSTREAM_PORT;
     proxy_http_version 1.1;

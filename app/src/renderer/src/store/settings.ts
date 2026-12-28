@@ -99,6 +99,8 @@ export interface Settings {
   lyricsInCar: boolean
   /** Custom Nocturne Connect name for this device ('' = automatic, e.g. "PC (Windows)"). */
   deviceName: string
+  /** Errors of the app go to the administrators by themselves; otherwise it asks. */
+  errorReports: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -117,7 +119,8 @@ export const DEFAULT_SETTINGS: Settings = {
   levelling: true,
   automix: false,
   lyricsInCar: false,
-  deviceName: ''
+  deviceName: '',
+  errorReports: false
 }
 
 const KEY = 'nocturne.settings.v1'
@@ -167,7 +170,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     levelling: typeof r.levelling === 'boolean' ? r.levelling : DEFAULT_SETTINGS.levelling,
     automix: typeof r.automix === 'boolean' ? r.automix : DEFAULT_SETTINGS.automix,
     lyricsInCar: typeof r.lyricsInCar === 'boolean' ? r.lyricsInCar : DEFAULT_SETTINGS.lyricsInCar,
-    deviceName: typeof r.deviceName === 'string' ? r.deviceName.trim().slice(0, 80) : DEFAULT_SETTINGS.deviceName
+    deviceName: typeof r.deviceName === 'string' ? r.deviceName.trim().slice(0, 80) : DEFAULT_SETTINGS.deviceName,
+    errorReports: typeof r.errorReports === 'boolean' ? r.errorReports : DEFAULT_SETTINGS.errorReports
   }
 }
 
@@ -225,7 +229,8 @@ function pick(s: Settings): Settings {
     levelling: s.levelling,
     automix: s.automix,
     lyricsInCar: s.lyricsInCar,
-    deviceName: s.deviceName
+    deviceName: s.deviceName,
+    errorReports: s.errorReports
   }
 }
 

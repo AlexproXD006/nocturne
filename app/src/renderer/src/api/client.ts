@@ -3,10 +3,16 @@ import { t as tl } from '../i18n'
 import { buildUrl } from '../lib/url'
 import type { SessionEnd } from '../store/session'
 import type { NativeAuth } from '../platform/nativePlayerTypes'
+import type { PushTarget } from '../platform/push'
 import type {
   ActivityItem,
   AddedSong,
   LibraryPrefs,
+  Feedback,
+  MyUploads,
+  Upload,
+  UploadReviews,
+  UploadStatus,
   SongLogAction,
   SongLogEntry,
   SongScope,
@@ -56,6 +62,9 @@ import type {
   Backup,
   BackupPart,
   HiddenTrack,
+  Chat,
+  ChatMessage,
+  ChatPage,
   Cleanup,
   CleanupApplyItem,
   CleanupApplyResult,
@@ -100,6 +109,7 @@ import type {
   RegisterInput,
   Session,
   StreamInfo,
+  ClipRequest,
   TrackClip,
   TrackPulse,
   TrackVideo,
@@ -121,6 +131,12 @@ export interface StoredSession extends Session {
 type Query = Record<string, string | number | boolean | undefined>
 
 const CLEANUP_TIMEOUT_MS = 180_000
+
+interface UploadOptions {
+  /** 0..1 */
+  onProgress?: (fraction: number) => void
+  signal?: AbortSignal
+}
 
 interface RequestOptions {
   query?: Query
@@ -616,6 +632,30 @@ export class ApiClient {
     return this.request('GET', '/v1/library/added', { signal, query: { offset, limit } })
   }
 
+  /** The songs I have uploaded and the room they take (capabilities.userUploads, like the ones below). */
+  myUploads(signal?: AbortSignal): Promise<MyUploads> {
+    return this.request('GET', '/v1/library/uploads', { signal })
+  }
+
+  editUpload(id: string, fields: Partial<TrackFields>): Promise<Upload> {
+    return this.request('PATCH', `/v1/library/uploads/${encodeURIComponent(id)}`, { body: fields })
+  }
+
+  /** The song, its file and everything made from it. */
+  deleteUpload(id: string): Promise<void> {
+    return this.request('DELETE', `/v1/library/uploads/${encodeURIComponent(id)}`)
+  }
+
+  /** Asks for everybody to have it; one of an administrator is public at once. */
+  publishUpload(id: string): Promise<Upload> {
+    return this.request('POST', `/v1/library/uploads/${encodeURIComponent(id)}/publish`)
+  }
+
+  /** Only mine again. */
+  unpublishUpload(id: string): Promise<Upload> {
+    return this.request('POST', `/v1/library/uploads/${encodeURIComponent(id)}/unpublish`)
+  }
+
   libraryPrefs(signal?: AbortSignal): Promise<LibraryPrefs> {
     return this.request('GET', '/v1/me/library', { signal })
   }
@@ -828,6 +868,45 @@ export class ApiClient {
     return this.request('DELETE', `/v1/me/songs/${encodeURIComponent(id)}`)
   }
 
+  // ---- Chat (capabilities.chat) ----
+
+  async chats(signal?: AbortSignal): Promise<Chat[]> {
+    return (await this.request<{ items: Chat[] }>('GET', '/v1/friends/chats', { signal })).items
+  }
+
+  /** The latest messages, or those before the message `before`. */
+  chatMessages(id: string, opts: { before?: string; limit?: number; signal?: AbortSignal } = {}): Promise<ChatPage> {
+    return this.request('GET', `/v1/friends/${encodeURIComponent(id)}/messages`, { signal: opts.signal, query: { before: opts.before, limit: opts.limit } })
+  }
+
+  sendMessage(id: string, message: { text?: string; trackId?: string }): Promise<ChatMessage> {
+    return this.request('POST', `/v1/friends/${encodeURIComponent(id)}/messages`, { body: message })
+  }
+
+  markChatRead(id: string): Promise<void> {
+    return this.request('POST', `/v1/friends/${encodeURIComponent(id)}/messages/read`)
+  }
+
+  /** One of mine, for both. */
+  deleteMessage(messageId: string): Promise<void> {
+    return this.request('DELETE', `/v1/friends/messages/${encodeURIComponent(messageId)}`)
+  }
+
+  // ---- Messages with the app closed (capabilities.push) ----
+
+  pushKey(): Promise<{ key: string }> {
+    return this.request('GET', '/v1/push/key')
+  }
+
+  /** Again for the one there is, to say that it is still good. */
+  subscribePush(target: PushTarget): Promise<void> {
+    return this.request('POST', '/v1/push/subscriptions', { body: target })
+  }
+
+  unsubscribePush(endpoint: string): Promise<void> {
+    return this.request('DELETE', '/v1/push/subscriptions', { body: { endpoint } })
+  }
+
   profile(id: string, signal?: AbortSignal): Promise<Profile> {
     return this.request('GET', `/v1/profiles/${encodeURIComponent(id)}`, { signal })
   }
@@ -939,6 +1018,11 @@ export class ApiClient {
   /** A few seconds of a song: alone, or under `picture` (raw video). Capability trackSnippets. */
   trackSnippet(trackId: string, query: SnippetRequest, picture?: Blob, signal?: AbortSignal): Promise<TrackSnippet> {
     return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/snippets`, { query: { ...query }, body: picture, signal, timeoutMs: 300_000 })
+  }
+
+  /** The lyric video of a clip, drawn by the server. Capability clipRender. */
+  renderClip(trackId: string, clip: ClipRequest, signal?: AbortSignal): Promise<TrackSnippet> {
+    return this.request('POST', `/v1/tracks/${encodeURIComponent(trackId)}/snippets/video`, { body: clip, signal, timeoutMs: 120_000 })
   }
 
   /** Signed link to save the whole song on this device (capability trackDownload). */
@@ -1341,6 +1425,14 @@ export class ApiClient {
     })
   }
 
+  adminUploads(signal?: AbortSignal): Promise<UploadReviews> {
+    return this.request('GET', '/v1/admin/uploads', { signal })
+  }
+
+  adminReviewUpload(id: string, approve: boolean): Promise<{ status: UploadStatus }> {
+    return this.request('POST', `/v1/admin/uploads/${encodeURIComponent(id)}/${approve ? 'approve' : 'reject'}`)
+  }
+
   adminUsers(signal?: AbortSignal): Promise<{ users: AdminUser[] }> {
     return this.request('GET', '/v1/admin/users', { signal })
   }
@@ -1390,6 +1482,23 @@ export class ApiClient {
     return this.request('DELETE', id ? `/v1/admin/diagnostics/${encodeURIComponent(id)}` : '/v1/admin/diagnostics')
   }
 
+  /** Like the ones below, capabilities.feedback. */
+  sendFeedback(feedback: Feedback): Promise<{ id: string }> {
+    return this.request('POST', '/v1/feedback', { body: feedback })
+  }
+
+  adminMailboxCount(signal?: AbortSignal): Promise<{ open: number }> {
+    return this.request('GET', '/v1/admin/diagnostics/count', { signal })
+  }
+
+  adminMarkDiagnostic(id: string, done: boolean): Promise<void> {
+    return this.request('PATCH', `/v1/admin/diagnostics/${encodeURIComponent(id)}`, { body: { done } })
+  }
+
+  adminDeleteDoneDiagnostics(): Promise<void> {
+    return this.request('DELETE', '/v1/admin/diagnostics', { query: { done: true } })
+  }
+
   adminBackups(signal?: AbortSignal): Promise<{ backups: Backup[] }> {
     return this.request('GET', '/v1/admin/backups', { signal })
   }
@@ -1407,19 +1516,29 @@ export class ApiClient {
     return this.request('DELETE', `/v1/admin/backups/${encodeURIComponent(id)}`, { body: { confirm: true } })
   }
 
-  /**
-   * Uploads one audio file (multipart field "file"). Uses XHR so the UI can show
-   * upload progress, which fetch can't report.
-   */
-  async adminUpload(file: Blob, filename: string, opts: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {}): Promise<AdminTrack> {
+  /** Uploads one audio file for everybody (administrators). */
+  adminUpload(file: Blob, filename: string, opts: UploadOptions = {}): Promise<AdminTrack> {
+    const form = new FormData()
+    form.append('file', file, filename)
+    return this.sendFile<AdminTrack>('/v1/admin/uploads', form, opts)
+  }
+
+  /** Uploads one song of my own (capabilities.userUploads). The file goes as it is, not in a form. */
+  uploadSong(file: Blob, filename: string, opts: UploadOptions = {}): Promise<Upload> {
+    return this.sendFile<Upload>(`/v1/library/uploads?${new URLSearchParams({ name: filename })}`, file, opts, 'application/octet-stream')
+  }
+
+  /** Uses XHR so the UI can show upload progress, which fetch can't report. */
+  private async sendFile<T>(path: string, content: Blob | FormData, opts: UploadOptions, type?: string): Promise<T> {
     let session = this.session()
     if (session.expiresAt - EXPIRY_SKEW_MS <= this.now()) session = await this.refresh()
-    const send = (token: string): Promise<AdminTrack> =>
-      new Promise<AdminTrack>((resolve, reject) => {
+    const send = (token: string): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
         const xhr = new XMLHttpRequest()
-        xhr.open('POST', buildUrl(session.serverUrl, '/v1/admin/uploads'))
+        xhr.open('POST', buildUrl(session.serverUrl, path))
         xhr.setRequestHeader('Authorization', `Bearer ${token}`)
         xhr.setRequestHeader('Accept', 'application/json')
+        if (type) xhr.setRequestHeader('Content-Type', type)
         if (this.cookie) xhr.setRequestHeader(COOKIE_SESSION_HEADER, COOKIE_SESSION_VALUE)
         xhr.withCredentials = this.cookie
         xhr.responseType = 'text'
@@ -1435,13 +1554,15 @@ export class ApiClient {
           }
           if (xhr.status >= 200 && xhr.status < 300 && body) {
             opts.onProgress?.(1)
-            resolve(body as AdminTrack)
+            resolve(body as T)
             return
           }
           const msg = body && typeof (body as { message?: unknown }).message === 'string' ? (body as { message: string }).message : undefined
           const failed = xhr.status >= 300 || (xhr.status > 0 && xhr.status < 200)
           const err = failed ? ApiError.fromStatus(xhr.status, msg) : new ApiError('bad_response', tl('err.badResponse'))
-          err.genuine = typeof (body as { code?: unknown } | null)?.code === 'string'
+          const code = (body as { code?: unknown } | null)?.code
+          err.genuine = typeof code === 'string'
+          if (typeof code === 'string') err.serverCode = code
           reject(err)
         }
         xhr.onerror = () => reject(new ApiError('network', tl('err.network')))
@@ -1451,9 +1572,7 @@ export class ApiClient {
           return
         }
         opts.signal?.addEventListener('abort', () => xhr.abort(), { once: true })
-        const form = new FormData()
-        form.append('file', file, filename)
-        xhr.send(form)
+        xhr.send(content)
       })
     try {
       return await send(session.accessToken)

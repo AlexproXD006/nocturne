@@ -2,6 +2,25 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 2.2.0 — 2026-12-28
+
+**Chat con amigos y tu música privada** · web, android, windows, linux, ios
+
+### Novedades
+
+- Chat con tus amigos: escribe y manda canciones. Ves si las han leído, escuchado, añadido a una lista o reenviado
+- Avisos cuando te escriben, también con la app cerrada, en Android y en la web. En Windows, con la app abierta o minimizada. Se activan en Ajustes › Cuenta
+- Tu música privada: cada cuenta sube sus canciones, 3 GB si el servidor no pone otro límite, y solo las ve quien las sube. Puedes pedir que se compartan con todos
+- Los vídeos con la letra se pueden crear en el servidor, sin que tu móvil o tu ordenador haga el trabajo
+- Buzón: manda sugerencias y errores desde la app a quien lleva el servidor
+- Ajustes separados en pestañas
+- Más fluida: en Android pide la frecuencia más alta de tu pantalla, hasta 240 Hz, y las barras de progreso gastan mucho menos
+
+### Correcciones
+
+- Android: el ecualizador y el preamplificador ya se notan al momento, con el altavoz y por Bluetooth
+- Las animaciones del visualizador van igual de rápido en todas las pantallas, y con «reducir movimiento» se quedan quietas
+
 ## 2.1.3 — 2026-12-28
 
 **Vídeos de letra a 60 fps** · web, android, windows, linux, ios

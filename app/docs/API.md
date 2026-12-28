@@ -841,10 +841,122 @@ reaches its restore step; cancelling the job before that leaves everything untou
 | `admin` | the whole [Admin API](#admin-api) and `User.role` | the Admin section is hidden |
 | `sources` | `GET /v1/admin/sources/search` and downloads for the listed sources (`spotify`, `youtube`) | no source search / download UI |
 | `uploadMaxBytes` | `POST /v1/admin/uploads`; the value is the maximum file size in bytes | the upload area is hidden |
+| `userUploads` | [Your own music](#your-own-music); `uploadMaxBytes` is the limit of each file there too | “Your music” is hidden |
+| `chat` | [Chat between friends](#chat-between-friends); it goes with `social` | friends only send songs to each other |
+| `feedback` | [Mailbox for the administrators](#mailbox) | nobody can write to them; crashes are still sent |
+| `push` | [Messages with the app closed](#messages-with-the-app-closed); it goes with `chat` | the switch in the settings is hidden |
 | `scrobble` | `POST /v1/tracks/:id/played` | stops sending play reports only when explicitly `false`; when absent the app still sends them, and ignores failures, so answer `204` or `404` |
 
 `name` and `version` are free-form display strings. `apiVersion` must be the number
 `1`; a different value makes the app refuse the server.
+
+## Your own music
+
+Every account that is signed in, limited ones too, uploads songs of its own when `capabilities.userUploads` is `true`.
+They are **private**: to anybody else, administrators included, they do not exist (`404`, never `403`, and in no list),
+until an administrator lets everybody have them.
+
+| Method | Path | Body | Answer |
+| --- | --- | --- | --- |
+| GET | `/v1/library/uploads` | – | `{items, usedBytes, limitBytes, maxFileBytes, enabled}`, newest first |
+| POST | `/v1/library/uploads?name=<file name>` | the file itself, raw | an item, `201` |
+| PATCH | `/v1/library/uploads/:id` | `{title?, artist?, album?}` (`""` clears artist or album) | the item |
+| DELETE | `/v1/library/uploads/:id` | – | `204`; the file and everything made from it are deleted |
+| POST | `/v1/library/uploads/:id/publish` | – | the item: `pending`, or `public` when an administrator asks |
+| POST | `/v1/library/uploads/:id/unpublish` | – | the item, `private` again for everybody |
+| GET | `/v1/admin/uploads` | – | `{items, usage, limitBytes}`: those waiting, with their `user`, and `{user, count, bytes}` of each account |
+| POST | `/v1/admin/uploads/:id/approve`, `/reject` | – | `{status}` |
+
+An item is `{track, status: "private" | "pending" | "public", bytes, at, rejected}`. While one is pending, administrators
+can hear it. `rejected` is `true` when the last answer was no; it can be asked for again.
+
+- The body is the raw file, not a form, so that nothing is written before the session and the size are checked. One
+  upload at a time for each account.
+- Refusals: `413` `payload_too_large` (over `maxFileBytes`) or `quota_exceeded` (over `limitBytes`), `507` `disk_full`,
+  `415` `unsupported_media_type` (extension, or not a song that can be read), `409` `upload_in_progress`, `400` / `408`
+  `upload_interrupted`, `403` `uploads_disabled`. `message` is in the language of the account.
+- A track that is not public carries `upload: "private" | "pending"`. Sending it to a friend, playing it together, its
+  share link, publishing its lyrics and reporting them answer `409` `private_upload`; its scope and taking it out of the
+  library, `409` `is_upload`.
+- The signed links of a song that is not public carry `u`, the account they were made for, and stop working as soon as
+  that account may not have the song.
+
+## Chat between friends
+
+Two friends write to each other when `capabilities.chat` is `true`. A message is words, a song, or both; the songs sent
+from their menu (`POST /v1/friends/:id/songs`) are messages of the same conversation.
+
+| Method | Path | Body | Answer |
+| --- | --- | --- | --- |
+| GET | `/v1/friends/chats` | – | `{items: [{person, last, unread}]}`, the latest first |
+| GET | `/v1/friends/:id/messages?before=&limit=50` | – | `{person, items, more}`, oldest first; `before` is the id of the oldest message one has, `limit` at most 100 |
+| POST | `/v1/friends/:id/messages` | `{text?, trackId?}` | the message, `201` |
+| POST | `/v1/friends/:id/messages/read` | – | `204`; everything they wrote is read |
+| DELETE | `/v1/friends/messages/:id` | – | `204`; one of mine, for both |
+
+A message is `{id, mine, text, at, track?}`. `track` is `null` when it carried a song that is not there any more. Mine
+have `read` too and, with a song, `heard`, `kept` (in a playlist) and `forwarded`:
+
+- They say that it happened after getting the song, and nothing else: not when, in which playlist or to whom.
+- What is done in a private session never turns them on, neither then nor when it is told later.
+- Only whoever wrote the message has them, and only while the two are friends.
+
+When they are not friends any more, whatever the reason (parted, blocked, or an account that is disabled), the
+conversation stays for both, and `person` is `{id, name: "", avatar: [], gone: true}`: what is there can be read, and
+each may delete what is theirs, but not write (`404`). It is not counted as unread and says nothing of what was read.
+Being friends again brings everything back. With no messages and no friendship there is no conversation: `404`.
+
+- `text` has up to 2000 characters. `400` with neither text nor song, `404` `track_not_found`, `409` `private_upload`,
+  and `429` with `Retry-After` over 40 messages a minute.
+- `GET /v1/friends` has `unreadMessages`, which already includes `unreadSongs`.
+- Events of the Connect stream: `{type: "social", what: "message", from, name}` to whoever gets a message, and
+  `{type: "social", what: "chat"}` when something else changed (sent from another device, deleted, read, heard...).
+
+Clients show `text` as text only, never as HTML.
+
+## Messages with the app closed
+
+Web Push (RFC 8030, 8291 and 8292), when `capabilities.push` is `true`. The browser or the phone gives an address of its
+own service, and the server sends each message there, encrypted for that device.
+
+| Method | Path | Body | Answer |
+| --- | --- | --- | --- |
+| GET | `/v1/push/key` | – | `{key}`: the server's public key (VAPID, base64url), to subscribe with |
+| POST | `/v1/push/subscriptions` | `{endpoint, keys: {p256dh, auth}}` | `204`; again whenever the app opens |
+| DELETE | `/v1/push/subscriptions` | `{endpoint}` | `204`; only one's own |
+
+What arrives, at most 3900 bytes: `{type: "message", from, title, body, tag}`. `title` is who writes, `body` what they
+say in one line and cut to 180 characters, or the song they sent in the language of the account, and `tag` is
+`chat:<from>`. Apps ignore a `type` they do not know.
+
+- A subscription belongs to the session it was made with. It stops at once when that one ends (signing out, another
+  password, a disabled account), and it is looked at each time something is sent. One that comes with another account is
+  of that account from then on.
+- Only `https` addresses of `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` and
+  `*.notify.windows.com` are taken: anything else is `400`. Redirections are not followed.
+- `404` and `410` of the service remove the subscription, and so do ten failures in a row. `429` and `5xx` have one more
+  try. An account has 20 at most.
+- Nothing is sent about a message that has been read or deleted, or when the two are not friends any more.
+- The keys of the server are in `push-key.pem`, in its data folder and out of the backups. With other keys everybody has
+  to turn it on again; the apps do it by themselves when they open.
+
+## Mailbox
+
+What people tell the administrators, and what the apps and the server notice by themselves. `capabilities.feedback`.
+
+| Method | Path | Body | Answer |
+| --- | --- | --- | --- |
+| POST | `/v1/feedback` | `{type: "idea"\|"bug", message, version?, os?, device?, log?}` | `201`; `message` has 3 to 4000 characters, 10 an hour |
+| POST | `/v1/diagnostics/crash` | what the app noticed | `201`; the same failure is kept once, with how many times |
+| GET | `/v1/admin/diagnostics` | – | `{reports}` |
+| GET | `/v1/admin/diagnostics/count` | – | `{open}` |
+| PATCH | `/v1/admin/diagnostics/:id` | `{done}` | `204` |
+| DELETE | `/v1/admin/diagnostics/:id` | – | `204` |
+| DELETE | `/v1/admin/diagnostics` | – | `204`; `?done=true` only those marked as done |
+
+The server writes down its own failures too: the type of the error, the route and the lines of code, never the message,
+which may carry data. One marked as done opens again if it happens with another version. Administrators with an e-mail
+address get at most one message an hour, without what the reports say.
 
 ## Security checklist
 

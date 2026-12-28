@@ -247,6 +247,13 @@ def _resolve_cover_path(file_path: str) -> str | None:
     return _extract_embedded_cover(file_path)
 
 
+def _shared_dirs(top: str, root: str, dirs: list[str]) -> list[str]:
+    """The folders of `root` with music for everybody: not the hidden ones (.stems, .covers, ...) nor where each account
+    keeps what it uploads (nocturne_api/uploads.py): a file left there is not everybody's."""
+    mine = os.path.join(top, "uploads")
+    return [d for d in dirs if not d.startswith(".") and not (root == mine and d == "users")]
+
+
 def scan_and_upsert(
     directory: str,
     on_progress: Callable[[int, int], None] | None = None,
@@ -262,7 +269,7 @@ def scan_and_upsert(
     directory = str(Path(directory).resolve())
     files: list[str] = []
     for root, _dirs, names in os.walk(directory):
-        _dirs[:] = [d for d in _dirs if not d.startswith('.')]  # skip hidden dirs (.stems, .covers, ...)
+        _dirs[:] = _shared_dirs(directory, root, _dirs)
         files.extend(os.path.join(root, n) for n in names if _is_final_audio(n))
 
     known_ids, known_paths = db.get_known_tracks()
@@ -732,7 +739,7 @@ class DownloadManager:
         if not music_path.exists():
             return found
         for root, _dirs, files in os.walk(music_path):
-            _dirs[:] = [d for d in _dirs if not d.startswith('.')]  # skip hidden dirs (.stems, .covers, ...)
+            _dirs[:] = _shared_dirs(str(music_path), root, _dirs)
             for fname in files:
                 if Path(fname).suffix.lower() in AUDIO_EXTENSIONS:
                     found.add(os.path.join(root, fname))

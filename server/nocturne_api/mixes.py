@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import catalog, config, lifecycle, sound
+from . import catalog, config, lifecycle, sound, uploads
 from .autoplay import SESSION_WINDOW, _parse, artist_names, artist_set, primary_artist, score_track
 
 logger = logging.getLogger("nocturne.mixes")
@@ -570,7 +570,7 @@ def _expired(rows: list[dict], now: datetime) -> bool:
 def _rebuild(account: dict, now: datetime) -> None:
     uid = account["id"]
     try:
-        with _locks[uid]:
+        with uploads.viewing(account), _locks[uid]:
             rows = _cached(uid)
             if not rows or _expired(rows, now):      # a forced refresh may have got here first
                 _store(uid, generate(account, now), now)

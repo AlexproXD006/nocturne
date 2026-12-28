@@ -29,7 +29,7 @@ from ..db import connect
 from ..mapping import avatar_images, track_to_wire, user_to_wire
 from ..auth import create_account, get_account_by_id
 from ..passwords import hash_password, MIN_PASSWORD_LEN
-from .. import backups, catalog, catalog_sync, cleanup, config, ownership, sound, spotify
+from .. import backups, catalog, catalog_sync, cleanup, config, ownership, sound, spotify, together, upload_files, uploads
 from ..routes_spotify import rate_limited_error
 
 import database as nova_db
@@ -141,7 +141,8 @@ def _start_job(kind: str, title: str, account: dict, work: Callable[[str], Optio
     async def _run() -> None:
         try:
             _set_job(job_id, status="running")
-            result = await run_in_threadpool(work, job_id)
+            with uploads.as_server():       # a job of the server, not of the administrator who asks for it
+                result = await run_in_threadpool(work, job_id)
             _set_job(job_id, status="done", finished_at=_now(), **(result or {}))
         except Exception as e:
             logger.warning("%s job failed: %s", kind, e)
@@ -279,6 +280,11 @@ async def search_sources(
 # Jobs (unified — downloads, imports, rescan, backup, restore)
 # ---------------------------------------------------------------------------
 
+def _of_a_private_song(job) -> bool:
+    """What somebody does with a song of theirs, like separating its stems, carries its title."""
+    return not uploads.unseen().isdisjoint(json.loads(job["track_ids"] or "[]"))
+
+
 @router.get("/jobs")
 async def list_jobs(account: dict = Depends(require_admin)):
     try:
@@ -298,6 +304,8 @@ async def list_jobs(account: dict = Depends(require_admin)):
     # Add Nocturne-only jobs (rescan, backup, restore) not in NOVA's queue
     nova_ids = {j.get("id") for j in nova_jobs}
     for row in db_jobs:
+        if _of_a_private_song(row):
+            continue
         nova_jid = row["nova_job_id"]
         if not nova_jid or nova_jid not in nova_ids:
             wire.append({
@@ -329,7 +337,7 @@ async def get_job(job_id: str, account: dict = Depends(require_admin)):
 
     with connect() as conn:
         row = conn.execute("SELECT * FROM v1_jobs WHERE id=? OR nova_job_id=?", (job_id, job_id)).fetchone()
-    if not row:
+    if not row or _of_a_private_song(row):
         raise HTTPException(status_code=404, detail={"message": "Job not found.", "code": "not_found"})
     return {
         "id": row["id"],
@@ -360,8 +368,8 @@ async def cancel_job(job_id: str, account: dict = Depends(require_admin)):
         pass
 
     with connect() as conn:
-        row = conn.execute("SELECT status FROM v1_jobs WHERE id=?", (job_id,)).fetchone()
-        if not row:
+        row = conn.execute("SELECT status, track_ids FROM v1_jobs WHERE id=?", (job_id,)).fetchone()
+        if not row or _of_a_private_song(row):
             raise HTTPException(status_code=404, detail={"message": "Job not found.", "code": "not_found"})
         if row["status"] in ("done", "failed", "cancelled"):
             raise HTTPException(status_code=409, detail={"message": "Job already finished.", "code": "conflict"})
@@ -519,9 +527,12 @@ async def lyrics_coverage(account: dict = Depends(require_admin)):
 
 
 @router.delete("/tracks/{track_id}", status_code=204)
-def delete_track(track_id: str, account: dict = Depends(require_admin)):
-    """Hides the song: the file stays on disk and it can be brought back."""
-    if not nova_db.hide_track(track_id, account["id"]):
+async def delete_track(track_id: str, account: dict = Depends(require_admin)):
+    """Hides the song: the file stays on disk and it can be brought back. One that somebody uploaded goes back to
+    being only theirs."""
+    if await run_in_threadpool(uploads.take_down, track_id):
+        together.withdraw(track_id)
+    elif not await run_in_threadpool(nova_db.hide_track, track_id, account["id"]):
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
     return Response(status_code=204)
 
@@ -729,17 +740,13 @@ async def rescan_library(account: dict = Depends(require_admin)):
 # Uploads
 # ---------------------------------------------------------------------------
 
-_UPLOAD_CHUNK = 1024 * 1024
-_ALLOWED_EXTS = {".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wav"}
-
-
 @router.post("/uploads", status_code=201)
 async def upload_track(
     file: UploadFile = File(...),
     account: dict = Depends(require_admin),
 ):
     ext = Path(file.filename or "").suffix.lower()
-    if ext not in _ALLOWED_EXTS:
+    if ext not in upload_files.EXTENSIONS:
         raise HTTPException(
             status_code=415,
             detail={"message": f"Unsupported file type: {ext}", "code": "unsupported_media_type"},
@@ -748,7 +755,7 @@ async def upload_track(
     music_dir = Path(config.MUSIC_ROOT)
     uploads_dir = music_dir / "uploads"
     uploads_dir.mkdir(parents=True, exist_ok=True)
-    dest = _unique_upload_dest(uploads_dir, file.filename or "", ext)
+    dest = upload_files.unique_dest(uploads_dir, file.filename or "", ext)
 
     # Stream to disk in chunks; the size limit is enforced while streaming so a
     # huge upload is never held in memory and is aborted as soon as it is over.
@@ -756,7 +763,7 @@ async def upload_track(
     try:
         with open(dest, "wb") as f:
             while True:
-                chunk = await file.read(_UPLOAD_CHUNK)
+                chunk = await file.read(upload_files.CHUNK)
                 if not chunk:
                     break
                 written += len(chunk)
@@ -773,120 +780,16 @@ async def upload_track(
         raise
 
     try:
-        # Module-level helpers (there is no `Downloader` class; the old import
-        # raised ImportError, so every upload failed and the file was deleted).
-        import downloader as nova_dl
-        track_id = nova_dl._stable_id(str(dest))
-        tags = nova_dl._read_tags(str(dest))
-        cover_path = nova_dl._resolve_cover_path(str(dest))
-
-        # _read_tags() defaults title to the saved file's stem; fall back to the
-        # ORIGINAL filename ("Artist - Title.ext", timestamp prefixes stripped).
-        title, artist = _upload_title_artist(tags, dest, file.filename or "")
-
-        track = {
-            "id": track_id,
-            "title": title,
-            "artist": artist,
-            "album": tags.get("album", ""),
-            "duration": tags.get("duration", 0),
-            "file_path": str(dest),
-            "cover_path": cover_path,
-        }
-        ownership.announce(ownership.Adder(account["id"], "upload"), track)
-        nova_db.upsert_track(track)
-        if not cover_path:
-            # No embedded/sidecar art: look up official cover art in the background
-            # (non-fatal; only auto-applied at the high-confidence threshold).
-            try:
-                import cover_art
-                cover_art.auto_apply_cover_async(track)
-            except Exception as exc:  # pragma: no cover - never fail the upload
-                import logging
-                logging.getLogger(__name__).warning("cover lookup not started: %s", exc)
-        # Synced lyrics from LRCLIB in the background (non-fatal, stored in v1_lyrics_auto).
-        try:
-            from .. import lyrics_auto
-            lyrics_auto.auto_fetch_async(track)
-        except Exception as exc:  # pragma: no cover - never fail the upload
-            import logging
-            logging.getLogger(__name__).warning("lyrics lookup not started: %s", exc)
-        row = nova_db.get_track(track_id)
-        return _admin_track(row or track)
+        row = upload_files.store(dest, file.filename or "",
+                                 lambda track: ownership.announce(ownership.Adder(account["id"], "upload"), track))
+        upload_files.look_up(row)
+        return _admin_track(row)
     except Exception as e:
         try:
             dest.unlink()
         except Exception:
             pass
         raise HTTPException(status_code=500, detail={"message": f"Upload failed: {e}", "code": "server_error"})
-
-
-# ---------------------------------------------------------------------------
-# Upload filename helpers
-# ---------------------------------------------------------------------------
-
-import re as _re
-import time as _time
-import unicodedata as _ud
-
-_UPLOAD_STEM_MAX = 120
-_UPLOAD_ALLOWED_PUNCT = set(" -_.,()[]&'!+#@")
-_TS_PREFIX_RE = _re.compile(r"^\s*\d{10,14}[_\-\s]+")
-_TRACKNO_PREFIX_RE = _re.compile(r"^\s*\d{1,3}\s*[.\-_)]\s+")
-
-
-def _sanitize_upload_stem(filename: str) -> str:
-    """
-    Turn a client-supplied filename into a safe stem: no directories, no control
-    characters, no '..', only Unicode letters/digits/spaces and basic punctuation,
-    collapsed whitespace, at most 120 chars. Never empty.
-    """
-    name = _ud.normalize("NFC", filename or "")
-    name = name.replace("\\", "/").split("/")[-1]          # drop any directory part
-    stem = name.rsplit(".", 1)[0] if "." in name.strip(".") else name
-    out = []
-    for ch in stem:
-        # letters, digits (any script) and basic punctuation; everything else
-        # (control chars, separators, symbols, quotes, <>:|?* ...) becomes a space
-        ok = _ud.category(ch)[0] in "LN" or ch in _UPLOAD_ALLOWED_PUNCT
-        out.append(ch if ok else " ")
-    stem = "".join(out)
-    stem = _re.sub(r"\.{2,}", ".", stem)
-    stem = _re.sub(r"\s+", " ", stem).strip(" .-_")
-    stem = stem[:_UPLOAD_STEM_MAX].strip(" .-_")
-    return stem or "upload"
-
-
-def _unique_upload_dest(uploads_dir: Path, filename: str, ext: str) -> Path:
-    """uploads/<epoch_ms>_<sanitized original name><ext> (ext already validated)."""
-    stem = _sanitize_upload_stem(filename)
-    ms = int(_time.time() * 1000)
-    dest = uploads_dir / f"{ms}_{stem}{ext}"
-    n = 1
-    while dest.exists():
-        dest = uploads_dir / f"{ms}_{stem} ({n}){ext}"
-        n += 1
-    return dest
-
-
-def _meta_from_filename(filename: str) -> tuple[str, Optional[str]]:
-    """'1777975625411_Artist - Title.m4a' -> ('Title', 'Artist'); else (stem, None)."""
-    stem = _sanitize_upload_stem(filename)
-    stem = _TS_PREFIX_RE.sub("", stem)
-    stem = _TRACKNO_PREFIX_RE.sub("", stem).strip() or stem
-    parts = _re.split(r"\s+[-–—]\s+", stem, maxsplit=1)
-    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-        return parts[1].strip(), parts[0].strip()
-    return stem.strip(), None
-
-
-def _upload_title_artist(tags: dict, dest: Path, original_filename: str) -> tuple[str, str]:
-    tag_title = (tags.get("title") or "").strip()
-    tag_artist = (tags.get("artist") or "").strip()
-    if tag_title and tag_title != dest.stem:
-        return tag_title, tag_artist
-    title, artist = _meta_from_filename(original_filename or dest.name)
-    return title, tag_artist or (artist or "")
 
 
 # ---------------------------------------------------------------------------
@@ -1223,7 +1126,8 @@ async def delete_user(user_id: str, account: dict = Depends(require_admin)):
         for table in ("v1_subsonic_queue", "v1_app_passwords", "v1_refresh_tokens", "v1_token_families", "v1_password_resets",
                       "v1_connect_sessions", "v1_plays", "v1_likes", "v1_mixes", "v1_eq_state", "v1_eq_presets",
                       "v1_spotify_tokens", "v1_spotify_imports", "v1_listenbrainz", "v1_listenbrainz_queue",
-                      "v1_diagnostics", "v1_stems_usage", "v1_yt_usage"):
+                      "v1_diagnostics", "v1_stems_usage", "v1_yt_usage",
+                      "v1_push_subscriptions"):
             conn.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
         conn.execute("DELETE FROM v1_playlist_shares WHERE playlist_id IN (SELECT playlist_id FROM v1_playlist_meta WHERE owner_id=?)",
                      (user_id,))
@@ -1231,6 +1135,8 @@ async def delete_user(user_id: str, account: dict = Depends(require_admin)):
     delete_smart_playlists(user_id)
     from ..social import forget_account
     forget_account(user_id)
+    for track_id in await run_in_threadpool(uploads.forget_account, user_id):
+        together.withdraw(track_id)
     ownership.forget_account(user_id)
     from ..avatars import remove_file
     remove_file(target.get("avatar"))

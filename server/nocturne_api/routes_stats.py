@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from . import catalog, stats as S
+from . import catalog, stats as S, uploads
 from .artist_images import get_artist_image, get_artist_images
 from .auth import require_user
 from .db import connect
@@ -153,6 +153,6 @@ async def stats_heatmap(
 @router.get("/artists/{artist_id}/image")
 async def artist_image(artist_id: str, account: dict = Depends(require_user)):
     ent = lookup_entity(artist_id)
-    if not ent or ent["kind"] != "artist":
+    if not ent or ent["kind"] != "artist" or (uploads.unseen() and not catalog.current().artist(artist_id)):
         raise HTTPException(status_code=404, detail={"message": "Artist not found.", "code": "not_found"})
     return {"id": artist_id, "name": ent["name"], "url": await get_artist_image(ent["name"])}

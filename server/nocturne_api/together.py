@@ -286,6 +286,15 @@ def set_state(room: Room, track_id: Optional[str], track: Optional[dict], likers
     _tell_state(room)
 
 
+def withdraw(track_id: str) -> None:
+    """The song is nobody's to share any more: no room goes on with it, nor has it waiting."""
+    for room in _rooms.values():
+        room.waiting = deque((e for e in room.waiting if e["trackId"] != track_id), maxlen=WAITING_MAX)
+        if room.state and room.state["trackId"] == track_id:
+            room.likers, room.state = set(), None
+            _tell_state(room)
+
+
 def told_by_app(room: Room, device: Optional[str]) -> None:
     room.told_at = time.monotonic()
     room.device = device

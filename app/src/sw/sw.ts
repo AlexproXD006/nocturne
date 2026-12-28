@@ -1,5 +1,6 @@
 // Service worker of the hosted web player (/app/): keeps the app itself so it opens without a connection.
 // Built by vite.web.config.ts into dist-hosted/sw.js. The API (/v1) is never touched.
+import { CHANGED, chatAddress, isId, readNote, TAPPED, type PushNote } from './push'
 import { CACHE_PREFIX, cachesToDelete, decide } from './strategy'
 
 /** Files of this build, relative to the scope, and the hash of that list. */
@@ -14,12 +15,36 @@ interface FetchEvent extends ExtendableEvent {
   request: Request
   respondWith(response: Promise<Response>): void
 }
+interface PushMessageEvent extends ExtendableEvent {
+  data: { text(): string } | null
+}
+interface NotificationEvent extends ExtendableEvent {
+  notification: Notification
+}
+interface SubscriptionChangeEvent extends ExtendableEvent {
+  oldSubscription?: PushSubscription | null
+  newSubscription?: PushSubscription | null
+}
+interface WindowClient {
+  url: string
+  visibilityState: DocumentVisibilityState
+  focused: boolean
+  focus(): Promise<WindowClient>
+  postMessage(data: unknown): void
+}
 interface WorkerScope {
-  registration: { scope: string; unregister(): Promise<boolean> }
-  clients: { claim(): Promise<void> }
+  registration: Pick<ServiceWorkerRegistration, 'scope' | 'unregister' | 'pushManager' | 'showNotification' | 'getNotifications'>
+  clients: {
+    claim(): Promise<void>
+    matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<WindowClient[]>
+    openWindow(url: string): Promise<unknown>
+  }
   skipWaiting(): Promise<void>
   addEventListener(type: 'install' | 'activate', listener: (event: ExtendableEvent) => void): void
   addEventListener(type: 'fetch', listener: (event: FetchEvent) => void): void
+  addEventListener(type: 'push', listener: (event: PushMessageEvent) => void): void
+  addEventListener(type: 'notificationclick', listener: (event: NotificationEvent) => void): void
+  addEventListener(type: 'pushsubscriptionchange', listener: (event: SubscriptionChangeEvent) => void): void
   addEventListener(type: 'message', listener: (event: ExtendableEvent & { data: unknown }) => void): void
 }
 
@@ -117,6 +142,43 @@ async function fresh(request: Request): Promise<Response> {
   }
 }
 
+/** Safari takes the permission away from a page that gets a message and shows nothing. */
+const MUST_SHOW = /AppleWebKit/.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent)
+
+/** The windows of the player, not those of other pages of this server. */
+async function windows(): Promise<WindowClient[]> {
+  return (await sw.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => c.url.startsWith(SCOPE))
+}
+
+async function told(note: PushNote): Promise<void> {
+  // In sight, the player says it by itself, or shows the message.
+  const seen = (await windows()).some((c) => c.visibilityState === 'visible')
+  if (seen && !MUST_SHOW) return
+  const { title, body, tag, from } = note
+  // `renotify` is not in every list of options: a second message of the same friend sounds too.
+  const options = { body, tag, renotify: !seen, silent: seen, icon: new URL('icon-192.png', SCOPE).href, data: { from } }
+  await sw.registration.showNotification(title, options)
+  if (seen) (await sw.registration.getNotifications({ tag })).forEach((n) => n.close())
+}
+
+async function touched(from: string): Promise<void> {
+  const open = await windows()
+  const client = open.find((c) => c.focused) ?? open.find((c) => c.visibilityState === 'visible') ?? open[0]
+  if (!client) return void (await sw.clients.openWindow(chatAddress(from, SCOPE)))
+  // The message first: the window may refuse to come to the front, and it is where it has to go all the same.
+  client.postMessage({ type: TAPPED, from })
+  await client.focus()
+}
+
+/** The browser has changed the address. An open window tells the server; if there is none, the next one that opens. */
+async function moved(event: SubscriptionChangeEvent): Promise<void> {
+  if (!event.newSubscription && event.oldSubscription) {
+    const { applicationServerKey } = event.oldSubscription.options
+    await sw.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
+  }
+  for (const client of await windows()) client.postMessage({ type: CHANGED })
+}
+
 sw.addEventListener('install', (event) => event.waitUntil(install().then(() => sw.skipWaiting())))
 
 sw.addEventListener('activate', (event) => event.waitUntil(activate()))
@@ -132,3 +194,16 @@ sw.addEventListener('fetch', (event) => {
 sw.addEventListener('message', (event) => {
   if ((event.data as { type?: unknown } | null)?.type === 'nocturne:unregister') event.waitUntil(retire())
 })
+
+sw.addEventListener('push', (event) => {
+  const note = readNote(event.data?.text())
+  if (note) event.waitUntil(told(note))
+})
+
+sw.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const from = (event.notification.data as { from?: unknown } | null)?.from
+  if (isId(from)) event.waitUntil(touched(from))
+})
+
+sw.addEventListener('pushsubscriptionchange', (event) => event.waitUntil(moved(event)))

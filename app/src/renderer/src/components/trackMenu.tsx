@@ -56,6 +56,8 @@ export function TrackMenu({
   // In somebody else's group they choose what comes next.
   const leader = useTogether((s) => (s.room?.me === 'guest' ? s.room.host.name : null))
   const streamed = isStreamed(track)
+  // Until it is public there is nobody to share it with.
+  const closed = track.upload !== undefined
   const artist = track.artists[0]
 
   const suggest = async (name: string): Promise<void> => {
@@ -86,8 +88,8 @@ export function TrackMenu({
     onSelect: () => (void useOffline.getState().downloadTracks([track]), toast(tr('dl.queued', { count: 1 })))
   })
   add(saveFileOn && !streamed, { label: tr('dl.saveMp3'), icon: <FileDown />, onSelect: () => void saveTrackMp3(track) })
-  add(social && !streamed, { label: tr('tl.sendToFriend'), icon: <Send />, onSelect: () => useSendSong.getState().open(track) })
-  add(true, { label: tr('share.menu'), icon: <Share2 />, onSelect: () => (streamed ? shareStreamed(track) : useSongShare.getState().open(track)) })
+  add(social && !streamed && !closed, { label: tr('tl.sendToFriend'), icon: <Send />, onSelect: () => useSendSong.getState().open(track) })
+  add(!closed, { label: tr('share.menu'), icon: <Share2 />, onSelect: () => (streamed ? shareStreamed(track) : useSongShare.getState().open(track)) })
   add(lyricsEditor && !streamed, { label: tr('lyr.edit'), icon: <Mic2 />, onSelect: () => useLyricsEditor.getState().open(track) })
   add(stemsOn && !streamed, { label: tr('stems.menu'), icon: <Layers />, onSelect: () => useStems.getState().openSheet(track) })
   add(Boolean(track.album), { label: tr('tl.goAlbum'), icon: <Disc3 />, onSelect: () => go({ name: 'album', id: track.album!.id }) })

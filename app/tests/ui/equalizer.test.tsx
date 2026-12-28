@@ -22,7 +22,7 @@ vi.mock('@/services', async () => {
 
 import { EqCurve, pointToBand } from '@/components/EqCurve'
 import { EqualizerPage } from '@/pages/Equalizer'
-import { useEq } from '@/services'
+import { useConnect, useEq } from '@/services'
 import { setLanguagePref } from '@/i18n'
 
 beforeEach(() => {
@@ -145,5 +145,15 @@ describe('EqualizerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await vi.waitFor(() => expect(useEq.getState().presets.map((p) => p.name)).toEqual(['Night out']))
     expect(await screen.findByRole('radio', { name: 'Night out' })).toHaveAttribute('aria-checked', 'true')
+  })
+})
+
+describe('while another device plays', () => {
+  it('says that this one is what changes', () => {
+    render(<EqualizerPage />)
+    expect(screen.queryByText(/is heard on this device/)).not.toBeInTheDocument()
+    act(() => useConnect.setState({ remote: { id: 'd1', name: 'Living room', state: {}, at: 0 } } as never))
+    expect(screen.getByText('The music is playing on Living room. What you change here is heard on this device.')).toBeInTheDocument()
+    act(() => useConnect.setState({ remote: null }))
   })
 })

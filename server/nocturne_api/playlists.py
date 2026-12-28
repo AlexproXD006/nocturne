@@ -197,8 +197,10 @@ def _insert_entries(playlist_id: str, track_ids: list[str], *, replace: bool = F
     conn = nova_db.connect()
     try:
         with conn:
+            # Whoever replaces them all does not know of the ones left out here, and they are not theirs to take out.
+            unknown = nova_db.playlist_places(conn, playlist_id) if replace else {}
             if replace:
-                conn.execute("DELETE FROM playlist_tracks WHERE playlist_id=?", (playlist_id,))
+                conn.execute("DELETE FROM playlist_tracks WHERE playlist_id=? AND track_id IN (SELECT id FROM tracks)", (playlist_id,))
             max_pos = conn.execute(
                 "SELECT COALESCE(MAX(position), -1) FROM playlist_tracks WHERE playlist_id=?",
                 (playlist_id,),
@@ -209,9 +211,16 @@ def _insert_entries(playlist_id: str, track_ids: list[str], *, replace: bool = F
                 [(e, playlist_id, tid, max_pos + 1 + i, now)
                  for i, (e, tid) in enumerate(zip(entry_ids, track_ids))],
             )
+            if unknown:
+                nova_db.set_playlist_order(conn, playlist_id, entry_ids, unknown)
     finally:
         conn.close()
     return entry_ids
+
+
+def _kept(user_id: str, track_ids: Iterable[str]) -> None:
+    from . import sent_songs        # which reads who are friends, and that reads playlists
+    sent_songs.kept(user_id, track_ids)
 
 
 def append_tracks(playlist_id: str, track_ids: list[str],
@@ -235,6 +244,7 @@ def append_tracks(playlist_id: str, track_ids: list[str],
     entry_ids = _insert_entries(playlist_id, added)
     if by:
         playlist_access.note_added(playlist_id, dict.fromkeys(entry_ids, by))
+        _kept(by, added)
     return added, skipped
 
 
@@ -253,6 +263,8 @@ def replace_tracks(playlist_id: str, track_ids: list[str], by: Optional[str] = N
                                              for e, t in zip(entry_ids, track_ids)})
     with connect() as conn:
         playlist_access.forget_entries(conn, who)
+    if by:
+        _kept(by, set(track_ids) - {t for _, t in before})
 
 
 def set_order(playlist_id: str, ordered_ids: list[str]) -> None:
@@ -410,7 +422,9 @@ def create(name: str, owner_id: Optional[str], description: Optional[str] = None
     _upsert_meta(row["id"], owner_id=owner_id, description=description or None,
                  set_owner=True, set_description=True)
     if track_ids:
-        append_tracks(row["id"], track_ids)
+        added, _ = append_tracks(row["id"], track_ids)
+        if owner_id:
+            _kept(owner_id, added)
     return row
 
 

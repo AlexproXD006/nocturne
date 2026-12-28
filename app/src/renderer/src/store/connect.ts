@@ -45,7 +45,7 @@ export interface ConnectDeps {
   notify?: (message: string, tone?: 'info' | 'error') => void
   native?: ConnectNativeLink
   /** Something changed among friends (a request, a song, a new session of theirs). */
-  onSocial?: (what: string) => void
+  onSocial?: (event: Extract<ConnectEvent, { type: 'social' }>) => void
   /** Injectable for tests; defaults to the global EventSource. */
   makeEventSource?: (url: string) => EventSource
   now?: () => number
@@ -295,7 +295,7 @@ export function createConnectStore(deps: ConnectDeps): UseBoundStore<StoreApi<Co
   function onEvent(event: ConnectEvent): void {
     if (event.type === 'command') void executeCommand(event.kind, event.payload ?? {})
     else if (event.type === 'closed') void reregister()
-    else if (event.type === 'social') deps.onSocial?.(event.what ?? '')
+    else if (event.type === 'social') deps.onSocial?.(event)
     else if (event.type === 'state' && event.sessionId && event.sessionId !== store.getState().selfId) {
       applyState(event.sessionId, event.state ?? {}, true)
     }

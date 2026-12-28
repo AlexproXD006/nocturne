@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse
 from . import config
 from .auth import require_user
 from .registration import require_trusted
-from .signing import _sign, verify_media_url
+from .signing import open_song, sign_song
 
 import database as nova_db
 
@@ -148,9 +148,9 @@ def _evict(keep: Optional[Path] = None) -> None:
         f.unlink(missing_ok=True)
 
 
-def _signed(path: str, fmt: str) -> str:
-    exp = int(time.time()) + _URL_TTL
-    return f"{config.PUBLIC_URL}{path}?format={fmt}&sig={_sign(config.MEDIA_SECRET, path, exp)}&exp={exp}"
+def _signed(track_id: str, fmt: str) -> str:
+    path = f"/v1/media/download/{track_id}"
+    return f"{config.PUBLIC_URL}{path}?format={fmt}&{sign_song(track_id, path, int(time.time()) + _URL_TTL)}"
 
 
 @router.get("/tracks/{track_id}/download")
@@ -159,7 +159,7 @@ async def download_info(track_id: str, format: str = Query("mp3"), account: dict
     row = await run_in_threadpool(_track, track_id)
     ext = ".mp3" if fmt == "mp3" else (Path(row["file_path"]).suffix.lower() or ".mp3")
     return {
-        "url": _signed(f"/v1/media/download/{track_id}", fmt),
+        "url": _signed(track_id, fmt),
         "filename": filename_for(row, ext),
         "format": "mp3" if fmt == "mp3" else ext.lstrip("."),
         "mimeType": _MIME.get(ext, "application/octet-stream"),
@@ -168,8 +168,9 @@ async def download_info(track_id: str, format: str = Query("mp3"), account: dict
 
 
 @router.get("/media/download/{track_id}")
-async def download_file(track_id: str, format: str = Query("mp3"), sig: str = Query(...), exp: str = Query(...)):
-    if not verify_media_url(f"/v1/media/download/{track_id}", sig, exp):
+async def download_file(track_id: str, format: str = Query("mp3"), sig: str = Query(...), exp: str = Query(...),
+                        u: Optional[str] = Query(None, max_length=64)):
+    if not open_song(f"/v1/media/download/{track_id}", sig, exp, u):
         raise _err(403, "Invalid or expired URL.", "forbidden")
     fmt = format if format in FORMATS else "mp3"
     row = await run_in_threadpool(_track, track_id)

@@ -179,7 +179,7 @@ def _apply_clean_title(track_id: str, artist: str, title: str) -> None:
         lib = nova_db.connect()
         try:
             with lib:
-                lib.execute("UPDATE tracks SET title=?, artist=? WHERE id=?", (title, artist, track_id))
+                lib.execute("UPDATE main.tracks SET title=?, artist=? WHERE id=?", (title, artist, track_id))
         finally:
             lib.close()
     except Exception as e:
@@ -370,7 +370,9 @@ def _video_id_for_track(track_id: str) -> str:
     """yt:<id> -> <id>; a library track -> its music video, or the video it was saved from; else 404."""
     if track_id.startswith("yt:"):
         return _vid(track_id[3:])
-    from . import clips
+    from . import clips, uploads
+    if track_id in uploads.unseen():
+        raise _err(404, "no_video", "This track has no video.")
     clip = clips.stored(track_id)
     if clip and clip["videoId"]:
         return _vid(clip["videoId"])

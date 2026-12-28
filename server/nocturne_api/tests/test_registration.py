@@ -7,6 +7,8 @@ from nocturne_api import ratelimit, registration as reg, settings_store
 from nocturne_api.auth import create_account, get_account_by_username
 from nocturne_api.db import connect
 
+from .test_social import PEOPLE
+
 PW = "luna-llena-2026"
 
 
@@ -17,7 +19,8 @@ def H(tok):
 @pytest.fixture(autouse=True)
 def clean(app, monkeypatch):
     with connect() as c:
-        c.execute("DELETE FROM v1_accounts WHERE self_registered=1")
+        # Also those the tests about friends make: here their names have to be free.
+        c.execute(f"DELETE FROM v1_accounts WHERE self_registered=1 OR username IN ({','.join('?' * len(PEOPLE))})", list(PEOPLE))
         c.execute("DELETE FROM v1_settings WHERE key='registration'")
     ratelimit._windows.clear()
     monkeypatch.setattr(reg, "PER_IP_HOUR", 50)

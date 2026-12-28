@@ -1,5 +1,12 @@
 use nocturne_core::{links::SCHEME, secrets::Vault};
-use std::{io, path::Path, process::Command, ptr, slice, sync::Mutex};
+use std::{
+    collections::VecDeque,
+    io,
+    path::Path,
+    process::Command,
+    ptr, slice,
+    sync::{Mutex, MutexGuard},
+};
 use tauri::{
     WebviewWindow,
     window::{Effect, EffectsBuilder},
@@ -160,9 +167,19 @@ pub fn open(link: &str) -> io::Result<()> {
     if done.0 as usize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-pub fn notify(title: &str, body: &str, on_click: impl Fn() + Send + 'static) -> bool {
-    /// While it is shown: without it, the click would come to nobody.
-    static SHOWN: Mutex<Option<ToastNotification>> = Mutex::new(None);
+/// Past this many, the oldest notification no longer answers a click.
+const SHOWN_MAX: usize = 20;
+
+/// The notifications shown, each with its group and tag: without them, a click would come to nobody.
+type Shown = VecDeque<(String, String, ToastNotification)>;
+
+fn shown() -> MutexGuard<'static, Shown> {
+    static SHOWN: Mutex<Shown> = Mutex::new(VecDeque::new());
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One with the group and tag of an earlier one takes its place.
+pub fn notify(group: &str, tag: &str, title: &str, body: &str, on_click: impl Fn() + Send + 'static) -> bool {
     let show = || -> windows::core::Result<()> {
         let xml = XmlDocument::new()?;
         xml.LoadXml(&HSTRING::from("<toast><visual><binding template=\"ToastGeneric\"><text/><text/></binding></visual></toast>"))?;
@@ -171,15 +188,30 @@ pub fn notify(title: &str, body: &str, on_click: impl Fn() + Send + 'static) -> 
             texts.Item(i as u32)?.AppendChild(&xml.CreateTextNode(&HSTRING::from(text))?)?;
         }
         let toast = ToastNotification::CreateToastNotification(&xml)?;
+        toast.SetGroup(&HSTRING::from(group))?;
+        toast.SetTag(&HSTRING::from(tag))?;
         toast.Activated(&TypedEventHandler::new(move |_, _| {
             on_click();
             Ok(())
         }))?;
+        // Held while showing, so that two of one tag are kept in the order in which they were shown.
+        let mut shown = shown();
         ToastNotificationManager::CreateToastNotifierWithId(&unsafe { APP_ID.to_hstring() })?.Show(&toast)?;
-        *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(toast);
+        shown.retain(|(g, t, _)| g != group || t != tag);
+        shown.push_back((group.to_owned(), tag.to_owned(), toast));
+        if shown.len() > SHOWN_MAX {
+            shown.pop_front();
+        }
         Ok(())
     };
     show().is_ok()
+}
+
+/// Takes that one out of the notification centre.
+pub fn clear_notification(group: &str, tag: &str) {
+    let _ = ToastNotificationManager::History()
+        .and_then(|history| history.RemoveGroupedTagWithId(&HSTRING::from(tag), &HSTRING::from(group), &unsafe { APP_ID.to_hstring() }));
+    shown().retain(|(g, t, _)| g != group || t != tag);
 }
 
 /// Whether the installer put it here, and so another installer can replace it.

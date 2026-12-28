@@ -7,8 +7,8 @@ android {
         applicationId "es.alexcloudweb.nocturne"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 200100399
-        versionName "2.1.3"
+        versionCode 200200099
+        versionName "2.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -68,6 +68,11 @@ dependencies {
     // AndroidX Palette: adaptive widget colours from the current cover.
     implementation "androidx.palette:palette:1.0.0"
     // nocturne:palette-end
+    // nocturne:push-begin
+    // Web Push through Google Play services, without a Firebase project (Apache 2.0).
+    implementation "org.unifiedpush.android:connector:3.3.6"
+    implementation "org.unifiedpush.android:embedded-fcm-distributor:3.1.0"
+    // nocturne:push-end
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

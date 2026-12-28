@@ -29,3 +29,12 @@ The look, its values and the optical model of the "Glass27" theme (`app/src/rend
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+## UnifiedPush
+
+The Android app receives Web Push through **UnifiedPush**: `org.unifiedpush.android:connector`
+(https://codeberg.org/UnifiedPush/android-connector) and `org.unifiedpush.android:embedded-fcm-distributor`
+(https://codeberg.org/UnifiedPush/android-embedded_fcm_distributor). Both are installed from Maven as they are, not
+adapted, and are under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). With them come Tink,
+Gson, the Kotlin standard library and kotlinx.coroutines (Apache License, Version 2.0) and Protocol Buffers for Java
+(BSD 3-Clause, Copyright Google Inc.; https://github.com/protocolbuffers/protobuf/blob/main/LICENSE).

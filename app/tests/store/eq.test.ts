@@ -123,6 +123,32 @@ describe('eq store: server sync', () => {
     expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, preamp: -2 }))
   })
 
+  it('an answer from before a change does not undo it, even once it was saved', async () => {
+    const { store, api, apply } = setup()
+    let answer!: (w: EqStateWire) => void
+    api.eqState.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    const loading = store.getState().load()
+    store.getState().setPreamp(-9)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(store.getState().unsynced).toBe(false)
+    answer(wire({ updatedAt: 'before' }))
+    await loading
+    expect(store.getState()).toMatchObject({ preamp: -9, synced: true })
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ preamp: -9 }))
+  })
+
+  it('an answer for the account before is not used for the next one', async () => {
+    const { store, api } = setup()
+    let answer!: (w: EqStateWire) => void
+    api.eqState.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    const first = store.getState().load()
+    store.getState().reset()
+    await store.getState().load()
+    answer(wire({ preamp: -6, updatedAt: 'a' }))
+    await first
+    expect(store.getState().preamp).toBe(0)
+  })
+
   it('uploads a first-time local curve when the server has never stored one', async () => {
     const { store, api } = setup(wire({ updatedAt: null }))
     store.getState().selectBuiltin('rock')

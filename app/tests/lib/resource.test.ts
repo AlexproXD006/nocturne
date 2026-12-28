@@ -359,6 +359,24 @@ describe('invalidate', () => {
   })
 })
 
+describe('invalidated while it loads', () => {
+  it('shows what comes, but does not take it for fresh: it may be from before the change', async () => {
+    const { cache } = make()
+    const d = deferred<string>()
+    const fetcher = vi.fn().mockReturnValueOnce(d.promise).mockResolvedValue('after')
+    const heard = vi.fn(() => cache.isFresh('k'))
+    cache.subscribe('k', heard)
+    const first = cache.load('k', fetcher)
+    cache.invalidate('k')
+    d.resolve('before')
+    await expect(first).resolves.toBe('before')
+    expect(cache.isFresh('k')).toBe(false)
+    expect(heard).toHaveLastReturnedWith(false)
+    await expect(cache.load('k', fetcher)).resolves.toBe('after')
+    expect(cache.isFresh('k')).toBe(true)
+  })
+})
+
 describe('clear', () => {
   it('drops all entries and notifies subscribers', async () => {
     const { cache } = make()

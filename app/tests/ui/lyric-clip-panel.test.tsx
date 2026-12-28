@@ -9,10 +9,12 @@ import { useUi } from '@/store/ui'
 const h = vi.hoisted(() => ({
   platform: { kind: 'web', openExternal: vi.fn(), saveOrShareImage: vi.fn() },
   trackSnippet: vi.fn(),
+  renderClip: vi.fn(),
+  serverDraws: false,
   encodeVideo: vi.fn(),
   can: true
 }))
-vi.mock('@/services', () => ({ api: { trackSnippet: h.trackSnippet }, platform: h.platform, useSession: () => undefined }))
+vi.mock('@/services', () => ({ api: { trackSnippet: h.trackSnippet, renderClip: h.renderClip }, platform: h.platform, useSession: (sel: (s: unknown) => unknown) => sel({ server: { capabilities: { clipRender: h.serverDraws } } }) }))
 vi.mock('@/platform', () => ({ platform: h.platform }))
 vi.mock('@/lib/encodeVideo', () => ({ canEncodeVideo: () => h.can, encodeVideo: h.encodeVideo }))
 vi.mock('@/lib/brandMark', () => ({ loadMoonLoop: async () => null, loadBrandMark: async () => undefined, drawBrand: () => undefined, drawMark: () => undefined }))
@@ -28,7 +30,7 @@ const pick = (name: string): Promise<void> => user.click(screen.getByRole('radio
 
 beforeEach(() => {
   vi.clearAllMocks()
-  Object.assign(h, { can: true })
+  Object.assign(h, { can: true, serverDraws: false })
   h.platform.kind = 'web'
   h.trackSnippet.mockResolvedValue(snippet)
   h.encodeVideo.mockResolvedValue({ blob: new Blob(['v']), codec: 'h264', fps: 30 })
@@ -51,6 +53,28 @@ describe('lyrics as a video or as audio', () => {
     h.platform.saveOrShareImage.mockResolvedValue('saved')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(h.platform.saveOrShareImage).toHaveBeenCalledWith(expect.objectContaining({ type: 'video/mp4' }), 'A - B.mp4', { intent: 'save', title: 'B' })
+  })
+
+  it('leaves the drawing to a server that does it, even where the device cannot', async () => {
+    Object.assign(h, { serverDraws: true, can: false })
+    h.renderClip.mockResolvedValue(snippet)
+    open()
+    await pick('Video')
+    await user.click(await screen.findByRole('button', { name: 'Create video' }))
+    expect(await screen.findByLabelText('Video of B')).toBeInTheDocument()
+    expect(h.renderClip).toHaveBeenCalledWith('t1', { ...clip, title: 'B', artist: 'A' }, expect.any(AbortSignal))
+    expect(h.encodeVideo).not.toHaveBeenCalled()
+  })
+
+  it('draws it here when the server cannot after all', async () => {
+    h.serverDraws = true
+    h.renderClip.mockRejectedValue(new ApiError('server', 'x', 503))
+    open()
+    await pick('Video')
+    await user.click(await screen.findByRole('button', { name: 'Create video' }))
+    expect(await screen.findByLabelText('Video of B')).toBeInTheDocument()
+    expect(h.encodeVideo).toHaveBeenCalledOnce()
+    expect(h.trackSnippet).toHaveBeenCalledOnce()
   })
 
   it('asks for the audio alone, and the apps save it with the system', async () => {

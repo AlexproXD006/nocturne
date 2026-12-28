@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from math import sqrt
 from typing import Iterable, Optional
 
-from . import catalog, playlist_access, playlists as pl
+from . import catalog, playlist_access, playlists as pl, uploads
 from .db import connect
 from .mapping import avatar_images, tracks_to_wire
 
@@ -30,7 +30,8 @@ NOW_FRESH_S = 75             # apps report what they play about every 20 s
 PRIVATE_HOURS = 6
 TOP_DAYS = 90
 ACTIVITY_DAYS = 30
-MESSAGES_KEPT = 200          # for each person
+SONGS_LISTED = 200           # songs received, for each person
+MESSAGES_KEPT = 2000         # of each two people
 SWITCHES = {"showProfile": "show_profile", "showNow": "show_now", "showTop": "show_top", "showActivity": "show_activity"}
 _OFF = {"bio": "", "show_profile": 0, "show_now": 0, "show_top": 0, "show_activity": 0, "invite": None}
 
@@ -177,6 +178,11 @@ def are_friends(a: str, b: str) -> bool:
                             " AND x.disabled=0 AND x.pending=0 AND y.disabled=0 AND y.pending=0", _pair(a, b)).fetchone() is not None
 
 
+def friends_of(user_id: str) -> dict[str, dict]:
+    """{id: person} of everybody `are_friends` says yes to."""
+    return _people(friend_ids(user_id))
+
+
 def _blocked_between(conn, a: str, b: str) -> bool:
     return conn.execute("SELECT 1 FROM v1_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)",
                         (a, b, b, a)).fetchone() is not None
@@ -298,30 +304,36 @@ def accept(user_id: str, other: str) -> None:
         raise SocialError(404, "not_found", "There is no such request.")
 
 
-def remove(user_id: str, other: str) -> None:
+def remove(user_id: str, other: str) -> bool:
     """Ends a friendship or declines a request (whoever asked is not told). What each followed of the other goes with
-    it, unless it is open to everybody, and neither fills the playlists of the other any more."""
+    it, unless it is open to everybody, and neither fills the playlists of the other any more. Returns whether they
+    were friends."""
     with connect() as conn:
+        friends = conn.execute("DELETE FROM v1_friendships WHERE user_a=? AND user_b=? AND accepted_at IS NOT NULL",
+                               _pair(user_id, other)).rowcount > 0
         conn.execute("DELETE FROM v1_friendships WHERE user_a=? AND user_b=?", _pair(user_id, other))
         for who, owner in ((user_id, other), (other, user_id)):
             conn.execute("DELETE FROM v1_playlist_follows WHERE user_id=? AND playlist_id IN"
                          " (SELECT playlist_id FROM v1_profile_playlists WHERE owner_id=?)"
                          " AND playlist_id NOT IN (SELECT playlist_id FROM v1_open_playlists)", (who, owner))
         playlist_access.part(conn, user_id, other)
+    return friends
 
 
-def block(user_id: str, other: str) -> None:
+def block(user_id: str, other: str) -> bool:
+    """What the two wrote to each other stays, as when they only stop being friends: nobody can tell one from the
+    other. Returns whether they were friends."""
     if user_id == other:
         raise SocialError(400, "bad_request", "You can't block yourself.")
     if other not in _people([other]):
         raise SocialError(404, "not_found", "There is nobody here.")
-    remove(user_id, other)
+    friends = remove(user_id, other)
     with connect() as conn:
         conn.execute("INSERT OR IGNORE INTO v1_blocks(user_id, blocked_id, created_at) VALUES (?,?,?)", (user_id, other, _iso()))
-        conn.execute("DELETE FROM v1_song_messages WHERE to_id=? AND from_id=?", (user_id, other))
         for who, owner in ((user_id, other), (other, user_id)):     # the open ones too: they are hidden from now on
             conn.execute("DELETE FROM v1_playlist_follows WHERE user_id=? AND playlist_id IN"
                          " (SELECT playlist_id FROM v1_open_playlists WHERE owner_id=?)", (who, owner))
+    return friends
 
 
 def unblock(user_id: str, other: str) -> None:
@@ -345,6 +357,7 @@ def _streamed(track: dict) -> Optional[dict]:
     return {"id": track["id"], "title": title, "artists": [{"id": "", "name": n} for n in names if n], "artwork": []}
 
 
+@uploads.as_anybody()
 def now_playing(user_ids: list[str]) -> dict[str, dict]:
     """{user id: song} for those of `user_ids` who show it, are not in a private session and are listening."""
     profiles = _profiles(user_ids)
@@ -386,7 +399,7 @@ def overview(user_id: str) -> dict:
         rows = conn.execute("SELECT * FROM v1_friendships WHERE user_a=? OR user_b=? ORDER BY created_at DESC", (user_id, user_id)).fetchall()
         blocked = [r[0] for r in conn.execute("SELECT blocked_id FROM v1_blocks WHERE user_id=? ORDER BY created_at DESC", (user_id,))]
         asks = conn.execute("SELECT id, name, created_at FROM v1_friend_asks WHERE user_id=? ORDER BY created_at DESC", (user_id,)).fetchall()
-        unread = conn.execute("SELECT COUNT(*) FROM v1_song_messages WHERE to_id=? AND read_at IS NULL", (user_id,)).fetchone()[0]
+        news = conn.execute("SELECT from_id, track_id FROM v1_song_messages WHERE to_id=? AND read_at IS NULL", (user_id,)).fetchall()
     other = {id(r): r["user_b"] if r["user_a"] == user_id else r["user_a"] for r in rows}
     people = _people([*other.values(), *blocked])
     friends = [other[id(r)] for r in rows if r["accepted_at"] and other[id(r)] in people]
@@ -399,7 +412,8 @@ def overview(user_id: str) -> dict:
         "received": [{**people[i], "at": r["created_at"]} for i, r in waiting if r["requested_by"] != user_id],
         "sent": [{"id": r["id"], "name": r["name"], "at": r["created_at"]} for r in asks],
         "blocked": [people[i] for i in blocked if i in people],
-        "unreadSongs": unread,
+        "unreadSongs": sum(1 for r in news if r["track_id"] and r["from_id"] in friends),
+        "unreadMessages": sum(1 for r in news if r["from_id"] in friends),
     }
 
 
@@ -432,6 +446,7 @@ def _alike(a: Counter, b: Counter) -> int:
     return round(100 * dot / sqrt(sum(a.values()) * sum(b.values())))
 
 
+@uploads.as_anybody()
 def match(user_id: str, friend: str) -> Optional[dict]:
     """How alike two tastes are; None unless both show what they play most."""
     profiles = _profiles([user_id, friend])
@@ -444,6 +459,7 @@ def match(user_id: str, friend: str) -> Optional[dict]:
     return {"percent": _alike(a, b), "artists": shared[:5]}
 
 
+@uploads.as_anybody()
 def blend(user_id: str, friend: str, limit: int = 40) -> list[dict]:
     """Songs for the two: first what both play, then the favourites of each in turns. Needs both to show their top."""
     profiles = _profiles([user_id, friend])
@@ -483,10 +499,11 @@ def profile(viewer: dict, user_id: str) -> dict:
         out["playlists"] = published(user_id, viewer)
     if me or p["show_top"]:
         plays = _plays_of(user_id)
-        rows = nova_db.get_tracks_by_ids(list(plays))
-        top = [rows[t] for t, _ in plays.most_common() if t in rows][:10]
-        out["topTracks"] = tracks_to_wire(top)
-        out["topArtists"] = [name for name, _ in _artists_of(plays, rows).most_common(8)]
+        with uploads.as_anybody():      # theirs too: it is what others are shown
+            rows = nova_db.get_tracks_by_ids(list(plays))
+            top = [rows[t] for t, _ in plays.most_common() if t in rows][:10]
+            out["topTracks"] = tracks_to_wire(top)
+            out["topArtists"] = [name for name, _ in _artists_of(plays, rows).most_common(8)]
     if not me:
         now = now_playing([user_id]).get(user_id)
         if now:
@@ -576,6 +593,7 @@ def followed_ids(user_id: str) -> list[str]:
 
 # ── Activity ─────────────────────────────────────────────────────────────────
 
+@uploads.as_anybody()
 def activity(viewer: dict, limit: int = 50) -> list[dict]:
     """Recent likes and published playlists of the friends who show them, newest first."""
     friends = friend_ids(viewer["id"])
@@ -613,42 +631,72 @@ def activity(viewer: dict, limit: int = 50) -> list[dict]:
 
 # ── Songs sent to a friend ───────────────────────────────────────────────────
 
-def send_song(user_id: str, friend: str, track_id: str, note: str) -> dict:
+def store_message(user_id: str, friend: str, track_id: str, text: str) -> dict:
+    """What somebody sends a friend: a song, words, or both. (chat.py reads them.)"""
     if not are_friends(user_id, friend):
         raise SocialError(404, "not_found", "There is nobody here.")
-    if not nova_db.get_track(track_id):
-        raise SocialError(404, "track_not_found", "Track not found.")
-    note = " ".join(note.split())
-    if len(note) > NOTE_MAX:
-        raise SocialError(400, "bad_request", f"At most {NOTE_MAX} characters.")
+    if track_id:
+        if not nova_db.get_track(track_id):
+            raise SocialError(404, "track_not_found", "Track not found.")
+        if uploads.is_closed(track_id):
+            from .auth import get_account_by_id
+            raise SocialError(409, "private_upload", uploads.message("private_upload", get_account_by_id(user_id)))
     message_id, at = f"sm_{secrets.token_urlsafe(9)}", _iso()
     with connect() as conn:
         conn.execute("INSERT INTO v1_song_messages(id, from_id, to_id, track_id, note, created_at) VALUES (?,?,?,?,?,?)",
-                     (message_id, user_id, friend, track_id, note, at))
-        conn.execute("DELETE FROM v1_song_messages WHERE to_id=? AND id NOT IN"
-                     " (SELECT id FROM v1_song_messages WHERE to_id=? ORDER BY created_at DESC LIMIT ?)", (friend, friend, MESSAGES_KEPT))
+                     (message_id, user_id, friend, track_id, text, at))
+        conn.execute("DELETE FROM v1_song_messages WHERE rowid IN (SELECT rowid FROM v1_song_messages"
+                     " WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?) ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
+                     (user_id, friend, friend, user_id, MESSAGES_KEPT))
+    if track_id:
+        from . import sent_songs
+        sent_songs.forwarded(user_id, track_id, friend)
     return {"id": message_id, "at": at}
 
 
+def send_song(user_id: str, friend: str, track_id: str, note: str) -> dict:
+    note = " ".join(note.split())
+    if len(note) > NOTE_MAX:
+        raise SocialError(400, "bad_request", f"At most {NOTE_MAX} characters.")
+    return store_message(user_id, friend, track_id, note)
+
+
 def received_songs(user_id: str) -> list[dict]:
+    """Only those of friends: the name of anybody else is not told, whatever the reason they are not."""
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM v1_song_messages WHERE to_id=? ORDER BY created_at DESC", (user_id,)).fetchall()
-    people = _people(r["from_id"] for r in rows)
+        rows = conn.execute("SELECT * FROM v1_song_messages WHERE to_id=? AND track_id!='' AND off_list=0"
+                            " ORDER BY created_at DESC LIMIT ?", (user_id, SONGS_LISTED)).fetchall()
+    people = friends_of(user_id)
+    rows = [r for r in rows if r["from_id"] in people]
     songs = nova_db.get_tracks_by_ids([r["track_id"] for r in rows])
     wires = {w["id"]: w for w in tracks_to_wire(list(songs.values()))}
     return [{"id": r["id"], "person": people[r["from_id"]], "track": wires[r["track_id"]], "note": r["note"],
-             "at": r["created_at"], "read": r["read_at"] is not None}
-            for r in rows if r["from_id"] in people and r["track_id"] in wires]
+             "at": r["created_at"], "read": r["read_at"] is not None} for r in rows if r["track_id"] in wires]
 
 
-def mark_read(user_id: str) -> None:
+def _read(user_id: str, where: str, *args) -> list[str]:
+    """Marks messages of friends as read. Returns who wrote them: they are told."""
+    friends = friends_of(user_id)
     with connect() as conn:
-        conn.execute("UPDATE v1_song_messages SET read_at=? WHERE to_id=? AND read_at IS NULL", (_iso(), user_id))
+        rows = [r for r in conn.execute(f"SELECT id, from_id FROM v1_song_messages WHERE to_id=? AND read_at IS NULL AND {where}",
+                                        (user_id, *args)).fetchall() if r["from_id"] in friends]
+        conn.executemany("UPDATE v1_song_messages SET read_at=? WHERE id=?", [(_iso(), r["id"]) for r in rows])
+    return list(dict.fromkeys(r["from_id"] for r in rows))
 
 
-def delete_song(user_id: str, message_id: str) -> None:
+def read_from(user_id: str, friend: str) -> list[str]:
+    return _read(user_id, "from_id=?", friend)
+
+
+def read_songs(user_id: str) -> list[str]:
+    return _read(user_id, "track_id!=''")
+
+
+def delete_song(user_id: str, message_id: str) -> list[str]:
+    """Out of the songs received, and read. What the two wrote to each other stays as it was."""
     with connect() as conn:
-        conn.execute("DELETE FROM v1_song_messages WHERE id=? AND to_id=?", (message_id, user_id))
+        conn.execute("UPDATE v1_song_messages SET off_list=1 WHERE id=? AND to_id=?", (message_id, user_id))
+    return _read(user_id, "id=?", message_id)
 
 
 # ── Clean-up ─────────────────────────────────────────────────────────────────

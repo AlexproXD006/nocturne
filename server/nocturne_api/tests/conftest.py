@@ -16,6 +16,9 @@ _music_tmpdir = tempfile.mkdtemp(prefix="nocturne_test_music_")
 _data_tmpdir  = tempfile.mkdtemp(prefix="nocturne_test_data_")
 
 os.environ["NOCTURNE_TESTING"]    = "1"
+# A test that starts and stops a server also starts the guard that ends the process some seconds later, with
+# success: the tests left would never run, and nobody would notice.
+os.environ.setdefault("NOCTURNE_STOP_TIMEOUT", "86400")
 os.environ["NOCTURNE_JWT_SECRET"] = "test-jwt-secret-must-be-32-bytes-long!!!!"
 os.environ["NOCTURNE_MEDIA_SECRET"] = "test-med-secret-must-be-32bytes-long!!!!"
 os.environ["NOCTURNE_PUBLIC_URL"] = "http://testserver"
@@ -64,6 +67,14 @@ def reset_rate_limiter():
     ratelimit._windows.clear()
     yield
     ratelimit._windows.clear()
+
+
+@pytest.fixture(autouse=True)
+def nobody_is_stopping():
+    """Once a test has loaded main.py, stopping any server tells the whole process that it ends: not to the tests after."""
+    yield
+    from nocturne_api import lifecycle
+    lifecycle.stop_event.clear()
 
 
 @pytest.fixture(autouse=True)

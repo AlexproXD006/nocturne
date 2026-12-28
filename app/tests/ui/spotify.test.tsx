@@ -123,6 +123,7 @@ describe('capability gating', () => {
 
   it('shows the Settings section only when supported', async () => {
     h.api.spotifyStatus.mockResolvedValue({ configured: true, connected: false })
+    useNav.setState({ route: { name: 'settings', tab: 'connect' } })
     const { unmount } = render(<SettingsPage />)
     expect(screen.getByRole('heading', { name: 'Spotify' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Connect Spotify' })).toBeInTheDocument()

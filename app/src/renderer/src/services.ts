@@ -13,7 +13,9 @@ import type { StoredSession } from './api/client'
 import { LrclibClient } from './lyrics/lrclib'
 import { useSettings } from './store/settings'
 import { createEqStore } from './store/eq'
+import { createPushStore } from './store/push'
 import { useUi } from './store/ui'
+import { chatOnScreen, openChat } from './store/chat'
 import { defaultDeviceName } from './lib/deviceName'
 import { resolveTracks } from './player/resolveTracks'
 import { createPlayback } from './player/playback'
@@ -60,7 +62,8 @@ export const { useSession, api } = createSessionStore({
   secure: platform.secure,
   cookieSession: Boolean(platform.hostedOrigin),
   hostedOrigin: platform.hostedOrigin,
-  defaultServer: import.meta.env.VITE_DEFAULT_SERVER ?? ''
+  defaultServer: import.meta.env.VITE_DEFAULT_SERVER ?? '',
+  beforeLogout: () => usePush.getState().leave()
 })
 
 // First subscriber on purpose: the ones below read `online`.
@@ -197,6 +200,52 @@ if (platform.nativePlayer) {
   platform.nativePlayer.setEq({ enabled: st.enabled, preamp: st.preamp, gains: st.gains })
 }
 
+/** Messages of friends with the app closed: on for whoever is signed in, and off before anybody else can be. */
+export const usePush = createPushStore({ api, push: platform.push ?? null, reason: platform.pushReason ?? 'here' })
+{
+  const on = (s: ReturnType<typeof useSession.getState>): boolean =>
+    s.status === 'signedIn' && s.ended === null && s.server?.capabilities?.chat === true && s.server.capabilities.push === true
+  /** A notification touched before it is known who is signed in. */
+  let touched: string | null = null
+  const open = (from: string): void => {
+    const s = useSession.getState()
+    if (s.status === 'restoring') touched = from
+    else if (s.status === 'signedIn' && s.server?.capabilities?.chat === true) openChat(from)
+  }
+  useSession.subscribe((s, prev) => {
+    if (switchedAccount(s, prev) || (s.status === 'signedOut' && prev.status !== 'signedOut')) void usePush.getState().leave()
+    if (on(s) && (!on(prev) || switchedAccount(s, prev))) void usePush.getState().start(s.session!.user.id)
+    if (touched !== null && s.status !== 'restoring') {
+      const from = touched
+      touched = null
+      open(from)
+    }
+  })
+  platform.push?.onTapped(open)
+  platform.onMessageTapped?.(open)
+  // Android asks the first time the app opens, and the answer may come after it was looked at.
+  const again = (): void => {
+    if (document.visibilityState === 'visible' && usePush.getState().status === 'denied') void usePush.getState().refresh()
+  }
+  if (platform.push && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', again)
+    window.addEventListener('focus', again)
+  }
+}
+
+/** Says that a friend has written: with the system's notification when the app is open behind other windows (Windows). */
+async function tellMessage(from: string, name: string): Promise<void> {
+  if (platform.notifyMessage && !document.hasFocus()) {
+    const last = await api.chatMessages(from, { limit: 1 }).then(
+      (page) => page.items.at(-1),
+      () => undefined
+    )
+    const body = last && !last.mine ? last.text || (last.track ? tr('push.song', { title: last.track.title }) : '') : ''
+    if (await platform.notifyMessage({ title: name || 'Nocturne', body: body || tr('push.wrote'), from })) return
+  }
+  useUi.getState().toast(tr('chat.new', { name }), 'info', { action: { label: tr('together.see'), run: () => openChat(from) } })
+}
+
 /** Android: the Media3 service plays (and reports plays); null elsewhere, where <audio> does. */
 const nativePlayer = platform.nativePlayer ?? null
 let nativeEngine: NativeEngine | null = null
@@ -303,9 +352,10 @@ export const useConnect = createConnectStore({
   platform: platform.kind,
   resolveTracks: (ids, context, known) => resolveTracks(ids, api, { context, known, catalog: useSession.getState().server?.capabilities?.catalog === true, lookup: useSession.getState().server?.capabilities?.trackLookup === true }),
   notify: (message, tone) => useUi.getState().toast(message, tone),
-  onSocial: (what) => {
+  onSocial: ({ what, from, name }) => {
     resources.invalidate('friends:')
     if (what === 'together') useUi.getState().toast(tr('together.invited'), 'info', { action: { label: tr('together.see'), run: () => useTogether.getState().show() } })
+    if (what === 'message' && from && !chatOnScreen(from)) void tellMessage(from, name ?? '')
   },
   native: nativePlayer?.connect && {
     ...nativePlayer.connect,

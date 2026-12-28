@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, BarChart3, ChevronLeft, ChevronRight, ChevronsUpDown, Copy, Heart, Home, Library, LogOut, Minus, Plus, Search, Settings, ShieldCheck, Square, UserRound, Users, X } from 'lucide-react'
+import { ArrowDownToLine, BarChart3, ChevronLeft, ChevronRight, ChevronsUpDown, Copy, Heart, Home, Library, LogOut, MessageSquare, Minus, Plus, Search, Settings, ShieldCheck, Square, UserRound, Users, X } from 'lucide-react'
 import { useT, type MessageKey } from '../i18n'
 import { api, platform, useSession } from '../services'
 import { isAdmin } from '../store/session'
@@ -7,6 +7,9 @@ import { useNav, type Route } from '../store/nav'
 import { useUi } from '../store/ui'
 import { useResource } from '../hooks/useResource'
 import { useFriends, useSocial, waitingCount } from '../hooks/useFriends'
+import { useReviewCount } from '../hooks/useUploads'
+import { useFeedbackEnabled, useMailboxCount } from '../hooks/useMailbox'
+import { useFeedback } from '../store/feedback'
 import { plural } from '../lib/format'
 import type { WindowState } from '../platform'
 import { Artwork, IconButton, cx } from './common'
@@ -66,11 +69,11 @@ export function useSections(): Section[] {
 
 export function isActive(current: Route, target: Route): boolean {
   if (target.name === 'library') return ['library', 'liked', 'genre', 'downloads', 'openPlaylists'].includes(current.name)
-  if (target.name === 'friends') return ['friends', 'profile', 'privacy'].includes(current.name)
+  if (target.name === 'friends') return ['friends', 'profile', 'chat', 'privacy'].includes(current.name)
   return current.name === target.name
 }
 
-/** Requests to answer and songs not heard yet. */
+/** Requests to answer and messages not read yet. */
 export function useWaitingCount(): number {
   return waitingCount(useFriends().data)
 }
@@ -94,6 +97,8 @@ export function AccountButton({ named = false, className }: { /** With the name 
   const user = useSession((s) => s.session?.user)
   const logout = useSession((s) => s.logout)
   const admin = useSession(isAdmin)
+  const waiting = useReviewCount() + useMailboxCount()
+  const feedback = useFeedbackEnabled()
   const social = useSocial()
   const { menu, open, close } = useMenu()
   const name = user?.displayName || user?.username || ''
@@ -124,7 +129,8 @@ export function AccountButton({ named = false, className }: { /** With the name 
             ...(social && user ? [{ label: t('nav.profile'), icon: <UserRound />, onSelect: () => go({ name: 'profile', id: user.id }) }] : []),
             { label: t('dl.nav'), icon: <ArrowDownToLine />, onSelect: () => go({ name: 'downloads' }) },
             { label: t('nav.stats'), icon: <BarChart3 />, onSelect: () => go({ name: 'stats' }) },
-            ...(admin ? [{ label: t('nav.admin'), icon: <ShieldCheck />, onSelect: () => go({ name: 'admin' }) }] : []),
+            ...(admin ? [{ label: waiting > 0 ? t('nav.adminReviews', { count: waiting }) : t('nav.admin'), icon: <ShieldCheck />, onSelect: () => go({ name: 'admin' }) }] : []),
+            ...(feedback ? [{ label: t('fb.title'), icon: <MessageSquare />, onSelect: () => useFeedback.getState().write('idea') }] : []),
             { label: t('nav.settings'), icon: <Settings />, onSelect: () => go({ name: 'settings' }) },
             { label: t('nav.signOut'), icon: <LogOut />, onSelect: () => void logout() }
           ]}
@@ -303,7 +309,7 @@ export function Toasts(): ReactNode {
   const toasts = useUi((s) => s.toasts)
   const dismiss = useUi((s) => s.dismissToast)
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-40 z-[90] flex flex-col items-center gap-2 px-4 md:bottom-26" aria-live="polite">
+    <div className="toasts pointer-events-none fixed inset-x-0 bottom-40 z-[90] flex flex-col items-center gap-2 px-4 md:bottom-26" aria-live="polite">
       {toasts.map((t) =>
         t.action ? (
           <div

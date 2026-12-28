@@ -10,6 +10,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, Cookie
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
+from . import uploads
 from .db import connect
 from .tokens import confirm_refresh, decode_access_token, is_family_revoked
 from .passwords import hash_password, verify_password
@@ -149,6 +150,7 @@ async def require_user(
                 "code": "password_change_required",
             },
         )
+    uploads.look_as(account)
     return account
 
 

@@ -33,7 +33,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
-from . import config, playlist_access, playlists as pl, social
+from . import config, playlist_access, playlists as pl, push, sent_songs, social
 from .auth import require_user
 from .mapping import tracks_to_wire
 from .ratelimit import _check
@@ -168,15 +168,21 @@ async def accept(user_id: str = Path(max_length=64), account: dict = Depends(req
     return Response(status_code=204)
 
 
+async def _parted(user_id: str, were_friends: bool) -> None:
+    """Their open apps look again, without a word: the same for a block, and nothing when a request is declined."""
+    if were_friends:
+        await push_to_user(user_id, sent_songs.CHANGED)
+
+
 @router.delete("/friends/{user_id}", status_code=204)
 async def remove(user_id: str = Path(max_length=64), account: dict = Depends(require_user)):
-    await _run(social.remove, account["id"], user_id)
+    await _parted(user_id, await _run(social.remove, account["id"], user_id))
     return Response(status_code=204)
 
 
 @router.put("/friends/{user_id}/block", status_code=204)
 async def block(user_id: str = Path(max_length=64), account: dict = Depends(require_user)):
-    await _run(social.block, account["id"], user_id)
+    await _parted(user_id, await _run(social.block, account["id"], user_id))
     return Response(status_code=204)
 
 
@@ -200,6 +206,7 @@ async def send_song(body: SongBody, user_id: str = Path(max_length=64), account:
     _limit("friend-song", account["id"], SONGS_PER_HOUR)
     sent = await _run(social.send_song, account["id"], user_id, body.trackId, body.note)
     await push_to_user(user_id, {"type": "social", "what": "song"})
+    push.message_sent(sent["id"])
     return sent
 
 
@@ -215,15 +222,20 @@ async def received(account: dict = Depends(require_user)):
     return {"items": await _run(social.received_songs, account["id"])}
 
 
+async def _tell(senders: list[str]) -> None:
+    for sender in senders:
+        await push_to_user(sender, sent_songs.CHANGED)
+
+
 @router.post("/me/songs/read", status_code=204)
 async def read(account: dict = Depends(require_user)):
-    await _run(social.mark_read, account["id"])
+    await _tell(await _run(social.read_songs, account["id"]))
     return Response(status_code=204)
 
 
 @router.delete("/me/songs/{message_id}", status_code=204)
 async def delete_song(message_id: str, account: dict = Depends(require_user)):
-    await _run(social.delete_song, account["id"], message_id)
+    await _tell(await _run(social.delete_song, account["id"], message_id))
     return Response(status_code=204)
 
 

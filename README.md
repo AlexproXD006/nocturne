@@ -109,6 +109,7 @@ All settings are environment variables; [`.env.example`](.env.example) documents
 | `NOCTURNE_TRUSTED_PROXIES` | – | Proxy IPs whose `X-Forwarded-For` is trusted (rate limiting). |
 | `NOCTURNE_HSTS` | `true` | Send `Strict-Transport-Security` on web responses. |
 | `NOCTURNE_UPLOAD_MAX_MB` | `200` | Max size of one uploaded file. |
+| `NOCTURNE_USER_UPLOAD_GB` | `3` | What each account may upload for itself, private until an administrator approves it. `0` turns it off. |
 | `NOCTURNE_SOUND_ANALYSIS` | `true` | Listens to every song once, in the background at low priority (about 2 s each), to even out the volume, mix songs by tempo and key, and pick similar ones better. |
 | `NOCTURNE_BETTER_AUDIO` | `true` | A downloaded song that sounds poor (in mono, or with nothing over 12 kHz) gets the record label's version of the same recording, when there is one. |
 | `SPOTIPY_CLIENT_ID` / `SPOTIPY_CLIENT_SECRET` | – | Spotify API credentials (optional): downloads/metadata, and users connecting their Spotify account to import playlists. |

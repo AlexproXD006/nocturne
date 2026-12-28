@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from . import config, playlists as pl
+from . import config, playlists as pl, uploads
 from .auth import require_user
 from .registration import require_trusted
 from .db import connect
@@ -71,6 +71,11 @@ def _owner_name(owner_id: Optional[str]) -> str:
 
 
 def public_view(token: str) -> Optional[dict]:
+    with uploads.as_anybody():      # the same for whoever opens it, its owner included
+        return _public_view(token)
+
+
+def _public_view(token: str) -> Optional[dict]:
     playlist_id = _resolve(token)
     if not playlist_id:
         return None

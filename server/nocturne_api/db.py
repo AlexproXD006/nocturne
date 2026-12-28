@@ -869,6 +869,52 @@ _MIGRATIONS: list[tuple[int, str]] = [
         UPDATE v1_spotify_imports SET failures=replace(replace(failures, ' en YouTube', ' en STREAM'), '[youtube] ', '')
             WHERE failures LIKE '%youtube%';
     """),
+    # 32: what each account uploads for itself (nocturne_api/uploads.py)
+    (32, """
+        -- Whose each one is comes from the path of its file, not from here; one without a row is private.
+        CREATE TABLE IF NOT EXISTS v1_uploads (
+            track_id    TEXT PRIMARY KEY,
+            user_id     TEXT NOT NULL,
+            bytes       INTEGER NOT NULL,
+            status      TEXT NOT NULL DEFAULT 'private' CHECK(status IN ('private','pending','public')),
+            created_at  TEXT NOT NULL,
+            reviewed_at TEXT,                           -- when an administrator let it in, or did not
+            reviewed_by TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_uploads_user ON v1_uploads(user_id);
+    """),
+    # 33: the mailbox: suggestions and problems people write about, and the same crash told only once (diagnostics.py)
+    (33, """
+        ALTER TABLE v1_diagnostics ADD COLUMN message TEXT NOT NULL DEFAULT '';
+        ALTER TABLE v1_diagnostics ADD COLUMN fingerprint TEXT;     -- of a crash; NULL for what a person sends
+        ALTER TABLE v1_diagnostics ADD COLUMN count INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE v1_diagnostics ADD COLUMN last_at TEXT;         -- the latest time, when it is more than one
+        ALTER TABLE v1_diagnostics ADD COLUMN done_at TEXT;
+        CREATE INDEX IF NOT EXISTS idx_v1_diagnostics_fingerprint ON v1_diagnostics(fingerprint);
+    """),
+    # 34: friends write to each other (nocturne_api/chat.py): a message is a row of v1_song_messages, with a song
+    # (track_id) or without one (''); and what whoever got a song did with it (nocturne_api/sent_songs.py)
+    (34, """
+        ALTER TABLE v1_song_messages ADD COLUMN off_list INTEGER NOT NULL DEFAULT 0;   -- taken out of "songs received"
+        ALTER TABLE v1_song_messages ADD COLUMN heard INTEGER NOT NULL DEFAULT 0;      -- that it happened, never when
+        ALTER TABLE v1_song_messages ADD COLUMN kept INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE v1_song_messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX IF NOT EXISTS idx_v1_song_messages_from ON v1_song_messages(from_id, to_id);
+    """),
+    # 35: where to tell a device about a message with the app closed (nocturne_api/push.py)
+    (35, """
+        CREATE TABLE IF NOT EXISTS v1_push_subscriptions (
+            endpoint   TEXT PRIMARY KEY,
+            user_id    TEXT NOT NULL,
+            family_id  TEXT NOT NULL,                   -- the session it was made with: it ends with it
+            p256dh     TEXT NOT NULL,
+            auth       TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            seen_at    TEXT NOT NULL,
+            failures   INTEGER NOT NULL DEFAULT 0       -- in a row
+        );
+        CREATE INDEX IF NOT EXISTS idx_v1_push_subscriptions_user ON v1_push_subscriptions(user_id, seen_at);
+    """),
 ]
 
 def migrate(path: str | None = None) -> None:

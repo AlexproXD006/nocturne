@@ -621,13 +621,8 @@ public final class NocturneMediaService extends MediaLibraryService implements C
     /** Applies (and persists) the equalizer state; safe at any time, also while audio is playing. */
     void cmdSetEq(EqPrefs.State state) {
         EqPrefs.save(this, state);
-        boolean before = eqProcessor.isActive();
         eqProcessor.setState(state);
         mixEq.setState(state);
-        // The processor is only in the audio pipeline while it has work to do; a seek to the current position
-        // makes ExoPlayer rebuild the pipeline when that changes.
-        ExoPlayer p = player;
-        if (p != null && p.getMediaItemCount() > 0 && before != eqProcessor.isActive()) p.seekTo(p.getCurrentMediaItemIndex(), Math.max(0, p.getCurrentPosition()));
     }
 
     /** Retired (the car's lyric line did not work in Android Auto): only clears a line left by older versions. */

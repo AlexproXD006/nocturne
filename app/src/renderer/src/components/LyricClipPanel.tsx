@@ -10,7 +10,7 @@ import { ensureCardFonts, loadCardImage } from '../lib/lyricCard'
 import { CLIP_FPS, CLIP_MAX_S, type LyricClip } from '../lib/lyricClip'
 import { VIDEO_SIZE, lyricVideo, type DrawFrame } from '../lib/lyricVideo'
 import { beatEnvelope, pulseMap } from '../player/pulse'
-import { api, platform } from '../services'
+import { api, platform, useSession } from '../services'
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
 
@@ -28,7 +28,7 @@ interface Made {
   url: string
 }
 
-type Work = { step: 'idle' } | { step: 'drawing'; done: number } | { step: 'sending' } | { step: 'ready'; made: Made }
+type Work = { step: 'idle' } | { step: 'rendering' } | { step: 'drawing'; done: number } | { step: 'sending' } | { step: 'ready'; made: Made }
 
 const soft = 'btn btn-quiet !flex-1'
 const strong = 'btn btn-main !flex-1'
@@ -63,6 +63,7 @@ export function LyricClipPanel({
   const tr = useT()
   const toast = useUi((s) => s.toast)
   const reduced = prefersReducedMotion(useSettings((s) => s.motion))
+  const serverDraws = useSession((s) => s.server?.capabilities?.clipRender === true)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const job = useRef<AbortController | null>(null)
   const [draw, setDraw] = useState<{ paint: DrawFrame } | null>(null)
@@ -74,7 +75,7 @@ export function LyricClipPanel({
     ? tr('clip.noTimes')
     : seconds > CLIP_MAX_S
       ? tr('clip.tooLong', { n: Math.ceil(seconds), max: CLIP_MAX_S })
-      : kind === 'video' && !canEncodeVideo()
+      : kind === 'video' && !serverDraws && !canEncodeVideo()
         ? tr('clip.unsupported')
         : null
   const usable = problem === null
@@ -118,6 +119,17 @@ export function LyricClipPanel({
     return () => cancelAnimationFrame(frame)
   }, [draw, idle, reduced, seconds])
 
+  /** Null when it can't: this device draws it then, if it knows how. */
+  const drawnByServer = async (of: LyricClip, signal: AbortSignal): Promise<TrackSnippet | null> => {
+    setWork({ step: 'rendering' })
+    try {
+      return await api.renderClip(trackId, { ...of, title, artist }, signal)
+    } catch (err) {
+      if (signal.aborted || !canEncodeVideo()) throw err
+      return null
+    }
+  }
+
   const create = async (): Promise<void> => {
     if (!clip) return
     const ctl = new AbortController()
@@ -125,7 +137,9 @@ export function LyricClipPanel({
     const range = { start: clip.start, seconds }
     try {
       let snippet: TrackSnippet
-      if (kind === 'video') {
+      const drawn = kind === 'video' && serverDraws ? await drawnByServer(clip, ctl.signal) : null
+      if (drawn) snippet = drawn
+      else if (kind === 'video') {
         if (!draw) return
         setWork({ step: 'drawing', done: 0 })
         const { blob, codec, fps } = await encodeVideo({
@@ -193,8 +207,8 @@ export function LyricClipPanel({
   }
   if (problem) return <p className="px-6 py-14 text-center text-sm text-fg-muted">{problem}</p>
 
-  const working = work.step === 'drawing' || work.step === 'sending'
-  const label = work.step === 'drawing' ? tr('clip.drawing', { n: Math.floor(work.done * 100) }) : work.step === 'sending' ? tr('clip.sending') : null
+  const working = work.step === 'rendering' || work.step === 'drawing' || work.step === 'sending'
+  const label = work.step === 'drawing' ? tr('clip.drawing', { n: Math.floor(work.done * 100) }) : work.step === 'sending' ? tr('clip.sending') : work.step === 'rendering' ? tr('clip.rendering') : null
   const length = tr('clip.length', { n: Math.round(seconds) })
   const Icon = kind === 'video' ? Clapperboard : Music
   const makeKey: MessageKey = `clip.make.${kind}`

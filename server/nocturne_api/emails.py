@@ -208,6 +208,15 @@ def signup_request_email(username: str) -> tuple[str, str, str]:
     return subject, f"{title}\n\n{intro}\n{how}\n\n{link}\n", _wrap(title, body, "Recibes este correo porque administras este servidor de Nocturne.")
 
 
+def mailbox_email() -> tuple[str, str, str]:
+    """To the admin: there is something new in the mailbox. What it says stays in the app."""
+    link = config.PUBLIC_URL + "/app/"
+    subject, title = "Nocturne: hay algo nuevo en el buzón", "Buzón de Nocturne"
+    intro = "Ha llegado una sugerencia o un informe de error. Puede haber más: este aviso llega como mucho una vez por hora."
+    how = "Lo tienes en Administración → Buzón."
+    return subject, f"{title}\n\n{intro}\n{how}\n\n{link}\n", _wrap(title, _p(intro) + _p(how) + _button("Abrir Nocturne", link), "Recibes este correo porque administras este servidor de Nocturne.")
+
+
 def approved_email(lang: str | None, display_name: str) -> tuple[str, str, str]:
     """The admin let a sign-up in."""
     L = _links()

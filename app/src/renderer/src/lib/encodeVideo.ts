@@ -16,6 +16,8 @@ export interface EncodeOptions {
   height: number
   fps: number
   seconds: number
+  /** How many encoders share the work, for a computer with cores to spare. One if it is not given. `draw` must depend on `t` alone. */
+  parts?: number
   draw: (ctx: CanvasRenderingContext2D, t: number) => void
   onProgress?: (done: number) => void
   signal?: AbortSignal
@@ -105,46 +107,81 @@ export async function encodeVideo(options: EncodeOptions): Promise<EncodedVideo>
   }
 }
 
-async function encodeWith({ config, kind, fps }: Plan, { width, height, seconds, draw, onProgress, signal }: EncodeOptions): Promise<EncodedVideo> {
+async function encodeWith({ config, kind, fps }: Plan, options: EncodeOptions): Promise<EncodedVideo> {
+  const { width, height, seconds, onProgress, signal } = options
+  const total = Math.round(seconds * fps)
+  // Only H.264 can be cut: each part starts with a whole picture, and they are joined one after another.
+  const count = kind === 'h264' ? Math.max(1, Math.min(options.parts ?? 1, total)) : 1
+  const cuts = Array.from({ length: count + 1 }, (_, n) => Math.round((total * n) / count))
+  let done = 0
+  let failure: unknown = null
+  const run: PartRun = {
+    check: () => {
+      signal?.throwIfAborted()
+      if (failure) throw failure
+    },
+    stopped: () => !!failure || !!signal?.aborted,
+    fail: (err) => (failure ??= err),
+    drawn: () => onProgress?.(++done / total)
+  }
+  // Every part has let go of its encoder before this ends, also when one of them breaks.
+  const parts = await Promise.all(cuts.slice(1).map((to, n) => encodePart(config, options, fps, cuts[n]!, to, run).catch((err: unknown) => {
+    run.fail(err)
+    return []
+  })))
+  run.check()
+  const frames = parts.flat()
+  return { blob: new Blob(kind === 'vp8' ? ivf(frames, width, height, fps) : frames, { type: 'application/octet-stream' }), codec: kind, fps }
+}
+
+/** What the parts of a video share: when one breaks, the others stop. */
+interface PartRun {
+  check: () => void
+  stopped: () => boolean
+  fail: (err: unknown) => void
+  drawn: () => void
+}
+
+/** The frames from `from` to `to`, with an encoder and a canvas of their own. */
+async function encodePart(
+  config: VideoEncoderConfig,
+  { width, height, draw }: EncodeOptions,
+  fps: number,
+  from: number,
+  to: number,
+  { check, stopped, fail, drawn }: PartRun
+): Promise<Array<Uint8Array<ArrayBuffer>>> {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw new Error('No canvas')
   const frames: Array<Uint8Array<ArrayBuffer>> = []
-  let failure: unknown = null
   const encoder = new VideoEncoder({
     output: (chunk) => {
       const bytes = new Uint8Array(chunk.byteLength)
       chunk.copyTo(bytes)
       frames.push(bytes)
     },
-    error: (e) => {
-      failure = e
-    }
+    error: fail
   })
-  const check = (): void => {
-    signal?.throwIfAborted()
-    if (failure) throw failure
-  }
   try {
     encoder.configure(config)
-    const total = Math.round(seconds * fps)
-    for (let i = 0; i < total; i++) {
+    for (let i = from; i < to; i++) {
       draw(ctx, i / fps)
       const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) })
-      encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 })
+      encoder.encode(frame, { keyFrame: (i - from) % (fps * 2) === 0 })
       frame.close()
       await breathe()
-      while (encoder.encodeQueueSize > QUEUE && !failure && !signal?.aborted) await breathe()
+      while (encoder.encodeQueueSize > QUEUE && !stopped()) await breathe()
       check()
-      onProgress?.((i + 1) / total)
+      drawn()
     }
     await encoder.flush()
     check()
-    if (frames.length !== total) throw new Error('Frames missing')
+    if (frames.length !== to - from) throw new Error('Frames missing')
   } finally {
     if (encoder.state !== 'closed') encoder.close()
   }
-  return { blob: new Blob(kind === 'vp8' ? ivf(frames, width, height, fps) : frames, { type: 'application/octet-stream' }), codec: kind, fps }
+  return frames
 }

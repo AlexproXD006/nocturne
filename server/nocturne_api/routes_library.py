@@ -19,7 +19,7 @@ from .mapping import track_to_wire, tracks_to_wire, album_to_wire, albums_to_wir
 from .ids import artist_entity, ensure_many
 from .db import connect
 from .names import fold
-from . import catalog, ownership, sound
+from . import catalog, ownership, sent_songs, sound, uploads
 
 from .artist_images import get_artist_image
 
@@ -72,8 +72,9 @@ def set_liked(user_id: str, track_id: str, liked: bool) -> None:
         ownership.hold(user_id, [track_id])  # the apps look for what is liked in their copy of the library
 
 
-def record_play(user_id: str, track_id: str, played_at: str, seconds: float, play_id: Optional[str]) -> None:
-    """One listen of a library song: history, ListenBrainz and play count."""
+def record_play(user_id: str, track_id: str, played_at: str, seconds: float, play_id: Optional[str], before: float = 0) -> None:
+    """One listen of a library song: history, ListenBrainz, play count and, when a friend sent it, that it was heard.
+    `before`: it may have begun up to so many seconds sooner than `played_at`."""
     # Store in our plays table (duplicate playId -> ignored, no double count)
     with connect() as conn:
         cur = conn.execute(
@@ -86,13 +87,15 @@ def record_play(user_id: str, track_id: str, played_at: str, seconds: float, pla
     if inserted:
         try:
             from .listenbrainz import enqueue_listen
-            enqueue_listen(user_id, nova_db.get_track(track_id) or {}, played_at, play_id)
+            if not uploads.is_closed(track_id):     # what is listened to is public there
+                enqueue_listen(user_id, nova_db.get_track(track_id) or {}, played_at, play_id)
         except Exception:
             pass
         try:
             nova_db.update_track_play_count(track_id)
         except Exception:
             pass
+        sent_songs.heard(user_id, track_id, played_at, before)
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +125,8 @@ def list_liked_tracks(
             "SELECT track_id FROM v1_likes WHERE user_id=? ORDER BY liked_at DESC",
             (account["id"],),
         ).fetchall()
-    track_ids = [r["track_id"] for r in rows]
+    unseen = uploads.unseen()
+    track_ids = [r["track_id"] for r in rows if r["track_id"] not in unseen]
     total = len(track_ids)
     page_ids = track_ids[offset : offset + limit]
     found = nova_db.get_tracks_by_ids(page_ids)
@@ -376,7 +380,8 @@ def list_liked(
             "SELECT track_id FROM v1_likes WHERE user_id=? ORDER BY liked_at DESC",
             (account["id"],),
         ).fetchall()
-    track_ids = [r["track_id"] for r in rows]
+    unseen = uploads.unseen()
+    track_ids = [r["track_id"] for r in rows if r["track_id"] not in unseen]
     total = len(track_ids)
     page_ids = track_ids[offset : offset + limit]
     tracks = tracks_to_wire(_rows_of(page_ids), set(page_ids))

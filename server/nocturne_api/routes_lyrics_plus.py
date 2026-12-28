@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 import database as nova_db
 
-from . import lyrics_fts, lyrics_publish, lyrics_reports, lyrics_retry, lyrics_translate, ownership, ratelimit
+from . import lyrics_fts, lyrics_publish, lyrics_reports, lyrics_retry, lyrics_translate, ownership, ratelimit, uploads
 from .auth import require_user
 from .registration import require_trusted
 from .db import connect
@@ -51,6 +51,7 @@ class ReportBody(BaseModel):
 @router.post("/tracks/{track_id}/lyrics/report", status_code=201)
 async def report_lyrics(track_id: str, body: ReportBody, account: dict = Depends(require_user)):
     _require_track(track_id)
+    uploads.refuse_closed(track_id, account)        # administrators read the reports
     if body.reason not in lyrics_reports.REASONS:
         raise _err(400, "reason must be wrong_song, out_of_sync, incomplete or other.", "bad_request")
     if len(body.comment or "") > lyrics_reports.COMMENT_MAX:
@@ -167,6 +168,7 @@ async def publish_lrclib(track_id: str, account: dict = Depends(require_trusted)
     if not lyrics_publish.enabled():
         raise _err(503, "Publishing to LRCLIB is disabled on this server.", "disabled")
     row = _require_track(track_id)
+    uploads.refuse_closed(track_id, account)
     p = await run_in_threadpool(_prepare_publish, row, account)
     conn = connect()
     try:

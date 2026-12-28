@@ -9,6 +9,8 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -19,14 +21,31 @@ _COVERS_DIR = str(Path(_MUSIC_DIR) / ".covers")
 _BACKUPS_DIR = str(Path(_MUSIC_DIR) / ".backups")
 logger = logging.getLogger(__name__)
 
+# Asked on every connection: None, or what says whether somebody may know of a song, by its id and the path of its
+# file. nocturne_api/uploads.py puts its own here.
+song_filter: Callable[[], Callable[[str, str | None], bool] | None] = lambda: None
+
+# What stands for a table of songs when there is a filter. Reading it by its name is always safe; to write, and for what
+# has to know every song, the table itself is `main.tracks`. `may_see` is only asked about the songs of an account.
+_FILTERED = """
+    CREATE TEMP VIEW {table} AS SELECT {columns} FROM main.{table}
+    WHERE instr(COALESCE(file_path, ''), '/uploads/users/') = 0 OR may_see(id, file_path)
+"""
+
 
 def connect() -> sqlite3.Connection:
-    """Return a new sqlite3 connection with row_factory set to Row."""
+    """Return a new sqlite3 connection with row_factory set to Row. In it, `tracks` and `hidden_tracks` only have the
+    songs whoever is asking may know of."""
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    may_see = song_filter()
+    if may_see:
+        conn.create_function("may_see", 2, may_see)
+        conn.execute(_FILTERED.format(table="tracks", columns="rowid AS rowid, *"))
+        conn.execute(_FILTERED.format(table="hidden_tracks", columns="*"))
     return conn
 
 
@@ -397,7 +416,7 @@ def upsert_track(track: dict) -> None:
         _unhide(conn, track["id"])
         conn.execute(
             """
-            INSERT INTO tracks (id, title, artist, album, duration, file_path, cover_path, added_at)
+            INSERT INTO main.tracks (id, title, artist, album, duration, file_path, cover_path, added_at)
             VALUES (:id, :title, :artist, :album, :duration, :file_path, :cover_path, :added_at)
             ON CONFLICT(id) DO UPDATE SET
                 title      = excluded.title,
@@ -421,7 +440,7 @@ def upsert_track(track: dict) -> None:
         )
         # The same file under another id replaces what was hidden.
         conn.execute(
-            "DELETE FROM hidden_tracks WHERE file_path = ? AND file_path != ''",
+            "DELETE FROM main.hidden_tracks WHERE file_path = ? AND file_path != ''",
             (track.get("file_path"),),
         )
 
@@ -429,7 +448,16 @@ def upsert_track(track: dict) -> None:
 def delete_track(track_id: str) -> None:
     _backup_before_write()
     with connect() as conn:
-        conn.execute("DELETE FROM tracks WHERE id = ?", (track_id,))
+        conn.execute("DELETE FROM main.tracks WHERE id = ?", (track_id,))
+
+
+def edit_track(track_id: str, changes: dict) -> None:
+    """New values for `title`, `artist` or `album`."""
+    _backup_before_write()
+    with connect() as conn:
+        for column in ("title", "artist", "album"):
+            if column in changes:
+                conn.execute(f"UPDATE main.tracks SET {column} = ? WHERE id = ?", (changes[column], track_id))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -455,12 +483,12 @@ def _hide(conn: sqlite3.Connection, track_id: str, by: str | None) -> bool:
         "SELECT playlist_id, entry_id, position, added_at FROM playlist_tracks"
         " WHERE track_id = ? ORDER BY playlist_id, position, rowid", (track_id,))]
     conn.execute(
-        "INSERT OR REPLACE INTO hidden_tracks(id, file_path, row_json, entries_json, hidden_at, hidden_by)"
+        "INSERT OR REPLACE INTO main.hidden_tracks(id, file_path, row_json, entries_json, hidden_at, hidden_by)"
         " VALUES (?,?,?,?,?,?)",
         (track_id, row["file_path"], json.dumps(dict(row)), json.dumps(entries),
          datetime.now(timezone.utc).isoformat(), by),
     )
-    conn.execute("DELETE FROM tracks WHERE id = ?", (track_id,))  # cascades to its entries
+    conn.execute("DELETE FROM main.tracks WHERE id = ?", (track_id,))  # cascades to its entries
     return True
 
 
@@ -490,14 +518,14 @@ def _unhide(conn: sqlite3.Connection, track_id: str) -> bool:
     if hidden is None:
         return False
     saved = json.loads(hidden["row_json"])
-    cols = [r[1] for r in conn.execute("PRAGMA table_info(tracks)") if r[1] in saved]
+    cols = [r[1] for r in conn.execute("PRAGMA main.table_info(tracks)") if r[1] in saved]
     conn.execute(
-        f"INSERT INTO tracks ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+        f"INSERT INTO main.tracks ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
         [saved[c] for c in cols],
     )
     for entry in json.loads(hidden["entries_json"]):
         _restore_entry(conn, track_id, entry)
-    conn.execute("DELETE FROM hidden_tracks WHERE id = ?", (track_id,))
+    conn.execute("DELETE FROM main.hidden_tracks WHERE id = ?", (track_id,))
     return True
 
 
@@ -532,12 +560,20 @@ def get_hidden_tracks(offset: int, limit: int) -> tuple[list[dict], int]:
 
 
 def get_known_tracks() -> tuple[set[str], set[str]]:
-    """Ids and file paths of every song in the library or hidden from it, in one read."""
+    """Ids and file paths of every song in the library or hidden from it, in one read. Every one, whoever is asking."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, file_path FROM tracks UNION ALL SELECT id, file_path FROM hidden_tracks"
+            "SELECT id, file_path FROM main.tracks UNION ALL SELECT id, file_path FROM main.hidden_tracks"
         ).fetchall()
     return {r["id"] for r in rows}, {r["file_path"] for r in rows if r["file_path"]}
+
+
+def get_uploaded_tracks(user_id: str | None = None) -> list[dict]:
+    """The songs in the folders of the accounts, or in the one of `user_id`."""
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM tracks WHERE instr(file_path, ?)",
+                            (f"/uploads/users/{user_id}/" if user_id else "/uploads/users/",)).fetchall()
+    return [_row_to_dict(r) for r in rows]
 
 
 def get_playlists() -> list[dict]:
@@ -651,14 +687,30 @@ def remove_track_from_playlist(playlist_id: str, track_id: str) -> None:
 def remove_playlist_entry(playlist_id: str, entry_id: str) -> bool:
     """Remove one occurrence. Returns False if the entry is not in the playlist."""
     with connect() as conn:
-        if not conn.execute("SELECT 1 FROM playlist_tracks WHERE playlist_id = ? AND entry_id = ?",
-                            (playlist_id, entry_id)).fetchone():
+        if not any(e == entry_id for e, _ in get_playlist_entries(playlist_id, conn)):
             return False
     _backup_before_write()
     with connect() as conn:
         cur = conn.execute("DELETE FROM playlist_tracks WHERE playlist_id = ? AND entry_id = ?",
                            (playlist_id, entry_id))
         return cur.rowcount > 0
+
+
+def playlist_places(conn: sqlite3.Connection, playlist_id: str) -> dict[int, str]:
+    """{place in the playlist: entry id} of the songs whoever is asking does not know of."""
+    known = {e for e, _ in get_playlist_entries(playlist_id, conn)}
+    every = conn.execute("SELECT pt.entry_id FROM playlist_tracks pt JOIN main.tracks t ON t.id = pt.track_id"
+                         " WHERE pt.playlist_id = ? ORDER BY pt.position, pt.rowid", (playlist_id,)).fetchall()
+    return {i: r[0] for i, r in enumerate(every) if r[0] not in known}
+
+
+def set_playlist_order(conn: sqlite3.Connection, playlist_id: str, entry_ids: list[str], unknown: dict[int, str]) -> None:
+    """These entries, in this order, and those of `playlist_places` where they were."""
+    order = list(entry_ids)
+    for place in sorted(unknown):
+        order.insert(place, unknown[place])
+    conn.executemany("UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND entry_id = ?",
+                     [(i, playlist_id, e) for i, e in enumerate(order)])
 
 
 def reorder_playlist_entries(playlist_id: str, entry_ids: list) -> None:
@@ -670,10 +722,7 @@ def reorder_playlist_entries(playlist_id: str, entry_ids: list) -> None:
         listed = [e for e in dict.fromkeys(entry_ids) if e in known]
         used = set(listed)
         rest = [e for e in current if e not in used]
-        conn.executemany(
-            "UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND entry_id = ?",
-            [(i, playlist_id, e) for i, e in enumerate(listed + rest)],
-        )
+        set_playlist_order(conn, playlist_id, listed + rest, playlist_places(conn, playlist_id))
 
 
 def reorder_playlist_tracks(playlist_id: str, track_ids: list) -> None:
@@ -692,10 +741,7 @@ def reorder_playlist_tracks(playlist_id: str, track_ids: list) -> None:
                 listed.append(pool[t].pop(0))
         used = set(listed)
         rest = [e for e, _ in current if e not in used]
-        conn.executemany(
-            "UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND entry_id = ?",
-            [(i, playlist_id, e) for i, e in enumerate(listed + rest)],
-        )
+        set_playlist_order(conn, playlist_id, listed + rest, playlist_places(conn, playlist_id))
 
 
 def update_track_play_count(track_id: str) -> None:
@@ -705,7 +751,7 @@ def update_track_play_count(track_id: str) -> None:
     now = datetime.now(timezone.utc).isoformat()
     with connect() as conn:
         conn.execute(
-            "UPDATE tracks SET play_count = play_count + 1, last_played = ? WHERE id = ?",
+            "UPDATE main.tracks SET play_count = play_count + 1, last_played = ? WHERE id = ?",
             (now, track_id),
         )
 

@@ -58,6 +58,14 @@ def thumb_path(cover_path: str, bucket: int, webp: bool) -> Optional[Path]:
     return thumbs_dir() / f"{_key(cover_path, st)}-{bucket}.{'webp' if webp else 'jpg'}"
 
 
+def made_from(cover_path: str) -> list[Path]:
+    """The thumbnails there are of a cover, to delete them with it."""
+    try:
+        return list(thumbs_dir().glob(f"{_key(cover_path, os.stat(cover_path))}-*"))
+    except OSError:
+        return []
+
+
 def ensure_thumb(cover_path: str, bucket: int, webp: bool) -> Optional[tuple[Path, bool]]:
     """Return (path, created) of the cached thumbnail, generating it when missing; None on failure."""
     dest = thumb_path(cover_path, bucket, webp)

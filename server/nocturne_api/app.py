@@ -18,11 +18,12 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config, lifecycle
+from . import config, lifecycle, uploads
 from .db import migrate
 from .routes_auth import router as auth_router
 from .routes_home import router as home_router
@@ -34,6 +35,7 @@ from .routes_lyrics_plus import router as lyrics_plus_router
 from .admin.routes import router as admin_router
 from .routes_connect import router as connect_router
 from .routes_updates import router as updates_router
+from .routes_uploads import router as uploads_router
 from .routes_playlists import router as playlists_router
 from .routes_spotify import router as spotify_router
 from .routes_stats import router as stats_router
@@ -41,7 +43,7 @@ from .routes_radio import router as radio_router
 from .routes_mixes import router as mixes_router
 from .routes_eq import router as eq_router
 from .routes_listenbrainz import router as listenbrainz_router
-from .diagnostics import router as diagnostics_router
+from .diagnostics import note_failure, router as diagnostics_router
 from .routes_offline import router as offline_router
 from .share_link import router as share_router
 from .clips import router as clips_router
@@ -53,6 +55,8 @@ from .routes_stems import router as stems_router
 from .routes_download import router as download_router
 from .routes_snippets import router as snippets_router
 from .routes_social import router as social_router
+from .chat import router as chat_router
+from .push import router as push_router
 from .routes_together import router as together_router
 from .routes_youtube import router as youtube_router
 from .app_passwords import router as app_passwords_router
@@ -114,6 +118,23 @@ class _StandardHeaders:
 v1_app.add_middleware(_StandardHeaders)
 
 
+class _Anybody:
+    """Whoever asks is nobody in particular until auth.py recognises them (uploads.py)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan":
+            await self.app(scope, receive, send)
+            return
+        with uploads.as_anybody():
+            await self.app(scope, receive, send)
+
+
+v1_app.add_middleware(_Anybody)
+
+
 # ---------------------------------------------------------------------------
 # Exception handlers
 # ---------------------------------------------------------------------------
@@ -146,6 +167,8 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 @v1_app.exception_handler(Exception)
 async def generic_exception_handler(request: Request, exc: Exception):
     logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    route = getattr(request.scope.get("route"), "path", "?")
+    await run_in_threadpool(note_failure, f"{request.method} {route}", exc)
     return JSONResponse(
         status_code=500,
         content={"message": "Internal server error.", "code": "server_error"},
@@ -160,6 +183,7 @@ v1_app.include_router(home_router)
 v1_app.include_router(auth_router)
 v1_app.include_router(library_router)
 v1_app.include_router(ownership_router)
+v1_app.include_router(uploads_router)
 v1_app.include_router(media_router)
 v1_app.include_router(lyrics_router)
 v1_app.include_router(lyrics_plus_router)
@@ -184,6 +208,8 @@ v1_app.include_router(clips_router)
 v1_app.include_router(stems_router)
 v1_app.include_router(download_router)
 v1_app.include_router(snippets_router)
+v1_app.include_router(chat_router)
+v1_app.include_router(push_router)
 v1_app.include_router(social_router)
 v1_app.include_router(together_router)
 v1_app.include_router(youtube_router)

@@ -24,7 +24,7 @@ from typing import Callable, Optional
 import cover_art
 import database as nova_db
 
-from . import backups, catalog, lifecycle, ownership
+from . import backups, catalog, lifecycle, ownership, uploads
 from . import spotify_catalog as sc
 from .db import connect
 from .ids import artist_id
@@ -299,7 +299,8 @@ def scan_state() -> dict:
 
 def scan(progress: Callable[[int, int], None]) -> None:
     """Replace the open proposals with what the library needs now."""
-    rows = nova_db.get_all_tracks()
+    # What accounts upload is left to its owners: one that stops being public takes with it whatever was merged into it.
+    rows = [r for r in nova_db.get_all_tracks() if uploads.owner_of(r["file_path"]) is None]
     with connect() as conn:
         maps = sc.track_map(conn)
         metas = sc.load_meta(conn, [m["spotify_track_id"] for m in maps])
@@ -622,7 +623,7 @@ def _merge_library(lib: sqlite3.Connection, journal: dict, by: str) -> None:
     for d in journal["removed"]:
         lib.executemany("UPDATE playlist_tracks SET track_id=? WHERE entry_id=?", [(keep, e) for e in d["moved"]])
         nova_db._hide(lib, d["id"], by)
-    lib.execute("UPDATE tracks SET play_count = COALESCE(play_count, 0) + ?, last_played=? WHERE id=?",
+    lib.execute("UPDATE main.tracks SET play_count = COALESCE(play_count, 0) + ?, last_played=? WHERE id=?",
                 (sum(d["play_count"] for d in journal["removed"]), journal["new_last_played"], keep))
     lib.execute("INSERT INTO library_state(key, value) VALUES (?, '1')", (_marker(journal),))
 
@@ -676,7 +677,7 @@ def _revert_fields(journal: dict) -> None:
                 edited.append("data")
         if row["cover_path"] != journal["old_cover"]:
             if row["cover_path"] == journal["new_cover"]:
-                lib.execute("UPDATE tracks SET cover_path=? WHERE id=?", (journal["old_cover"], journal["track_id"]))
+                lib.execute("UPDATE main.tracks SET cover_path=? WHERE id=?", (journal["old_cover"], journal["track_id"]))
             else:
                 edited.append("cover")
     if edited:
@@ -702,7 +703,7 @@ def _unmerge_library(journal: dict) -> None:
         last = kept["last_played"]
         if last == journal["new_last_played"]:  # otherwise it was played since
             last = journal["old_last_played"]
-        lib.execute("UPDATE tracks SET play_count = MAX(COALESCE(play_count, 0) - ?, 0), last_played=? WHERE id=?",
+        lib.execute("UPDATE main.tracks SET play_count = MAX(COALESCE(play_count, 0) - ?, 0), last_played=? WHERE id=?",
                     (sum(d["play_count"] for d in journal["removed"]), last, keep))
         lib.execute("DELETE FROM library_state WHERE key=?", (_marker(journal),))
 

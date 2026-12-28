@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Check, FileAudio, UploadCloud, X } from 'lucide-react'
-import { describeError, isAbort } from '../../api/errors'
-import { resources } from '../../lib/resource'
-import { api } from '../../services'
-import { useUi } from '../../store/ui'
-import { cx } from '../../components/common'
-import { formatBytes } from './format'
-import { Button, Card, Chip, ProgressBar } from './ui'
-import { t, useT } from '../../i18n'
+import { describeError, isAbort } from '../api/errors'
+import type { Track } from '../api/types'
+import { resources } from '../lib/resource'
+import { useUi } from '../store/ui'
+import { formatBytes } from '../pages/admin/format'
+import { Button, Card, Chip, ProgressBar } from '../pages/admin/ui'
+import { t, useT } from '../i18n'
+import { cx } from './common'
 
 export const AUDIO_ACCEPT = 'audio/*,.mp3,.flac,.m4a,.aac,.ogg,.opus,.wav'
 const AUDIO_EXT = /\.(mp3|flac|m4a|aac|ogg|opus|wav)$/i
@@ -16,11 +16,12 @@ export function isAudioFile(file: { name: string; type: string }): boolean {
   return file.type.startsWith('audio/') || AUDIO_EXT.test(file.name)
 }
 
-/** Returns an error message for files that must not be uploaded, else null. */
-export function validateUpload(file: { name: string; type: string; size: number }, maxBytes: number | undefined): string | null {
+/** Returns an error message for files that must not be uploaded, else null. `room`: what is left of the person's space. */
+export function validateUpload(file: { name: string; type: string; size: number }, maxBytes: number | undefined, room?: number): string | null {
   if (!isAudioFile(file)) return t('up.notAudio')
   if (file.size === 0) return t('up.empty')
   if (maxBytes !== undefined && maxBytes > 0 && file.size > maxBytes) return t('up.tooLarge', { limit: formatBytes(maxBytes) })
+  if (room !== undefined && file.size > room) return t('up.noRoom')
   return null
 }
 
@@ -35,7 +36,10 @@ interface Item {
 
 let nextId = 1
 
-export function UploadZone({ maxBytes }: { maxBytes: number | undefined }): ReactNode {
+type Send = (file: File, name: string, opts: { signal: AbortSignal; onProgress: (fraction: number) => void }) => Promise<Pick<Track, 'title'>>
+
+/** Where files are chosen or dropped, and how each one is getting on: one after another, with `send`. */
+export function UploadZone({ maxBytes, room, send }: { maxBytes: number | undefined; room?: number; send: Send }): ReactNode {
   const tr = useT()
   const [items, setItems] = useState<Item[]>([])
   const [dragging, setDragging] = useState(false)
@@ -48,8 +52,11 @@ export function UploadZone({ maxBytes }: { maxBytes: number | undefined }): Reac
   const patch = (id: number, p: Partial<Item>): void => setItems((list) => list.map((i) => (i.id === id ? { ...i, ...p } : i)))
 
   const add = (files: FileList | File[]): void => {
+    // What is still to go takes room too.
+    let left = room === undefined ? undefined : room - items.reduce((sum, i) => (i.status === 'pending' || i.status === 'uploading' ? sum + i.file.size : sum), 0)
     const next: Item[] = Array.from(files).map((file) => {
-      const error = validateUpload(file, maxBytes)
+      const error = validateUpload(file, maxBytes, left)
+      if (!error && left !== undefined) left -= file.size
       return { id: nextId++, file, status: error ? 'error' : 'pending', progress: 0, error: error ?? undefined }
     })
     if (next.length > 0) setItems((list) => [...list, ...next])
@@ -70,8 +77,7 @@ export function UploadZone({ maxBytes }: { maxBytes: number | undefined }): Reac
     const ctrl = new AbortController()
     ctrls.current.set(next.id, ctrl)
     patch(next.id, { status: 'uploading', progress: 0 })
-    api
-      .adminUpload(next.file, next.file.name, { signal: ctrl.signal, onProgress: (f) => patch(next.id, { progress: f }) })
+    send(next.file, next.file.name, { signal: ctrl.signal, onProgress: (f) => patch(next.id, { progress: f }) })
       .then((track) => {
         hadSuccess.current = true
         activeId.current = null
@@ -130,7 +136,14 @@ export function UploadZone({ maxBytes }: { maxBytes: number | undefined }): Reac
         )}
       >
         <UploadCloud className={cx('h-9 w-9', dragging ? 'text-accent' : 'text-fg-subtle')} strokeWidth={1.5} aria-hidden />
-        <p className="text-sm font-semibold">{dragging ? tr('up.drop') : tr('up.drag')}</p>
+        <p className="text-sm font-semibold">
+          {dragging ? tr('up.drop') : (
+            <>
+              <span className="pointer-coarse:hidden">{tr('up.drag')}</span>
+              <span className="hidden pointer-coarse:inline">{tr('up.pick')}</span>
+            </>
+          )}
+        </p>
         <p className="text-[13px] text-fg-muted">
           {tr('up.formats')}{maxBytes ? ` · ${tr('up.upTo', { limit: formatBytes(maxBytes) })}` : ''}
         </p>

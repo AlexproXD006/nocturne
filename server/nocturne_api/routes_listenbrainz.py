@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from . import listenbrainz as lb
-from . import spotify
+from . import spotify, uploads
 from .auth import require_user
 
 import database as nova_db
@@ -97,6 +97,6 @@ async def disconnect(account: dict = Depends(require_user)):
 @router.post("/now-playing", status_code=204)
 async def now_playing(body: NowPlayingBody, account: dict = Depends(require_user)):
     track = nova_db.get_track(body.trackId)
-    if track:
+    if track and not uploads.is_closed(track["id"]):    # what is listened to is public there
         await lb.send_now_playing(account["id"], track)
     return Response(status_code=204)

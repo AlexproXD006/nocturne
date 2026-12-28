@@ -297,11 +297,15 @@
 :root[data-bars='native'] .web-bars > :is(nav, .mini-dock) {
   display: none;
 }
-:root[data-bars='native'] .web-bars:has(> :not(nav, .mini-dock)) {
+:root[data-bars='native'] .web-bars:has(> :not(nav, .mini-dock, :empty)) {
   padding-bottom: var(--bars, 0px);
 }
-:root[data-bars='native'] .page {
+:root[data-bars='native'] :is(.page, .chat-page) {
   padding-bottom: var(--bars, 0px);
+}
+/* What the app itself shows down there has already left the room. */
+:root[data-bars='native'] .app-shell:has(> .web-bars > :not(nav, .mini-dock, :empty)) :is(.page, .chat-page) {
+  padding-bottom: 0;
 }
 .top-strip {
   padding-top: var(--safe-top);
@@ -1062,8 +1066,7 @@ button.lyr-ctl:hover {
   padding-inline: var(--fs-pad);
 }
 /* For the web views that do not know scrollbar-width. */
-.fs-views::-webkit-scrollbar,
-.set-index::-webkit-scrollbar {
+.fs-views::-webkit-scrollbar {
   display: none;
 }
 .fs-chip {
@@ -1340,6 +1343,187 @@ button.lyr-ctl:hover {
     width: 112px;
   }
 }
+/* Writing to who is listening, beside the button that plays their song. */
+.now-write {
+  position: absolute;
+  right: calc(var(--pad) + 56px);
+  bottom: calc(var(--pad) + 2px);
+}
+.now-card:has(> .now-write) > .now-names {
+  right: calc(var(--pad) + 104px);
+}
+
+/* ---- Chat ------------------------------------------------------------------------
+   Three rows: who it is with, the messages (the only thing that scrolls) and the box to write in, always in sight. */
+.chat-page {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+.chat-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* pages/Chat.tsx keeps the place by itself: not every browser does. */
+  overflow-anchor: none;
+}
+.chat-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.chat-log {
+  display: flex;
+  min-height: 100%;
+  max-width: 820px;
+  flex-direction: column;
+  justify-content: flex-end;
+  margin-inline: auto;
+  padding: 16px var(--gutter);
+}
+.chat-day {
+  margin-block: 20px 8px;
+  color: var(--color-fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.chat-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 3px;
+}
+.chat-row.is-first {
+  margin-top: 12px;
+}
+.chat-row.is-mine {
+  align-items: flex-end;
+}
+.chat-line {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+.is-mine > .chat-line {
+  flex-direction: row-reverse;
+}
+.chat-said {
+  display: flex;
+  min-width: 0;
+  max-width: min(calc(100vw - 2 * var(--gutter) - 24px), 560px);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.is-mine .chat-said {
+  max-width: min(calc(100vw - 2 * var(--gutter) - 48px), 560px);
+  align-items: flex-end;
+}
+.chat-bubble {
+  max-width: 100%;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-white) 11%, transparent);
+  padding: 9px 15px;
+  font-size: 15px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.is-mine .chat-bubble {
+  background: var(--color-accent);
+  color: var(--color-ink-950);
+}
+.chat-song {
+  width: 320px;
+  max-width: 100%;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-white) 7%, transparent);
+  padding: 12px;
+}
+.chat-under,
+.chat-news {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 4px;
+  padding-inline: 4px;
+  color: var(--color-fg-muted);
+  font-size: 12px;
+}
+.is-mine > :is(.chat-under, .chat-news) {
+  justify-content: flex-end;
+}
+.chat-news > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* With a mouse it appears beside the message; on a touch screen it is always there, quiet. */
+.chat-delete {
+  color: var(--color-fg-subtle);
+}
+.chat-delete::after {
+  position: absolute;
+  inset: -6px;
+  content: '';
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-delete {
+    opacity: 0;
+  }
+  .chat-row:hover .chat-delete,
+  .chat-delete:focus-visible {
+    opacity: 1;
+  }
+}
+.chat-fresh {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  translate: -50%;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.chat-write {
+  display: flex;
+  width: 100%;
+  max-width: 820px;
+  flex: none;
+  align-items: flex-end;
+  gap: 8px;
+  margin-inline: auto;
+  padding: 8px var(--gutter) 12px;
+}
+.chat-write > .btn {
+  width: 44px;
+  height: 44px;
+}
+textarea.input.chat-text {
+  display: block;
+  min-height: 44px;
+  max-height: 132px; /* five lines */
+  overflow-y: auto;
+  border-radius: 22px;
+  padding-block: 11px;
+  line-height: 22px;
+  resize: none;
+}
+/* What the app says must not cover the box, nor be behind the keyboard. */
+:root:has(.chat-page) .toasts {
+  top: calc(var(--safe-top) + 76px);
+  bottom: auto;
+}
+/* Writing on a touch screen: the room of the bars is for the conversation. */
+@media (pointer: coarse) {
+  .app-shell:has(.chat-text:focus) > :is(.web-bars, .app-chrome:has(footer)) {
+    display: none;
+  }
+  /* An iPhone puts the keyboard over the page without making it smaller (lib/ios.ts). */
+  :root[data-app='ios'] .app-shell .chat-page.chat-page:has(.chat-text:focus) {
+    padding-bottom: max(var(--keyboard, 0px), var(--bars, 0px), env(safe-area-inset-bottom));
+  }
+}
 @media (min-width: 1100px) {
   .friends-columns {
     display: grid;
@@ -1358,6 +1542,11 @@ button.lyr-ctl:hover {
   .friends-aside:empty + div {
     grid-column: 1 / -1;
   }
+  /* Nothing beside it: it does not stay alone at the far side. */
+  .friends-columns:has(> .friends-aside + div:empty) {
+    display: block;
+    max-width: 560px;
+  }
 }
 @media (max-width: 767px) {
   .hero + .page-section {
@@ -1366,60 +1555,6 @@ button.lyr-ctl:hover {
 }
 .field .eq > span {
   background: currentColor;
-}
-
-/* ---- Settings ---------------------------------------------------------------- */
-.set-index {
-  display: flex;
-  gap: 8px;
-  margin: 16px calc(var(--gutter) * -1) 20px;
-  padding-inline: var(--gutter);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.set-index > button {
-  height: 40px;
-  flex: none;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-white) 11%, transparent);
-  padding-inline: 16px;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-@media (min-width: 1100px) {
-  .set-columns {
-    display: grid;
-    grid-template-columns: 208px minmax(0, 1fr);
-    gap: 32px;
-    margin-top: 28px;
-  }
-  .set-index {
-    position: sticky;
-    top: 28px;
-    align-self: start;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0 0 0 -12px;
-    padding: 0;
-  }
-  .set-index > button {
-    height: auto;
-    border-radius: 10px;
-    background: none;
-    padding: 9px 12px;
-    color: var(--color-fg-muted);
-    text-align: left;
-    white-space: normal;
-  }
-  .set-index > button:hover {
-    background: color-mix(in srgb, var(--color-white) 7%, transparent);
-    color: var(--color-fg);
-  }
-  .set-index > button[aria-current] {
-    background: color-mix(in srgb, var(--color-white) 11%, transparent);
-    color: var(--color-fg);
-  }
 }
 
 .search-box {
@@ -1737,7 +1872,7 @@ textarea.input {
   flex-direction: column;
   gap: 12px;
 }
-.set-row:has(> div > [role='switch']) {
+.set-row:has(> div > :is([role='switch'], .set-switch-room)) {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;

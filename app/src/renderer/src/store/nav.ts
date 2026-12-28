@@ -13,12 +13,14 @@ export type Route =
   | { name: 'mix'; id: string }
   | { name: 'liked' }
   | { name: 'added' }
+  | { name: 'uploads' }
   | { name: 'downloads' }
-  | { name: 'settings' }
+  | { name: 'settings'; tab?: SettingsTab }
   | { name: 'equalizer' }
   | { name: 'stats' }
   | { name: 'friends' }
   | { name: 'profile'; id: string }
+  | { name: 'chat'; id: string }
   | { name: 'privacy' }
   | { name: 'admin'; tab?: AdminTab }
 
@@ -28,7 +30,8 @@ export function isRoot(route: Route): boolean {
 }
 
 export type LibraryTab = 'playlists' | 'albums' | 'artists' | 'songs' | 'genres'
-export type AdminTab = 'overview' | 'add' | 'jobs' | 'library' | 'activity' | 'cleanup' | 'lyrics' | 'users' | 'backups' | 'diagnostics'
+export type SettingsTab = 'playback' | 'look' | 'offline' | 'account' | 'connect' | 'help'
+export type AdminTab = 'overview' | 'add' | 'jobs' | 'library' | 'uploads' | 'activity' | 'cleanup' | 'lyrics' | 'users' | 'backups' | 'diagnostics'
 
 interface NavState {
   stack: Route[]

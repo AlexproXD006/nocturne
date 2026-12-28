@@ -9,7 +9,7 @@ import os
 import re
 from typing import Optional
 
-from . import catalog, config, sound
+from . import catalog, config, sound, uploads
 from .ids import Entity, _normalise, ensure_artist, ensure_many, artist_entity, album_entity, artist_id
 from .signing import sign_art_urls
 
@@ -104,6 +104,8 @@ def track_to_wire(row, liked: bool = False, cat: Optional[catalog.Catalog] = Non
     heard = sound.current().wire.get(track_id)
     if heard:
         wire["sound"] = heard
+    if uploads.is_closed(track_id):     # an upload that is not public: the apps don't offer to share it
+        wire["upload"] = uploads.status_of(track_id)
     return wire
 
 

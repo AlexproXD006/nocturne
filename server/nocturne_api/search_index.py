@@ -6,7 +6,6 @@ are held together by tests/data/search_cases.json.
 from __future__ import annotations
 
 import math
-import threading
 from typing import Iterable, NamedTuple, Optional
 
 from rapidfuzz import process
@@ -14,7 +13,7 @@ from rapidfuzz.distance import OSA
 
 import database as nova_db
 
-from . import catalog, ownership
+from . import catalog, ownership, uploads
 from .db import connect
 from .ids import artist_id
 from .names import fold
@@ -216,8 +215,7 @@ class Index:
 # The library index, rebuilt when the catalogue changes
 # ---------------------------------------------------------------------------
 
-_lock = threading.Lock()
-_cached: Optional[tuple[str, Index]] = None
+_kept: uploads.PerView[Index] = uploads.PerView()
 
 
 def _build() -> Index:
@@ -235,13 +233,7 @@ def _build() -> Index:
 
 
 def library_index() -> Index:
-    global _cached
-    with _lock:
-        # Read before the rows: a change that lands while building rebuilds next time.
-        version = nova_db.library_version()
-        if _cached is None or _cached[0] != version:
-            _cached = (version, _build())
-        return _cached[1]
+    return _kept.get(_build)
 
 
 def play_counts(user_id: str) -> dict[str, int]:

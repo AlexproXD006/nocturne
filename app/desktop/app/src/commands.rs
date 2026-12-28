@@ -14,6 +14,8 @@ use tauri::{
 type Result<T, E = String> = std::result::Result<T, E>;
 
 const IMAGE_MAX: usize = 32 * 1024 * 1024;
+/// The group of the notifications of messages; each one is tagged with whose it is.
+const CHAT: &str = "chat";
 
 pub fn all() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -28,6 +30,8 @@ pub fn all() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         app_info,
         open_external,
         notify_update,
+        notify_message,
+        clear_message,
         link_take,
         offline_list,
         offline_store,
@@ -133,10 +137,47 @@ fn notify_update(info: Value, app: AppHandle) -> bool {
     } else {
         (format!("Nocturne {version} available"), "Click to download the update")
     };
-    system::notify(&title, body, move || {
+    system::notify("app", "update", &title, body, move || {
         window::bring_to_front(&app);
         let _ = system::open_link(&url);
     })
+}
+
+/// The id of the account that wrote a message, short enough to tag a notification with.
+fn sender(raw: &str) -> Option<&str> {
+    ((1..=64).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))).then_some(raw)
+}
+
+/// Somebody else's words, for a notification: one line, at most `max` characters, and nothing that XML does not take.
+fn plain(raw: &str, max: usize) -> String {
+    let clean: String = raw
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|&c| !c.is_control() && !matches!(c, '\u{fffe}' | '\u{ffff}'))
+        .collect();
+    clean.trim().chars().take(max).collect::<String>().trim_end().to_owned()
+}
+
+/// A message of a friend, with the app open behind other windows: a click brings it to the front and says whose it was.
+#[tauri::command(async)]
+fn notify_message(info: Value, app: AppHandle) -> bool {
+    let words = |name: &str, max| info[name].as_str().map(|s| plain(s, max)).filter(|s| !s.is_empty());
+    let (Some(from), Some(title), Some(body)) = (info["from"].as_str().and_then(sender), words("title", 64), words("body", 200)) else {
+        return false;
+    };
+    let tapped = from.to_owned();
+    system::notify(CHAT, from, &title, &body, move || {
+        window::bring_to_front(&app);
+        window::tell(&app, "message-tapped", &tapped);
+    })
+}
+
+/// That conversation has been opened.
+#[tauri::command(async)]
+fn clear_message(from: &str) {
+    if let Some(from) = sender(from) {
+        system::clear_notification(CHAT, from);
+    }
 }
 
 #[tauri::command]
@@ -278,5 +319,25 @@ mod tests {
         assert_eq!(image_name("..\\..\\a b.PNG"), "..-..-a-b.PNG");
         assert_eq!(image_name("evil.exe"), "nocturne.png");
         assert_eq!(image_name(""), "nocturne.png");
+    }
+
+    #[test]
+    fn only_an_account_id_is_a_sender() {
+        assert_eq!(sender("a1_B-2"), Some("a1_B-2"));
+        assert_eq!(sender(&"a".repeat(64)).map(str::len), Some(64));
+        assert_eq!(sender(&"a".repeat(65)), None);
+        for bad in ["", "a b", "a')", "ñ"] {
+            assert_eq!(sender(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_notification_are_plain_and_short() {
+        assert_eq!(plain("  Ana \n", 64), "Ana");
+        assert_eq!(plain("one\ntwo\tthree", 200), "one two three");
+        assert_eq!(plain("a\u{0}b\u{1b}c\u{fffe}", 200), "abc");
+        assert_eq!(plain("🎵🎵🎵", 2), "🎵🎵");
+        assert_eq!(plain("ab cd", 3), "ab");
+        assert_eq!(plain(" \n\u{7} ", 200), "");
     }
 }

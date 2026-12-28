@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 
-from . import lifecycle
+from . import lifecycle, uploads
 from .auth import require_user, get_account_by_id
 from .tokens import confirm_refresh, decode_access_token, is_family_revoked
 from .db import connect
@@ -40,6 +40,7 @@ SESSION_TTL_SECONDS = 60
 # In-process listener registry (single worker). session_id -> set of Queues.
 # ---------------------------------------------------------------------------
 
+_loop: Optional[asyncio.AbstractEventLoop] = None     # where the queues live, for `push_soon`
 _listeners: dict[str, set[asyncio.Queue]] = {}
 
 # A stream that ended less than this ago is expected back.
@@ -119,6 +120,12 @@ async def push_to_user(user_id: str, event: dict) -> None:
         rows = conn.execute("SELECT id FROM v1_connect_sessions WHERE user_id=?", (user_id,)).fetchall()
     for r in rows:
         _push(r["id"], event)
+
+
+def push_soon(user_id: str, event: dict) -> None:
+    """`push_to_user` from any thread, without waiting. The queues belong to the event loop."""
+    if _loop is not None and not _loop.is_closed():
+        asyncio.run_coroutine_threadsafe(push_to_user(user_id, event), _loop)
 
 
 def _is_online(session_id: str) -> bool:
@@ -440,6 +447,7 @@ async def _authenticate_sse(request: Request, token: Optional[str]) -> dict:
         raise HTTPException(status_code=401, detail={"message": "Account not available.", "code": "unauthorized"})
     if payload.get("rid"):
         confirm_refresh(payload["rid"])
+    uploads.look_as(account)
     return account
 
 
@@ -454,6 +462,8 @@ async def session_events(session_id: str, request: Request, access_token: Option
     account = await _authenticate_sse(request, access_token)
     _own_session_or_404(session_id, account["id"])
 
+    global _loop
+    _loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue(maxsize=64)
     _listeners.setdefault(session_id, set()).add(queue)
     _left_at.pop(session_id, None)

@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 
 import database as nova_db
 
-from . import config, emails, mailer
+from . import config, emails, mailer, uploads
 from .db import connect
 
 logger = logging.getLogger(__name__)
@@ -121,7 +121,10 @@ def list_reports(status: Optional[str] = "open", limit: int = 200) -> list[dict]
     from .mapping import track_to_wire
     cat = catalog.current()
     out = []
+    unseen = uploads.unseen()
     for r in rows:
+        if r["track_id"] in unseen:         # public when it was reported
+            continue
         t = nova_db.get_track(r["track_id"])
         wire = track_to_wire(t, cat=cat) if t else None
         track = {"id": r["track_id"],
@@ -217,7 +220,7 @@ def _flush(force: bool) -> int:
                 r = conn.execute(
                     "SELECT r.*, a.username AS uname FROM v1_lyrics_reports r "
                     "LEFT JOIN v1_accounts a ON a.id=r.user_id WHERE r.id=?", (rid,)).fetchone()
-                if not r or r["status"] != "open":
+                if not r or r["status"] != "open" or uploads.is_closed(r["track_id"]):
                     continue
                 t = nova_db.get_track(r["track_id"]) or {}
                 items.append({"title": t.get("title") or "(pista eliminada)", "artist": t.get("artist") or "",

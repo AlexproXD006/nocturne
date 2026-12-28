@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
-import { useSession } from '../../services'
+import { UploadZone } from '../../components/UploadZone'
+import { api, useSession } from '../../services'
 import { JobRow } from './JobRow'
 import { LinkImport } from './LinkImport'
 import { SourceSearch } from './SourceSearch'
-import { UploadZone } from './UploadZone'
 import { useJobs } from './useJobs'
 import { Card, useTick } from './ui'
 import { useT } from '../../i18n'
@@ -33,7 +33,7 @@ export function AddMusicTab(): ReactNode {
           <LinkImport sources={sources} upsert={upsert} />
         </>
       )}
-      {uploadsEnabled && <UploadZone maxBytes={caps?.uploadMaxBytes} />}
+      {uploadsEnabled && <UploadZone maxBytes={caps?.uploadMaxBytes} send={(file, name, opts) => api.adminUpload(file, name, opts)} />}
       {sources.length === 0 && !uploadsEnabled && (
         <Card>
           <p className="text-sm text-fg-muted">{tr('add.nothing')}</p>

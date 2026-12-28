@@ -77,6 +77,8 @@ export interface SessionDeps {
   onResult?: (err: unknown | null) => void
   /** Android: the native side owns the refresh token. */
   nativeAuth?: NativeAuth
+  /** Signing out: what still needs the session. It is not waited for long, and may fail. */
+  beforeLogout?: () => Promise<void>
 }
 
 /** What a limited account may not use: the server refuses it, so the interface does not offer it. */
@@ -446,6 +448,7 @@ export function createSessionStore(deps: SessionDeps): { useSession: UseBoundSto
     },
 
     async logout() {
+      await deps.beforeLogout?.().catch(() => undefined)
       try {
         await api.logout()
       } catch {

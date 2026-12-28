@@ -276,7 +276,7 @@ def apply_metadata_change(lib: sqlite3.Connection, ch: dict, noc: Optional[sqlit
                           commit: bool = True) -> bool:
     """UPDATE guarded by the old values (skips rows changed meanwhile). FTS follows via triggers."""
     cur = lib.execute(
-        "UPDATE tracks SET title=?, artist=?, album=? WHERE id=? AND title IS ? AND artist IS ? AND album IS ?",
+        "UPDATE main.tracks SET title=?, artist=?, album=? WHERE id=? AND title IS ? AND artist IS ? AND album IS ?",
         (ch["new_title"], ch["new_artist"], ch["new_album"], ch["track_id"],
          ch["old_title"], ch["old_artist"], ch["old_album"]),
     )
@@ -293,7 +293,7 @@ def apply_metadata_change(lib: sqlite3.Connection, ch: dict, noc: Optional[sqlit
 
 def undo_metadata_change(lib: sqlite3.Connection, ch: dict) -> bool:
     cur = lib.execute(
-        "UPDATE tracks SET title=?, artist=?, album=? WHERE id=? AND title IS ? AND artist IS ? AND album IS ?",
+        "UPDATE main.tracks SET title=?, artist=?, album=? WHERE id=? AND title IS ? AND artist IS ? AND album IS ?",
         (ch["old_title"], ch["old_artist"], ch["old_album"], ch["track_id"],
          ch["new_title"], ch["new_artist"], ch["new_album"]),
     )
@@ -315,7 +315,7 @@ def set_cover_from_url(lib: sqlite3.Connection, track_id: str, url: str,
     data, w, h, _ = ca.fetch_cover_bytes(url, min_px=min_px)
     path = ca.save_official_cover(track_id, data, covers_dir)
     with lib:
-        lib.execute("UPDATE tracks SET cover_path=? WHERE id=?", (path, track_id))
+        lib.execute("UPDATE main.tracks SET cover_path=? WHERE id=?", (path, track_id))
     return path, w, h
 
 

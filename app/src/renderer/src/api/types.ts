@@ -1,4 +1,5 @@
 /** Wire types for the Nocturne server API (v1). See docs/API.md. */
+import type { ClipLine } from '../lib/lyricClip'
 
 export interface Image {
   url: string
@@ -41,6 +42,8 @@ export interface Track {
   isOfficial?: boolean
   /** Streamed items: id of the same song in the library, when there is one. */
   inLibrary?: string | null
+  /** Uploaded by somebody and not public: only its owner has it (and administrators, while it is pending). */
+  upload?: 'private' | 'pending'
 }
 
 /** Times in milliseconds. */
@@ -93,6 +96,37 @@ export interface SongScope {
   addedAt: string | null
   canShare: boolean
   canRemove: boolean
+  /** Somebody uploaded it for themselves (capabilities.userUploads): it is changed from "Your music". */
+  upload?: UploadStatus
+}
+
+export type UploadStatus = 'private' | 'pending' | 'public'
+
+/** A song I uploaded for myself (capabilities.userUploads). */
+export interface Upload {
+  track: Track
+  status: UploadStatus
+  bytes: number
+  at: string
+  /** An administrator said no the last time it was asked for. */
+  rejected: boolean
+}
+
+export interface MyUploads {
+  /** Newest first. */
+  items: Upload[]
+  usedBytes: number
+  limitBytes: number
+  maxFileBytes: number
+  /** False when the administrator has turned uploads off: what there was is still there. */
+  enabled: boolean
+}
+
+/** GET /v1/admin/uploads: what is waiting for a review, the first to ask first, and what each account takes up. */
+export interface UploadReviews {
+  items: (Upload & { user: Person | null })[]
+  usage: { user: Person | null; count: number; bytes: number }[]
+  limitBytes: number
 }
 
 /** A song I added. */
@@ -243,6 +277,41 @@ export interface FriendsOverview {
   sent: { id: string; name: string; at: string }[]
   blocked: Person[]
   unreadSongs: number
+  /** Everything not read yet, `unreadSongs` included (capabilities.chat). */
+  unreadMessages?: number
+}
+
+/** The other side of a conversation. `gone`: not a friend any more, whatever the reason; no name and no photo come. */
+export interface ChatPerson extends Person {
+  gone?: true
+}
+
+/** `read` and what became of the song come only in my messages, and only while we are friends. */
+export interface ChatMessage {
+  id: string
+  mine: boolean
+  text: string
+  at: string
+  /** Missing when it carried no song; null when it did and the song is not there any more. */
+  track?: Track | null
+  read?: boolean
+  heard?: boolean
+  /** In one of their playlists. */
+  kept?: boolean
+  forwarded?: boolean
+}
+
+export interface Chat {
+  person: ChatPerson
+  last: ChatMessage
+  unread: number
+}
+
+/** Oldest first. `more`: there are others before these. */
+export interface ChatPage {
+  person: ChatPerson
+  items: ChatMessage[]
+  more: boolean
 }
 
 export interface SocialSettings {
@@ -442,13 +511,23 @@ export interface ServerInfo {
     trackDownload?: boolean
     /** POST /v1/tracks/{id}/snippets: a few seconds of a song as MP3, or under a video drawn by the app. */
     trackSnippets?: boolean
+    /** It draws the lyric videos itself, much faster than a phone. */
+    clipRender?: boolean
     /** POST /v1/library/tracks/lookup: fresh data for songs the app already holds. */
     trackLookup?: boolean
     /** Friends, profiles and songs sent between them. */
     social?: boolean
+    /** Friends write to each other (/v1/friends/chats, /v1/friends/{id}/messages). */
+    chat?: boolean
+    /** Messages of friends reach a closed app (Web Push, /v1/push/*). */
+    push?: boolean
     songSort?: boolean
     /** Each account has its own library: whose a song is in, sharing it with everybody, and the log of who adds each one. */
     songScope?: boolean
+    /** Each account uploads music of its own, private until an administrator lets everybody have it. */
+    userUploads?: boolean
+    /** POST /v1/feedback, and a mailbox where the same crash is told once and can be marked as done. */
+    feedback?: boolean
     /** Several people hear at once what one of them plays. */
     listenTogether?: boolean
     /** The server separates on a GPU (fast); false = CPU fallback (slow). */
@@ -696,8 +775,8 @@ export type ConnectEvent =
   /** `sessionId` names the session whose state changed (absent on older servers: then it is our own). */
   | { type: 'state'; sessionId?: string; state: ConnectPlaybackState }
   | { type: 'closed' }
-  /** Something changed among friends: `what` is asked, accepted, song... */
-  | { type: 'social'; what?: string }
+  /** Something changed among friends: `what` is asked, accepted, song... With `message`, who wrote it. */
+  | { type: 'social'; what?: string; from?: string; name?: string }
 
 export interface Page<T> {
   items: T[]
@@ -1040,11 +1119,27 @@ export interface DiagnosticReport {
   createdAt: string
   occurredAt: string | null
   source: 'crash' | 'manual'
+  /** idea | bug: what somebody wrote; js | native | server: what was noticed; log: a log somebody sent. */
   kind: string
   version: string
   os: string
   device: string
   body: string
+  /** From here on, only from servers with capabilities.feedback. */
+  message?: string
+  count?: number
+  lastAt?: string
+  done?: boolean
+}
+
+/** What somebody tells the administrators (capabilities.feedback). */
+export interface Feedback {
+  type: 'idea' | 'bug'
+  message: string
+  version: string
+  os: string
+  device: string
+  log?: string
 }
 
 export interface Backup {
@@ -1356,6 +1451,15 @@ export interface SnippetRequest {
   seconds: number
   fps?: number
   codec?: 'h264' | 'vp8'
+}
+
+export interface ClipRequest {
+  /** Seconds. */
+  start: number
+  seconds: number
+  title: string
+  artist: string
+  lines: ClipLine[]
 }
 
 export interface TrackSnippet {

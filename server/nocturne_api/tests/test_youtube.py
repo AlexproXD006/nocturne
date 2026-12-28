@@ -286,7 +286,7 @@ class FakeDM:
         if self.ok:
             import database as nova_db
             c = nova_db.connect()
-            c.execute("INSERT OR REPLACE INTO tracks(id,title,artist,album,duration,file_path) VALUES(?,?,?,?,?,?)",
+            c.execute("INSERT OR REPLACE INTO main.tracks(id,title,artist,album,duration,file_path) VALUES(?,?,?,?,?,?)",
                       (self.track_id, "Unique Song", "Nobody", "", 222, "/tmp/n.mp3"))
             c.commit(); c.close()
         self.download_queue["nj"] = {"id": "nj", "status": "done" if self.ok else "error", "progress": 100,

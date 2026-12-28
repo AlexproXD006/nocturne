@@ -52,9 +52,9 @@ function route(overrides: Record<string, (c: Call) => Response> = {}): FakeFetch
   })
 }
 
-function setup(fetch: FakeFetch = route(), over: { defaultServer?: string; secure?: FakeSecure } = {}) {
+function setup(fetch: FakeFetch = route(), over: { defaultServer?: string; secure?: FakeSecure; beforeLogout?: () => Promise<void> } = {}) {
   const secure = over.secure ?? new FakeSecure()
-  const { useSession, api } = createSessionStore({ secure, fetch, now: () => NOW, defaultServer: over.defaultServer })
+  const { useSession, api } = createSessionStore({ secure, fetch, now: () => NOW, defaultServer: over.defaultServer, beforeLogout: over.beforeLogout })
   return { secure, fetch, useSession, api, s: () => useSession.getState() }
 }
 
@@ -380,6 +380,20 @@ describe('logout', () => {
     expect(s()).toMatchObject({ status: 'signedOut', session: null, server: null })
     await settlePersist()
     expect(secure.data.has('session')).toBe(false)
+  })
+
+  it('does first what needs the session, and goes on if that fails', async () => {
+    const seen: string[] = []
+    const { s, fetch } = setup(route(), {
+      beforeLogout: async () => {
+        seen.push(`${s().status} ${fetch.calls.filter((c) => c.url.endsWith('/logout')).length}`)
+        throw new Error('x')
+      }
+    })
+    await s().login(SERVER, 'u', 'p')
+    await s().logout()
+    expect(seen).toEqual(['signedIn 0'])
+    expect(s().status).toBe('signedOut')
   })
 
   it('still signs out locally when the API call fails', async () => {

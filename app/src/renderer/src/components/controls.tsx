@@ -6,6 +6,7 @@ import { readPosition, useFrame } from '../hooks/useClock'
 import { useHasNowPlaying, useNowDuration, useNowPositionTick, useNowRepeat, useNowShuffle, useNowStatus, useNowVolume, useIsRemote } from '../hooks/useNowPlaying'
 import { formatTime } from '../lib/format'
 import { onIos } from '../lib/ios'
+import { setText, toHalfPixel } from '../lib/paint'
 import { IconButton, cx } from './common'
 
 /** Seek bar that animates smoothly from the engine clock; dragging previews without seeking. */
@@ -23,10 +24,10 @@ export function SeekBar({ compact = false, below = false, className }: { compact
   const paint = (pos: number): void => {
     const el = inputRef.current
     if (!el) return
-    const pct = duration > 0 ? Math.min(100, (pos / duration) * 100) : 0
-    el.style.setProperty('--fill', `${pct}%`)
+    const at = duration > 0 ? Math.min(1, pos / duration) : 0
+    el.style.setProperty('--fill', `${toHalfPixel(at, el.clientWidth) * 100}%`)
     if (dragRef.current === null) el.value = String(pos)
-    if (elapsedRef.current) elapsedRef.current.textContent = formatTime(pos)
+    if (elapsedRef.current) setText(elapsedRef.current, formatTime(pos))
   }
 
   useFrame(() => paint(dragRef.current ?? readPosition()), playing || drag !== null)

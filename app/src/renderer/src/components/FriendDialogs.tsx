@@ -3,7 +3,7 @@ import { Check, Copy, RotateCw, Send, Share2 } from 'lucide-react'
 import type { Person, Track } from '../api/types'
 import { describeError } from '../api/errors'
 import { api, platform } from '../services'
-import { FRIENDS, refreshFriends, useFriends } from '../hooks/useFriends'
+import { FRIENDS, refreshFriends, useChatEnabled, useFriends } from '../hooks/useFriends'
 import { useResource } from '../hooks/useResource'
 import { artistNames } from '../lib/format'
 import { canNativeShareText, copyText, nativeShareText } from '../lib/shareText'
@@ -188,13 +188,17 @@ export function InviteDialog({ token, onClose }: { token: string; onClose: () =>
 function SendSong({ track, to, onClose }: { track: Track; to: string | null; onClose: () => void }): ReactNode {
   const tr = useT()
   const friends = useFriends()
+  const chat = useChatEnabled()
   const [note, setNote] = useState('')
   const [state, setState] = useState<Record<string, 'sending' | 'sent'>>({})
   const people = [...(friends.data?.friends ?? [])].sort((a, b) => Number(b.id === to) - Number(a.id === to))
   const send = async (p: Person): Promise<void> => {
     setState((s) => ({ ...s, [p.id]: 'sending' }))
     try {
-      await api.sendSong(p.id, track.id, note.trim())
+      if (chat) {
+        await api.sendMessage(p.id, { text: note.trim(), trackId: track.id })
+        refreshFriends()
+      } else await api.sendSong(p.id, track.id, note.trim())
       setState((s) => ({ ...s, [p.id]: 'sent' }))
     } catch (err) {
       setState(({ [p.id]: _, ...rest }) => rest)

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { canEncodeVideo, encodeVideo, ivf } from '@/lib/encodeVideo'
 
-const state = { supported: ['avc1.640028'], fail: false, config: null as VideoEncoderConfig | null, stamps: [] as number[], open: 0, closed: 0 }
+const state = { supported: ['avc1.640028'], fail: false, config: null as VideoEncoderConfig | null, stamps: [] as number[], keys: [] as number[], open: 0, closed: 0 }
 
 class FakeFrame {
   timestamp: number
@@ -22,7 +22,8 @@ class FakeEncoder {
     state.config = c
     this.state = 'configured'
   }
-  encode(f: FakeFrame): void {
+  encode(f: FakeFrame, o?: { keyFrame?: boolean }): void {
+    if (o?.keyFrame) state.keys.push(f.timestamp)
     state.stamps.push(f.timestamp)
     if (state.fail && state.stamps.length === 3) this.init.error(new Error('gone'))
     else this.init.output({ byteLength: 2, copyTo: (b: Uint8Array) => b.set([7, state.stamps.length]) })
@@ -36,7 +37,7 @@ class FakeEncoder {
 
 const opts = { width: 108, height: 192, fps: 10, seconds: 1 }
 beforeEach(() => {
-  Object.assign(state, { supported: ['avc1.640028'], fail: false, config: null, stamps: [], open: 0, closed: 0 })
+  Object.assign(state, { supported: ['avc1.640028'], fail: false, config: null, stamps: [], keys: [], open: 0, closed: 0 })
   vi.stubGlobal('VideoEncoder', FakeEncoder)
   vi.stubGlobal('VideoFrame', FakeFrame)
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never)
@@ -68,6 +69,29 @@ describe('encodeVideo', () => {
     expect(r.blob.size).toBe(32 + 10 * (12 + 2))
     state.supported = []
     await expect(encodeVideo({ ...opts, draw: () => undefined })).rejects.toThrow('No video encoder')
+  })
+
+  it('shares H.264 among several encoders and joins the parts in order', async () => {
+    const times: number[] = []
+    const progress = vi.fn()
+    const r = await encodeVideo({ ...opts, parts: 2, draw: (_c, t) => times.push(t), onProgress: progress })
+    expect([...times].sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => i / 10))
+    expect(r.blob.size).toBe(20)
+    expect(state.keys.sort((a, b) => a - b)).toEqual([0, 500_000])
+    const order = [...new Uint8Array(await r.blob.arrayBuffer())].filter((_, i) => i % 2 === 1)
+    expect(order.map((n) => state.stamps[n - 1])).toEqual(Array.from({ length: 10 }, (_, i) => i * 100_000))
+    expect(progress).toHaveBeenLastCalledWith(1)
+    expect([state.open, state.closed]).toEqual([0, 2])
+  })
+
+  it('stops every part when one breaks, and does not cut VP8', async () => {
+    state.fail = true
+    await expect(encodeVideo({ ...opts, parts: 2, draw: () => undefined })).rejects.toThrow('gone')
+    expect(state.stamps.length).toBeLessThan(6)
+    expect([state.open, state.closed]).toEqual([0, 2])
+    Object.assign(state, { fail: false, supported: ['vp8'], closed: 0 })
+    await encodeVideo({ ...opts, parts: 2, draw: () => undefined })
+    expect(state.closed).toBe(1)
   })
 
   it('stops when it is cancelled and when the encoder breaks, and always closes it', async () => {

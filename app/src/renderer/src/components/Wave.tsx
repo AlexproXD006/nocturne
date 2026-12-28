@@ -6,6 +6,7 @@ import { useNowDuration, useNowPositionTick, useNowStatus, useNowTrack } from '.
 import { useWave } from '../hooks/useWave'
 import { waveBars } from '../player/pulse'
 import { formatTime } from '../lib/format'
+import { setText } from '../lib/paint'
 import { prefersReducedMotion, useSettings } from '../store/settings'
 import { SeekBar } from './controls'
 import { cx } from './common'
@@ -84,7 +85,7 @@ export function WaveSeek({ className, height = 'h-10', times = 'sides' }: { clas
     const el = canvas.current
     const pos = dragRef.current ?? readPosition()
     if (input.current && dragRef.current === null) input.current.value = String(pos)
-    if (elapsed.current) elapsed.current.textContent = formatTime(pos)
+    if (elapsed.current) setText(elapsed.current, formatTime(pos))
     if (!el) return
     const at = duration > 0 ? Math.min(1, pos / duration) : 0
     const growing = Math.min(1, (performance.now() - born.current) / GROW_MS)

@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
-from . import config, spotify
+from . import config, spotify, uploads
 from .auth import require_user
 from .db import connect
 
@@ -221,4 +221,5 @@ async def share_link(track_id: str, account: dict = Depends(require_user)):
     track = nova_db.get_track(track_id)
     if not track:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
+    uploads.refuse_closed(track_id, account)
     return await resolve(track)

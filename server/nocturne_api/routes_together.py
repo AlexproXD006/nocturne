@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import lifecycle, social, together
+from . import lifecycle, social, together, uploads
 from .auth import get_account_by_id, require_user
 from .db import connect
 from .mapping import tracks_to_wire
@@ -72,13 +72,15 @@ def _call(fn, *args):
         raise _http(e) from None
 
 
-def _song(track_id: str) -> tuple[Optional[dict], list[str]]:
+def _song(track_id: str, account: dict) -> tuple[Optional[dict], list[str]]:
     """The song and who likes it. None for one streamed from YouTube: the apps find it by its id."""
     if track_id.startswith("yt:"):
         return None, []
     row = nova_db.get_track(track_id)
     if not row:
         raise social.SocialError(404, "track_not_found", "Track not found.")
+    if uploads.is_closed(track_id):
+        raise social.SocialError(409, "private_upload", uploads.message("private_upload", account))
     with connect() as conn:
         likers = [r[0] for r in conn.execute("SELECT user_id FROM v1_likes WHERE track_id=?", (track_id,))]
     return tracks_to_wire([row])[0], likers
@@ -163,7 +165,12 @@ async def _play(room: together.Room, track_id: Optional[str], position_ms: int, 
     if known and known["trackId"] == track_id:
         track, likers = known["track"], room.likers
     else:
-        track, likers = await _run(_song, track_id) if track_id else (None, [])
+        try:
+            track, likers = await _run(_song, track_id, get_account_by_id(room.host)) if track_id else (None, [])
+        except HTTPException as error:
+            if error.status_code == 409:    # only the host can hear it: the others are not left with the one before
+                together.set_state(room, None, None, [], 0, False)
+            raise
     together.set_state(room, track_id, track, likers, position_ms, playing, at)
 
 
@@ -184,14 +191,14 @@ async def device_state(user_id: str, session_id: str, state: dict) -> None:
     try:
         await _play(*news)
     except HTTPException:
-        pass      # a song that is gone: the report to Connect is good all the same
+        pass      # a song that is gone, or of its own: the report to Connect is good all the same
 
 
 @router.put("/{code}/suggest", status_code=204)
 async def suggest(body: SuggestBody, code: str = Code, account: dict = Depends(require_user)):
     _call(together.with_me, code, account["id"])
     _limit("together-suggest", account["id"], 30, 600)
-    track, _ = await _run(_song, body.trackId)
+    track, _ = await _run(_song, body.trackId, account)
     together.suggest(_call(together.with_me, code, account["id"]), account["id"], body.trackId, track)
     return Response(status_code=204)
 

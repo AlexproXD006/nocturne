@@ -5,6 +5,8 @@ interface Entry<T> {
   error?: unknown
   at: number
   inflight?: Promise<T>
+  /** Invalidated while a request was on its way: what that brings may be from before the change. */
+  outdated?: boolean
 }
 
 export interface ResourceCacheOptions {
@@ -42,11 +44,12 @@ export class ResourceCache {
     if (existing?.inflight) return existing.inflight
     if (!force && existing && existing.value !== undefined && this.now() - existing.at < this.ttl) return existing.value
     const entry: Entry<T> = existing ?? { at: 0 }
+    entry.outdated = false
     const p = fetcher().then(
       (value) => {
         entry.value = value
         entry.error = undefined
-        entry.at = this.now()
+        entry.at = entry.outdated ? Number.NEGATIVE_INFINITY : this.now()
         entry.inflight = undefined
         this.emit(key)
         return value
@@ -81,7 +84,10 @@ export class ResourceCache {
     for (const key of keys) {
       if (!key.startsWith(prefix)) continue
       const e = this.cache.peek(key)
-      if (e) e.at = Number.NEGATIVE_INFINITY
+      if (e) {
+        e.at = Number.NEGATIVE_INFINITY
+        e.outdated = true
+      }
       this.emit(key)
     }
   }

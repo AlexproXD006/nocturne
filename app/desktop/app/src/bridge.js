@@ -12,7 +12,7 @@
   addEventListener('contextmenu', (event) => event.preventDefault())
 
   const call = (command, args, options) => window.__TAURI_INTERNALS__.invoke(command, args, options)
-  const listeners = { state: new Set(), link: new Set(), offline: new Set(), update: new Set() }
+  const listeners = { state: new Set(), link: new Set(), offline: new Set(), update: new Set(), 'message-tapped': new Set() }
   const listen = (event) => (listener) => {
     listeners[event].add(listener)
     return () => listeners[event].delete(listener)
@@ -40,7 +40,10 @@
     app: {
       info: () => call('app_info'),
       openExternal: (url) => call('open_external', { url }),
-      notifyUpdate: (info) => call('notify_update', { info })
+      notifyUpdate: (info) => call('notify_update', { info }),
+      notifyMessage: (message) => call('notify_message', { info: message }),
+      clearMessage: (from) => call('clear_message', { from }),
+      onMessageTapped: listen('message-tapped')
     },
     links: {
       take: () => call('link_take'),

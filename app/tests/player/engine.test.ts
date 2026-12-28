@@ -659,6 +659,34 @@ describe('getFrequencyData', () => {
   })
 })
 
+describe('analyser smoothing', () => {
+  /** What is left of a reading after `seconds` of being read `fps` times a second. */
+  function kept(fps: number, seconds: number): number {
+    const { engine, ctx } = setup({ reactive: true })
+    engine.load('k', 'u', { autoplay: false })
+    const c = ctx()
+    const analyser = c.analysers[0]!
+    const out = new Uint8Array(8)
+    engine.getFrequencyData(out)
+    const from = c.currentTime
+    let left = 1
+    for (let i = 1; i <= fps * seconds; i++) {
+      c.currentTime = from + i / fps
+      engine.getFrequencyData(out)
+      // A second reader in the same frame gets the same data: nothing is smoothed again.
+      engine.getFrequencyData(out)
+      left *= analyser.smoothingTimeConstant
+    }
+    engine.destroy()
+    return left
+  }
+
+  it('is the same per second whatever the screen draws', () => {
+    expect(kept(60, 0.2)).toBeCloseTo(0.78 ** 12, 6)
+    expect(kept(240, 0.2)).toBeCloseTo(0.78 ** 12, 6)
+  })
+})
+
 describe('destroy', () => {
   it('detaches listeners and silences the decks', async () => {
     const { engine, els, events } = setup()

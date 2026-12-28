@@ -8,6 +8,7 @@ import { readPosition, useFrame } from '../hooks/useClock'
 import { Artwork, IconButton, LikeButton, cx } from './common'
 import { SourceBadge } from './SourceBadge'
 import { isStreamed } from '../lib/streamed'
+import { toHalfPixel } from '../lib/paint'
 import { TransportControls, VolumeControl } from './controls'
 import { WaveSeek } from './Wave'
 import { DevicesButton, ListeningBar, RemoteSuggestion, openDevices } from './Devices'
@@ -121,7 +122,8 @@ export function MiniPlayer(): ReactNode {
   const playing = status === 'playing' || status === 'buffering' || status === 'loading'
 
   const paint = (): void => {
-    if (barRef.current) barRef.current.style.transform = `scaleX(${duration > 0 ? Math.min(1, readPosition() / duration) : 0})`
+    const bar = barRef.current
+    if (bar) bar.style.transform = `scaleX(${toHalfPixel(duration > 0 ? Math.min(1, readPosition() / duration) : 0, bar.offsetWidth)})`
   }
   useFrame(paint, status === 'playing')
   useEffect(paint)

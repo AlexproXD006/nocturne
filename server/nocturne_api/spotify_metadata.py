@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import spotify_catalog as sc
+from . import spotify_catalog as sc, uploads
 
 log = logging.getLogger("spotify_metadata")
 
@@ -43,7 +43,8 @@ def plan(args, snap: dict) -> dict:
     lib = sc.ro(args.library_db)
     noc = sc.ro(args.nocturne_db)
     try:
-        rows = {r["id"]: dict(r) for r in lib.execute("SELECT id, title, artist, album, file_path FROM tracks")}
+        rows = {r["id"]: dict(r) for r in lib.execute("SELECT id, title, artist, album, file_path FROM tracks")
+                if uploads.owner_of(r["file_path"]) is None}    # those are of the accounts that uploaded them
         maps = sc.track_map(noc)
         metas = dict(sc.load_meta(noc))
         metas.update(snap.get("tracks") or {})

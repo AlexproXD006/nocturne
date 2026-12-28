@@ -74,7 +74,9 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: resolve(__dirname, hosted ? 'dist-hosted' : 'dist-web'),
       emptyOutDir: true,
-      target: 'es2022'
+      target: 'es2022',
+      // clip.html: what the server opens to draw the lyric videos itself.
+      ...(hosted ? { rolldownOptions: { input: ['index.html', 'clip.html'].map((page) => resolve(__dirname, 'src/renderer', page)) } } : {})
     }
   }
 })

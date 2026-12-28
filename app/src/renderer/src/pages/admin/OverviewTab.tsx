@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, Disc3, KeyRound, ListMusic, MicVocal, Music, PlayCircle, Plus, RefreshCw, Users } from 'lucide-react'
+import { Archive, Disc3, FileUp, KeyRound, ListMusic, MicVocal, Music, PlayCircle, Plus, RefreshCw, Users } from 'lucide-react'
 import type { AdminStats } from '../../api/types'
 import type { AdminTab } from '../../store/nav'
 import { api } from '../../services'
 import { useResource } from '../../hooks/useResource'
+import { useReviewCount } from '../../hooks/useUploads'
 import { ErrorState, Spinner } from '../../components/common'
 import { formatBytes, usageFraction } from './format'
 import { JobRow } from './JobRow'
@@ -63,6 +64,7 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: AdminTab) => voi
   const tr = useT()
   const stats = useResource<AdminStats>('admin:stats', (signal) => api.adminStats(signal))
   const { active } = useJobs()
+  const reviews = useReviewCount()
   const now = useTick()
   const [busy, setBusy] = useState<'scan' | 'backup' | null>(null)
 
@@ -108,6 +110,16 @@ export function OverviewTab({ onNavigate }: { onNavigate: (tab: AdminTab) => voi
 
   return (
     <div className="space-y-4">
+      {reviews > 0 && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex min-w-0 items-center gap-3 text-[15px] font-semibold">
+              <FileUp className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {tr('rev.waiting', { count: reviews })}
+            </p>
+            <Button onClick={() => onNavigate('uploads')}>{tr('rev.look')}</Button>
+          </div>
+        </Card>
+      )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <Tile icon={<Music />} label={tr('adm.ov.tracks')} value={s.tracks} />
         <Tile icon={<Disc3 />} label={tr('adm.ov.albums')} value={s.albums} />

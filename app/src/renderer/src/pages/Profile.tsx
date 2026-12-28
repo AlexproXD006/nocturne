@@ -1,9 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Ban, Lock, MoreHorizontal, Pencil, Play, Send, UserMinus } from 'lucide-react'
+import { Ban, Lock, MessageCircle, MoreHorizontal, Pencil, Play, Send, UserMinus } from 'lucide-react'
 import type { Profile, SocialSettings, Track } from '../api/types'
 import { describeError } from '../api/errors'
 import { api, playback } from '../services'
-import { FRIENDS, refreshFriends } from '../hooks/useFriends'
+import { FRIENDS, refreshFriends, useChatEnabled } from '../hooks/useFriends'
 import { useNowTrack } from '../hooks/useNowPlaying'
 import { useResource } from '../hooks/useResource'
 import { artistNames } from '../lib/format'
@@ -127,6 +127,7 @@ export function ProfilePage({ id }: { id: string }): ReactNode {
   const res = useResource<Profile>(`${FRIENDS}profile:${id}`, (s) => api.profile(id, s))
   const p = res.data
   const mine = useResource<SocialSettings>(p?.me ? `${FRIENDS}settings` : null, (s) => api.socialSettings(s))
+  const chat = useChatEnabled()
   const { menu, open, close } = useMenu()
   const [dialog, setDialog] = useState<'bio' | 'remove' | 'block' | null>(null)
   const song = useNowTrack()
@@ -190,8 +191,13 @@ export function ProfilePage({ id }: { id: string }): ReactNode {
               </>
             ) : (
               <>
+                {chat && (
+                  <button type="button" onClick={() => go({ name: 'chat', id: p.id })} className="btn btn-light">
+                    <MessageCircle /> {tr('chat.write')}
+                  </button>
+                )}
                 {song && !isStreamed(song) && (
-                  <button type="button" onClick={() => useSendSong.getState().open(song, p.id)} className="btn btn-light">
+                  <button type="button" onClick={() => useSendSong.getState().open(song, p.id)} className={chat ? 'btn btn-quiet' : 'btn btn-light'}>
                     <Send /> {tr('profile.send')}
                   </button>
                 )}

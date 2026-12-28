@@ -1,19 +1,23 @@
+import { defaultDeviceName } from '../lib/deviceName'
 import { getLocale } from '../i18n'
 import { createNativeGlass, type NativeGlass, type NocturneGlassPlugin } from './nativeGlass'
 import type { NocturneBridge, WindowState } from '../../../shared/ipc'
 import { createNativePlayer, type NocturneNativePlugin } from './nativePlayer'
 import type { NativePlayer } from './nativePlayerTypes'
 import { capacitorSaveOrShare, desktopSaveOrShare, webSaveOrShare, type SaveOrShareImage } from './saveImage'
-import { createNativeDiagnostics, type DiagnosticsPlugin, type NativeDiagnostics } from './diagnostics'
+import { createNativeDiagnostics, createWebDiagnostics, type DiagnosticsPlugin, type NativeDiagnostics } from './diagnostics'
 import { createInstagramStoryShare, type InstagramStoryShare, type NocturneSharePlugin } from './instagramStory'
 import { createNativeUpdates, type NativeUpdates, type NocturneUpdatesPlugin } from './nocturneUpdates'
 import { createAndroidSelfUpdate, createDesktopSelfUpdate, type SelfUpdate, type UpdatesInstallPlugin } from './selfUpdate'
 import { createNativeOffline, type NocturneOfflinePlugin } from './nativeOffline'
+import { createNativePush, type NocturnePushPlugin } from './nativePush'
 import { createDesktopBackend } from './offline/desktopBackend'
 import { createIdbBackend } from './offline/idbBackend'
 import { idbAvailable } from './offline/kv'
 import { idbMetaStore } from './offline/meta'
 import type { MetaStore, NativeOffline, OfflineBackend } from './offline/types'
+import type { PushAdapter, PushReason } from './push'
+import { createWebPush, webPushReason } from './webPush'
 
 export type { NativeUpdates } from './nocturneUpdates'
 export type { MetaStore, NativeOffline, OfflineBackend } from './offline/types'
@@ -89,13 +93,22 @@ export interface Platform {
   nativePlayer?: NativePlayer | null
   /** Android only: background update check (WorkManager) + "update available" notification. */
   nativeUpdates?: NativeUpdates | null
-  /** Android only: crash reports stored by the native uncaught-exception handler + the scrubbed log ring. */
+  /** What went wrong, to be sent. Android: with the crashes the native handler stored and the scrubbed log ring. */
   diagnostics?: NativeDiagnostics | null
   /**
    * Desktop only: show a native "update available" notification; clicking it focuses the window
    * and opens `url`. Resolves false when notifications are unsupported or the call fails.
    */
   notifyUpdate?: ((info: { version: string; url: string }) => Promise<boolean>) | null
+  /** Messages of friends with the app closed; `pushReason` says why where there is none. */
+  push?: PushAdapter | null
+  pushReason?: PushReason
+  /** Windows only: a notification of the system for a message, with the app open behind other windows. False when it cannot be. */
+  notifyMessage?: ((message: { title: string; body: string; from: string }) => Promise<boolean>) | null
+  /** Somebody touched one of those. */
+  onMessageTapped?: (fn: (from: string) => void) => () => void
+  /** Windows only: that conversation has been opened, and its notification goes away. */
+  clearMessage?: ((from: string) => void) | null
   /** Android / Windows: download the update in the app and hand it to the installer (see selfUpdate.ts). */
   selfUpdate?: SelfUpdate | null
   /**
@@ -106,6 +119,11 @@ export interface Platform {
   offline?: { native: NativeOffline | null; backend: OfflineBackend | null; meta: MetaStore | null }
   /** The bars at the bottom of an iPhone, made by the system with its Liquid Glass. */
   nativeGlass?: NativeGlass
+}
+
+function webDiagnostics(kind: PlatformKind): NativeDiagnostics {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  return createWebDiagnostics({ version: __APP_VERSION__, os: ua.slice(0, 200), device: defaultDeviceName(kind, ua) })
 }
 
 function isCapacitor(name: 'android' | 'ios'): boolean {
@@ -163,6 +181,9 @@ function noopSecure(): SecureStorage {
   }
 }
 
+/** An account id, as the shell may send it back. */
+const SENDER = /^[A-Za-z0-9_-]{1,64}$/
+
 function desktopPlatform(bridge: NocturneBridge): Platform {
   let atRest: Promise<boolean> | null = null
   return {
@@ -176,6 +197,7 @@ function desktopPlatform(bridge: NocturneBridge): Platform {
     saveOrShareImage: desktopSaveOrShare(bridge),
     nativeNowPlaying: null,
     nativeUpdates: null,
+    diagnostics: webDiagnostics('desktop'),
     offline: {
       native: null,
       backend: bridge.offline ? createDesktopBackend(bridge.offline) : idbAvailable() ? createIdbBackend() : null,
@@ -187,7 +209,23 @@ function desktopPlatform(bridge: NocturneBridge): Platform {
       } catch {
         return false
       }
-    }
+    },
+    push: null,
+    pushReason: 'desktopApp',
+    notifyMessage: async (message) => {
+      try {
+        return typeof bridge.app.notifyMessage === 'function' ? (await bridge.app.notifyMessage(message)) === true : false
+      } catch {
+        return false
+      }
+    },
+    clearMessage: (from) => {
+      void bridge.app.clearMessage?.(from).catch(() => undefined)
+    },
+    onMessageTapped: (fn) =>
+      bridge.app.onMessageTapped?.((from) => {
+        if (typeof from === 'string' && SENDER.test(from)) fn(from)
+      }) ?? (() => undefined)
   }
 }
 
@@ -213,6 +251,10 @@ function androidPlatform(): Platform {
   // App-local offline plugin (android/.../media/NocturneOfflinePlugin.java): downloads + automatic cache.
   const offlineBox = import('@capacitor/core').then(({ registerPlugin }) => ({
     plugin: registerPlugin<NocturneOfflinePlugin>('NocturneOffline')
+  }))
+  // App-local push plugin (android/.../push/NocturnePushPlugin.java): messages of friends with the app closed.
+  const pushBox = import('@capacitor/core').then(({ registerPlugin }) => ({
+    plugin: registerPlugin<NocturnePushPlugin>('NocturnePush')
   }))
 
   return {
@@ -242,6 +284,7 @@ function androidPlatform(): Platform {
     selfUpdate: createAndroidSelfUpdate(updatesBox),
     diagnostics: createNativeDiagnostics(diagBox),
     notifyUpdate: null,
+    push: createNativePush(pushBox),
     offline: { native: createNativeOffline(offlineBox), backend: null, meta: idbAvailable() ? idbMetaStore() : null },
     saveOrShareImage: capacitorSaveOrShare(),
     shareInstagramStory: instagramShare()
@@ -281,6 +324,9 @@ function iosPlatform(): Platform {
     nativeNowPlaying: null,
     nativeUpdates: null,
     notifyUpdate: null,
+    push: null,
+    pushReason: 'iosApp',
+    diagnostics: webDiagnostics('ios'),
     offline: { native: null, backend: idbAvailable() ? createIdbBackend() : null, meta: idbAvailable() ? idbMetaStore() : null },
     saveOrShareImage: capacitorSaveOrShare(),
     shareInstagramStory: instagramShare(),
@@ -304,6 +350,9 @@ function webPlatform(): Platform {
     nativeNowPlaying: null,
     nativeUpdates: null,
     notifyUpdate: null,
+    diagnostics: webDiagnostics('web'),
+    push: hostedOrigin ? createWebPush() : null,
+    pushReason: webPushReason(),
     offline: { native: null, backend: idbAvailable() ? createIdbBackend() : null, meta: idbAvailable() ? idbMetaStore() : null },
     saveOrShareImage: webSaveOrShare()
   }

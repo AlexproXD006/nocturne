@@ -43,7 +43,10 @@ export function offlineMocks() {
   }
   const useOffline = create(() => state)
   const useTogether = create(() => ({ room: null, held: false, missing: false, suggestions: [], open: false, show: () => undefined, hide: () => undefined }))
+  // Not known and not offered: the tests about notifications set what they need.
+  const usePush = create(() => ({ status: null, reason: 'here', busy: false, error: null, offer: false, turnOn: async () => undefined, turnOff: async () => undefined, notNow: () => undefined, refresh: async () => undefined }))
   return {
+    usePush,
     useTogether,
     useConnectivity,
     useOffline,

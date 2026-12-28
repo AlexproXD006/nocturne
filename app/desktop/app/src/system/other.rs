@@ -23,9 +23,11 @@ pub fn open(link: &str) -> io::Result<()> {
     Command::new("xdg-open").arg(link).spawn().map(drop)
 }
 
-pub fn notify(_title: &str, _body: &str, _on_click: impl Fn() + Send + 'static) -> bool {
+pub fn notify(_group: &str, _tag: &str, _title: &str, _body: &str, _on_click: impl Fn() + Send + 'static) -> bool {
     false
 }
+
+pub fn clear_notification(_group: &str, _tag: &str) {}
 
 pub fn installed() -> bool {
     false

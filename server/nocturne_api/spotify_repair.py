@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import spotify_catalog as sc
+from . import spotify_catalog as sc, uploads
 
 log = logging.getLogger("spotify_repair")
 
@@ -121,7 +121,8 @@ def _load_lib(path: str) -> tuple[list[dict], bool]:
     conn = sc.ro(path)
     try:
         rows = [dict(r) for r in conn.execute(
-            "SELECT id, title, artist, album, duration, file_path, cover_path FROM tracks").fetchall()]
+            "SELECT id, title, artist, album, duration, file_path, cover_path FROM tracks").fetchall()
+            if uploads.owner_of(r["file_path"]) is None]        # those are of the accounts that uploaded them
         migrated = "entry_id" in {r[1] for r in conn.execute("PRAGMA table_info(playlist_tracks)")}
         return rows, migrated
     finally:

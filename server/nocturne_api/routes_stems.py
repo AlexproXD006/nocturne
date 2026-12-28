@@ -21,11 +21,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
-from . import config, stems
+from . import config, stems, uploads
 from .auth import require_user
 from .registration import require_trusted
 from .roles import require_admin
-from .signing import _sign, verify_media_url
+from .signing import open_song, sign_song
 
 import database as nova_db
 
@@ -42,9 +42,8 @@ def _err(status: int, message: str, code: str, headers: Optional[dict] = None):
     return HTTPException(status_code=status, detail={"message": message, "code": code}, headers=headers)
 
 
-def _signed(path: str) -> str:
-    exp = int(time.time()) + _URL_TTL
-    return f"{config.PUBLIC_URL}{path}?sig={_sign(config.MEDIA_SECRET, path, exp)}&exp={exp}"
+def _signed(track_id: str, path: str) -> str:
+    return f"{config.PUBLIC_URL}{path}?{sign_song(track_id, path, int(time.time()) + _URL_TTL)}"
 
 
 def _track_or_404(track_id: str) -> dict:
@@ -54,15 +53,21 @@ def _track_or_404(track_id: str) -> dict:
     return row
 
 
+def _still_there(track_id: str) -> None:
+    """The stems are kept by the id of the song, which whoever has the link may not have any more."""
+    if track_id in uploads.unseen():
+        raise _err(404, "Stem not found.", "not_found")
+
+
 def _wire(track_id: str, model: Optional[str] = None, account: Optional[dict] = None) -> dict:
     model = model or config.STEMS_MODEL
     out = stems.status_wire(
-        track_id, model, sign=lambda n: _signed(f"/v1/media/stems/{track_id}/{model}/{n}"))
+        track_id, model, sign=lambda n: _signed(track_id, f"/v1/media/stems/{track_id}/{model}/{n}"))
     if out["status"] == "ready":
-        out["zipUrl"] = _signed(f"/v1/media/stems-zip/{track_id}/{model}")
+        out["zipUrl"] = _signed(track_id, f"/v1/media/stems-zip/{track_id}/{model}")
         out["formats"] = list(stems.FORMATS)
         if model != stems.KARAOKE_MODEL:
-            out["mixUrl"] = _signed(f"/v1/media/stems/{track_id}/{model}/{stems.MIX}")
+            out["mixUrl"] = _signed(track_id, f"/v1/media/stems/{track_id}/{model}/{stems.MIX}")
     if account is not None:
         out["remaining"] = stems.remaining_quota(account)
     return out
@@ -136,9 +141,11 @@ async def zip_stems(track_id: str, format: str = Query("flac"), account: dict = 
 
 @router.get("/media/stems-zip/{track_id}/{model}")
 async def zip_stems_signed(track_id: str, model: str, sig: str = Query(...), exp: str = Query(...),
+                           u: Optional[str] = Query(None, max_length=64),
                            format: str = Query("flac")):
-    if not verify_media_url(f"/v1/media/stems-zip/{track_id}/{model}", sig, exp):
+    if not open_song(f"/v1/media/stems-zip/{track_id}/{model}", sig, exp, u):
         raise _err(403, "Invalid or expired URL.", "forbidden")
+    _still_there(track_id)
     if not (stems.safe_id(track_id) and stems.safe_id(model)):
         raise _err(404, "Not found.", "not_found")
     fmt = _fmt(format)
@@ -151,11 +158,12 @@ async def zip_stems_signed(track_id: str, model: str, sig: str = Query(...), exp
 
 @router.get("/media/stems/{track_id}/{model}/{name}")
 async def stream_stem(track_id: str, model: str, name: str, request: Request,
-                      sig: str = Query(...), exp: str = Query(...),
+                      sig: str = Query(...), exp: str = Query(...), u: Optional[str] = Query(None, max_length=64),
                       format: str = Query("flac"), dl: int = Query(0)):
     from .media import parse_byte_range, _iter_file
-    if not verify_media_url(f"/v1/media/stems/{track_id}/{model}/{name}", sig, exp):
+    if not open_song(f"/v1/media/stems/{track_id}/{model}/{name}", sig, exp, u):
         raise _err(403, "Invalid or expired stem URL.", "forbidden")
+    _still_there(track_id)
     fmt = _fmt(format)
     if name == stems.MIX:
         path = await run_in_threadpool(stems.resolve_mix, track_id, model)
@@ -184,9 +192,15 @@ async def stream_stem(track_id: str, model: str, name: str, request: Request,
     return StreamingResponse(_iter_file(str(path), start, length), status_code=206, media_type=mime, headers=headers)
 
 
+def _known_only(usage: dict) -> dict:
+    """The space is told whole; the songs, only those an administrator may know of."""
+    unseen = uploads.unseen()
+    return {**usage, "items": [i for i in usage["items"] if i["trackId"] not in unseen]}
+
+
 @router.get("/admin/stems")
 async def admin_usage(account: dict = Depends(require_admin)):
-    u = await run_in_threadpool(stems.usage)
+    u = _known_only(await run_in_threadpool(stems.usage))
     u["engine"] = {"available": stems.available(), "gpu": stems.gpu_available(), "model": config.STEMS_MODEL,
                    "dailyLimit": config.STEMS_DAILY_LIMIT}
     return u
@@ -195,4 +209,6 @@ async def admin_usage(account: dict = Depends(require_admin)):
 @router.post("/admin/stems/evict")
 async def admin_evict(account: dict = Depends(require_admin)):
     removed = await run_in_threadpool(stems.evict)
-    return {"removed": [{"trackId": t, "model": m} for t, m in removed], "usage": await run_in_threadpool(stems.usage)}
+    unseen = uploads.unseen()
+    return {"removed": [{"trackId": t, "model": m} for t, m in removed if t not in unseen],
+            "usage": _known_only(await run_in_threadpool(stems.usage))}

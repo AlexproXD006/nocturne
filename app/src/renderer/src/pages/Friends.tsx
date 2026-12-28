@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Lock, Play, Plus, UsersRound, X } from 'lucide-react'
-import type { ActivityItem, Friend, FriendsOverview, SongMessage, Track } from '../api/types'
+import { Lock, MessageCircle, Music2, Play, Plus, UsersRound, X } from 'lucide-react'
+import type { ActivityItem, Chat, Friend, FriendsOverview, SongMessage, Track } from '../api/types'
 import { describeError } from '../api/errors'
 import { api, playback } from '../services'
-import { FRIENDS, refreshFriends, useFriends } from '../hooks/useFriends'
+import { useChats } from '../hooks/useChat'
+import { FRIENDS, refreshFriends, useChatEnabled, useFriends } from '../hooks/useFriends'
 import { useField } from '../hooks/useField'
 import { useResource } from '../hooks/useResource'
 import { resources } from '../lib/resource'
@@ -36,6 +37,17 @@ async function act(run: () => Promise<unknown>): Promise<void> {
   }
 }
 
+function WriteButton({ friend, className }: { friend: Friend; className?: string }): ReactNode {
+  const tr = useT()
+  const go = useNav((s) => s.go)
+  if (!useChatEnabled()) return null
+  return (
+    <IconButton label={tr('chat.writeTo', { name: friend.name })} size="lg" onClick={() => go({ name: 'chat', id: friend.id })} className={className}>
+      <MessageCircle className="h-5 w-5" />
+    </IconButton>
+  )
+}
+
 /** What a friend is listening to, on the colour of its cover. */
 function NowCard({ friend }: { friend: Friend & { now: Track } }): ReactNode {
   const tr = useT()
@@ -55,6 +67,7 @@ function NowCard({ friend }: { friend: Friend & { now: Track } }): ReactNode {
         <p className="now-title truncate">{now.title}</p>
         <p className="truncate text-sm text-fg-muted">{artistNames(now.artists)}</p>
       </div>
+      <WriteButton friend={friend} className="now-write" />
       <button type="button" onClick={() => playOne(now)} aria-label={tr('card.play', { title: now.title })} className="play-dot now-play">
         <Play className="is-play h-5 w-5" fill="currentColor" />
       </button>
@@ -75,6 +88,7 @@ function ListeningRow({ friend }: { friend: Friend & { now: Track } }): ReactNod
         </span>
       }
     >
+      <WriteButton friend={friend} />
       <button type="button" onClick={() => playOne(now)} aria-label={tr('card.play', { title: now.title })} className="shrink-0 rounded-[10px]">
         <Artwork images={now.artwork} size={48} className="h-12 w-12" rounded="rounded-[10px]" />
       </button>
@@ -147,6 +161,53 @@ function Received({ items }: { items: SongMessage[] }): ReactNode {
   )
 }
 
+/** The conversations, with the last thing said in each. */
+function Chats({ items }: { items: Chat[] }): ReactNode {
+  const tr = useT()
+  const go = useNav((s) => s.go)
+  if (items.length === 0) return null
+  return (
+    <section className="page-section">
+      <SectionHeader title={tr('chat.title')} />
+      <ul>
+        {items.map(({ person, last, unread }) => {
+          const song = last.track === undefined ? null : (last.track?.title ?? tr('chat.songGone'))
+          return (
+            <li key={person.id}>
+              <button
+                type="button"
+                onClick={() => go({ name: 'chat', id: person.id })}
+                className="-mx-2 flex min-h-16 w-[calc(100%+1rem)] items-center gap-3 rounded-[14px] p-2 text-left transition-colors hover:bg-white/[0.05]"
+              >
+                <PersonAvatar person={person} size={48} className="h-12 w-12 text-lg" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{person.gone ? tr('chat.nobody') : person.name}</span>
+                    <span className="shrink-0 text-[13px] text-fg-muted">{timeAgo(last.at)}</span>
+                  </span>
+                  <span className="mt-0.5 flex items-center gap-2">
+                    <span className={`flex min-w-0 flex-1 items-center gap-1.5 text-[13px] ${unread > 0 ? 'font-semibold text-fg' : 'text-fg-muted'}`}>
+                      {last.mine && <span className="shrink-0">{tr('chat.mine')}</span>}
+                      {!last.text && <Music2 className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                      <span className="truncate">{last.text || song}</span>
+                    </span>
+                    {unread > 0 && (
+                      <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-bold text-ink-950 tabular-nums">
+                        <span className="sr-only">{tr('chat.unread', { count: unread })}</span>
+                        <span aria-hidden>{unread > 99 ? '99+' : unread}</span>
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 function ActivityRow({ item }: { item: ActivityItem }): ReactNode {
   const tr = useT()
   const go = useNav((s) => s.go)
@@ -177,13 +238,15 @@ export function FriendsPage(): ReactNode {
   const tr = useT()
   const go = useNav((s) => s.go)
   const res = useFriends(true)
-  const songs = useResource(`${FRIENDS}songs`, (s) => api.receivedSongs(s))
+  const chat = useChatEnabled()
+  const chats = useChats()
+  const songs = useResource(chat ? null : `${FRIENDS}songs`, (s) => api.receivedSongs(s))
   const activity = useResource(`${FRIENDS}activity`, (s) => api.friendsActivity(40, s))
   const mine = useResource(`${FRIENDS}settings`, (s) => api.socialSettings(s))
   const [adding, setAdding] = useState(false)
   const data = res.data
 
-  // Seen: the number on the tab goes away, the songs stay until they are deleted.
+  // Seen: the number on the tab goes away, the songs stay until they are deleted. In a chat they are read there.
   const unread = data?.unreadSongs ?? 0
   useEffect(() => {
     if (!unread || !songs.data) return
@@ -193,7 +256,7 @@ export function FriendsPage(): ReactNode {
   const listening = (data?.friends ?? []).filter((f): f is Friend & { now: Track } => f.now !== undefined)
   const quiet = (data?.friends ?? []).filter((f) => !f.now)
   const secret = mine.data?.privateUntil != null
-  const nothing = data && data.friends.length + data.received.length + data.sent.length === 0
+  const nothing = data && data.friends.length + data.received.length + data.sent.length + (chats.data?.length ?? 0) === 0
   const add = (
     <button type="button" onClick={() => setAdding(true)} className="btn btn-main">
       <Plus /> {tr('friends.add')}
@@ -248,7 +311,8 @@ export function FriendsPage(): ReactNode {
             <div className="friends-aside">
               <TogetherInvites />
               <Requests data={data} />
-              <Received items={songs.data ?? []} />
+              {chat ? <Chats items={chats.data ?? []} /> : <Received items={songs.data ?? []} />}
+              {chats.error && !chats.data && <ErrorState message={chats.error} onRetry={chats.reload} />}
             </div>
             <div className="min-w-0">
               {(activity.data?.length ?? 0) > 0 && (
@@ -266,7 +330,9 @@ export function FriendsPage(): ReactNode {
                   <SectionHeader title={tr('friends.all')} />
                   <ul className="friends-list">
                     {quiet.map((f) => (
-                      <PersonRow key={f.id} person={f} />
+                      <PersonRow key={f.id} person={f}>
+                        <WriteButton friend={f} />
+                      </PersonRow>
                     ))}
                   </ul>
                 </section>

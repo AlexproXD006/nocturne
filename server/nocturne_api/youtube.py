@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 from urllib.parse import parse_qs, urlparse
 
-from . import config
+from . import config, uploads
 from .db import connect
 
 logger = logging.getLogger("nocturne.youtube")
@@ -104,6 +104,7 @@ def reset_cache() -> None:
     _artists_cache = (0.0, frozenset())
 
 
+@uploads.as_anybody()     # one answer for everybody
 def known_artists() -> frozenset:
     """Normalised artist names in the library (cached 10 min); empty when the library is unavailable."""
     global _artists_cache
@@ -398,6 +399,7 @@ def map_video(video_id: str, track_id: str) -> None:
         )
 
 
+@uploads.as_anybody()     # what comes from outside is never taken for a song that is not public
 def _library_index() -> dict[tuple[str, str], list[tuple[str, int]]]:
     import database as nova_db
     idx: dict[tuple[str, str], list[tuple[str, int]]] = {}

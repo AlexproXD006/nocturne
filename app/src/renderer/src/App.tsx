@@ -1,5 +1,5 @@
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
-import { RotateCw, X } from 'lucide-react'
+import { MessageSquareWarning, RotateCw, X } from 'lucide-react'
 import { t, useT } from './i18n'
 import { platform, useConnectivity, useSession } from './services'
 import { usePulseLoader } from './hooks/usePulse'
@@ -57,9 +57,15 @@ import { OpenPlaylistsPage } from './pages/OpenPlaylists'
 import { SearchPage } from './pages/Search'
 import { FriendsPage } from './pages/Friends'
 import { ProfilePage } from './pages/Profile'
+import { ChatPage } from './pages/Chat'
 import { PrivacyPage } from './pages/Privacy'
 import { lazyPart } from './lib/lazyPart'
 import { useTapSync } from './store/tapSync'
+import { openingPage } from './lib/pageLink'
+import { recordProblem } from './platform/diagnostics'
+import { useFeedback } from './store/feedback'
+import { useOutbox } from './store/chat'
+import { FeedbackDialog } from './components/FeedbackDialog'
 
 function PageLoading(): ReactNode {
   return (
@@ -74,6 +80,7 @@ const AdminPage = lazyPart(() => import('./pages/admin/AdminPage').then((m) => m
 const SettingsPage = lazyPart(() => import('./pages/Settings').then((m) => m.SettingsPage), <PageLoading />)
 const EqualizerPage = lazyPart(() => import('./pages/Equalizer').then((m) => m.EqualizerPage), <PageLoading />)
 const StatsPage = lazyPart(() => import('./pages/Stats').then((m) => m.StatsPage), <PageLoading />)
+const UploadsPage = lazyPart(() => import('./pages/Uploads').then((m) => m.UploadsPage), <PageLoading />)
 const TapSyncScreens = lazyPart(() => import('./components/TapSync').then((m) => m.TapSyncHost))
 
 function TapSyncHost(): ReactNode {
@@ -105,6 +112,7 @@ class RouteBoundary extends Component<{ children: ReactNode }, { error: Error | 
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Page crashed', error, info.componentStack)
+    if (platform.diagnostics) void recordProblem(platform.diagnostics, `${error.name}: ${error.message}`, `${error.stack ?? ''}\n${info.componentStack ?? ''}`)
   }
 
   override render(): ReactNode {
@@ -119,6 +127,11 @@ class RouteBoundary extends Component<{ children: ReactNode }, { error: Error | 
         >
           <RotateCw /> {t('app.reload')}
         </button>
+        {useSession.getState().server?.capabilities?.feedback && (
+          <button type="button" onClick={() => useFeedback.getState().write('bug')} className="btn btn-quiet mt-3">
+            <MessageSquareWarning /> {t('fb.tell')}
+          </button>
+        )}
       </div>
     )
   }
@@ -151,6 +164,8 @@ function RouteView({ route, index }: { route: Route; index: number }): ReactNode
       return <LikedPage />
     case 'added':
       return <AddedPage />
+    case 'uploads':
+      return <UploadsPage />
     case 'downloads':
       return <DownloadsPage />
     case 'stats':
@@ -163,6 +178,8 @@ function RouteView({ route, index }: { route: Route; index: number }): ReactNode
       return <FriendsPage />
     case 'profile':
       return <ProfilePage key={route.id} id={route.id} />
+    case 'chat':
+      return <ChatPage key={route.id} id={route.id} />
     case 'privacy':
       return <PrivacyPage />
     case 'admin':
@@ -348,11 +365,20 @@ export function App(): ReactNode {
     if (status !== 'signedOut' && (previous === null || previous === userId)) return
     useNav.getState().reset()
     useLikes.getState().reset()
+    useOutbox.getState().reset()
     resources.clear()
     useUi.getState().closePanel()
     useUi.getState().setFullscreen(false)
     usePlaylistUi.getState().closePicker()
   }, [status, userId])
+
+  // The page the web player was opened at, once there is somebody to show it to.
+  useEffect(() => {
+    if (status === 'signedOut') openingPage.forgetChat()
+    if (status !== 'signedIn') return
+    const page = openingPage.take()
+    if (page) useNav.getState().go(page)
+  }, [status])
 
   return (
     <>
@@ -365,6 +391,7 @@ export function App(): ReactNode {
           <OfflineBanner />
           <UpdateBanner />
           <CrashReportPrompt />
+          <FeedbackDialog />
           <div className="min-h-0 flex-1">
             <SignedInShell />
           </div>

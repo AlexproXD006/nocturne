@@ -11,6 +11,7 @@ import { onIos } from '../lib/ios'
 import { useUi } from '../store/ui'
 import { isPresetDirty, type EqStore } from '../store/eq'
 import { platform, useEq } from '../services'
+import { useIsRemote, useRemoteName } from '../hooks/useNowPlaying'
 import {
   BUILTIN_PRESETS,
   clippingMarginDb,
@@ -122,6 +123,8 @@ type Dialog = { kind: 'save' } | { kind: 'rename' | 'duplicate' | 'delete'; pres
 export function EqualizerPage(): ReactNode {
   const tr = useT()
   const eq = useEq()
+  const remote = useIsRemote()
+  const device = useRemoteName()
   const toast = useUi((s) => s.toast)
   const preampId = useId()
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -163,6 +166,7 @@ export function EqualizerPage(): ReactNode {
           {tr('eq.intro')}
           {onIos() && ` ${tr('eq.iosLocked')}`}
         </p>
+        {remote && <p className="mb-6 rounded-[18px] bg-white/[0.07] px-5 py-4 text-[15px]">{tr('eq.remote', { name: device ?? '' })}</p>}
 
         <section className="g-card eq-card mb-6 bg-white/[0.035] p-4 sm:p-5 fade-up">
           <EqCurve gains={eq.gains} disabled={!eq.enabled} onChange={eq.setGain} />

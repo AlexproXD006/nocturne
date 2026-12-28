@@ -1,4 +1,4 @@
-import { t } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import type { SessionEnd } from '../store/session'
 
 export type ApiErrorCode =
@@ -90,6 +90,20 @@ export function isAbort(err: unknown): boolean {
   return err instanceof ApiError ? err.code === 'aborted' : err instanceof DOMException && err.name === 'AbortError'
 }
 
+/** Refusals about uploaded songs, in the language of the app: the server only knows the one of the account. */
+const UPLOAD_CODES: Record<string, MessageKey> = {
+  unsupported_media_type: 'err.notASong',
+  payload_too_large: 'err.tooLarge',
+  quota_exceeded: 'up.noRoom',
+  disk_full: 'err.diskFull',
+  upload_in_progress: 'err.uploadBusy',
+  upload_interrupted: 'err.uploadCut',
+  uploads_disabled: 'upl.off',
+  private_upload: 'err.privateSong',
+  is_upload: 'err.isUpload',
+  not_pending: 'err.notPending'
+}
+
 /** Human friendly message for any thrown value. */
 export function describeError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -98,7 +112,8 @@ export function describeError(err: unknown): string {
     if (err.serverCode === 'unresolvable') return t('err.ytGone')
     if (err.serverCode === 'together_ended') return t('together.over')
     if (err.serverCode === 'together_full') return t('together.full')
-    return err.message
+    const upload = err.serverCode && Object.hasOwn(UPLOAD_CODES, err.serverCode) ? UPLOAD_CODES[err.serverCode] : undefined
+    return upload ? t(upload) : err.message
   }
   if (err instanceof Error && err.message) return err.message
   return t('err.generic')

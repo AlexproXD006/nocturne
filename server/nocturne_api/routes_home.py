@@ -23,7 +23,7 @@ from .auth import require_user, optional_user
 from .mapping import albums_to_wire, artist_to_wire, playlist_to_wire, tracks_to_wire, user_to_wire
 from .db import connect
 from .ids import artist_entity, ensure_many
-from . import catalog, clips, config, lyrics_publish, ownership, pulse, registration, search_index, settings_store, sound, stems
+from . import catalog, clip_render, clips, config, lyrics_publish, ownership, pulse, registration, search_index, settings_store, sound, stems
 
 import database as nova_db
 
@@ -55,6 +55,7 @@ async def server_info():
             "stems": stems.available(),
             "trackDownload": True,
             "trackSnippets": shutil.which("ffmpeg") is not None,
+            "clipRender": clip_render.available() and shutil.which("ffmpeg") is not None,
             "trackLookup": True,
             "social": True,
             "youtubeVideo": True,
@@ -93,6 +94,10 @@ async def server_info():
             "spotifyLinks": has_spotify,
             "sources": sources,
             "uploadMaxBytes": config.UPLOAD_MAX_BYTES,
+            "feedback": True,
+            "chat": True,
+            "push": config.PUSH,
+            "userUploads": config.USER_UPLOAD_BYTES > 0,
             "instagramStories": bool(instagram_app_id),
             "youtubeStreaming": settings_store.youtube_enabled(),
         },

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Library, LibraryBig, Lock, Plus, Users } from 'lucide-react'
+import { FileUp, Library, LibraryBig, Lock, Plus, Users } from 'lucide-react'
 import type { SongScope, Track } from '../api/types'
 import { describeError } from '../api/errors'
 import { api } from '../services'
 import { addToMyLibrary, describeScopeError, libraryChanged, shareSong, takeOutOfMyLibrary } from '../lib/songLibrary'
 import { artistNames } from '../lib/format'
 import { formatDate } from '../i18n/format'
+import { useNav } from '../store/nav'
 import { useSongLibrary } from '../store/songLibrary'
 import { useUi } from '../store/ui'
 import { useT, type MessageKey } from '../i18n'
@@ -161,6 +162,18 @@ function SongLibrary({ track, onClose }: { track: Track; onClose: () => void }):
               </div>
               <AddedBy scope={scope} />
             </section>
+            {scope.upload && scope.mine && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  useNav.getState().go({ name: 'uploads' })
+                }}
+                className="btn btn-quiet mt-4 w-full"
+              >
+                <FileUp /> {tr('upl.open')}
+              </button>
+            )}
             {scope.canShare && (
               <div className="mt-4">
                 <Row label={tr('scope.share')} hint={tr('scope.shareHint')}>

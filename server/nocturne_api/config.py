@@ -91,9 +91,17 @@ DOWNLOADS_DIR: str = _optional("NOCTURNE_DOWNLOADS_DIR", "/opt/nocturne/download
 # update feed. Empty string disables GitHub (local downloads/latest.json only).
 RELEASES_REPO: str = os.getenv("NOCTURNE_RELEASES_REPO", "AlexproXD006/nocturne").strip()
 
+# ── Messages with the app closed ──────────────────────────────────────────────
+# Web Push (push.py): this server talks to the services of the browsers and phones of its people.
+PUSH: bool = _bool("NOCTURNE_PUSH", True)
+
 # ── Upload ─────────────────────────────────────────────────────────────────────
 UPLOAD_MAX_MB: int = int(_optional("NOCTURNE_UPLOAD_MAX_MB", "200"))
 UPLOAD_MAX_BYTES: int = UPLOAD_MAX_MB * 1024 * 1024
+# What each account may upload for itself (uploads.py), in GB; 0 turns it off. Nothing is taken in when it would leave
+# the disk with less than this free.
+USER_UPLOAD_BYTES: int = int(float(_optional("NOCTURNE_USER_UPLOAD_GB", "3") or 3) * 1024 ** 3)
+UPLOAD_MIN_FREE_BYTES: int = 5 * 1024 ** 3
 
 # ── CORS ───────────────────────────────────────────────────────────────────────
 _default_cors = "http://localhost:5173"
@@ -210,6 +218,10 @@ STEMS_MODELS_DIR: str = _optional("NOCTURNE_STEMS_MODELS_DIR", "/opt/music-serve
 STEMS_PYTHON: str = _optional("NOCTURNE_STEMS_PYTHON", "/opt/music-server/stems-venv/bin/python")
 STEMS_DAILY_LIMIT: int = int(_optional("NOCTURNE_STEMS_DAILY_LIMIT", "10") or 10)
 STEMS_TIMEOUT_S: int = int(_optional("NOCTURNE_STEMS_TIMEOUT_S", "1800") or 1800)
+
+# ── Lyric videos drawn here ─────────────────────────────────────────────────
+# A headless Chromium (chrome-headless-shell). With it and an NVIDIA card the server draws the videos (clip_render.py).
+CLIP_BROWSER: str = _optional("NOCTURNE_CLIP_BROWSER", "/opt/nocturne/chrome/chrome-headless-shell")
 
 # ── YouTube streaming (optional; off until an admin enables it) ─────────────
 # Audio cache of streamed videos (LRU by last access) and per-user limits.

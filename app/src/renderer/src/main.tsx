@@ -8,6 +8,7 @@ import { useNav } from './store/nav'
 import { useUi } from './store/ui'
 import { useAppLinks } from './store/appLinks'
 import { keepPageInPlace } from './lib/ios'
+import { openingPage } from './lib/pageLink'
 import { parseWidgetLink } from './lib/widgetLink'
 import { closeTopOverlay } from './lib/overlays'
 import { targetPlatform, useUpdates } from './store/updates'
@@ -81,7 +82,10 @@ async function setupIos(): Promise<void> {
 if (platform.diagnostics) installJsErrorHooks(platform.diagnostics)
 if (platform.kind === 'android') void setupAndroid()
 else if (platform.kind === 'ios') void setupIos()
-else if (platform.kind === 'web') useAppLinks.getState().takeFromAddress(platform.hostedOrigin !== null && inBrowserTab())
+else if (platform.kind === 'web') {
+  openingPage.readAddress()
+  useAppLinks.getState().takeFromAddress(platform.hostedOrigin !== null && inBrowserTab())
+}
 if (window.nocturne?.links) listenForDesktopLinks(window.nocturne.links, (url) => useAppLinks.getState().receive(url))
 
 // "New version available" system notifications (Android background check + desktop). No-op on web.

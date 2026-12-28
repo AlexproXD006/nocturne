@@ -1168,6 +1168,20 @@ describe('adminUpload', () => {
     expect(h.fetch.calls).toHaveLength(0)
   })
 
+  it('sends a song of my own as it is, with its name in the address', async () => {
+    const item = { track: TRACK, status: 'private', bytes: 11, at: '', rejected: false }
+    FakeXHR.script.push((x) => x.respond(401, { message: 'expired', code: 'token_expired' }), (x) => x.respond(201, item))
+    const h = harness(fakeFetch(() => jsonResponse({ accessToken: 'access-2', refreshToken: 'r2', expiresAt: '2100-01-01T00:00:00Z', user: { id: 'u' } })))
+    const file = blob()
+    await expect(h.client.uploadSong(file, 'Él & ella #1.mp3')).resolves.toEqual(item)
+    const [first, second] = FakeXHR.instances
+    expect(first!.url).toBe(`${BASE}/v1/library/uploads?name=${encodeURIComponent('Él & ella #1.mp3').replace(/%20/g, '+')}`)
+    expect(first!.headers['Content-Type']).toBe('application/octet-stream')
+    expect(first!.body).toBe(file)
+    expect(second!.body).toBe(file)
+    expect(second!.headers.Authorization).toBe('Bearer access-2')
+  })
+
   it('works without an onProgress callback', async () => {
     FakeXHR.script.push((x) => {
       x.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 2 })

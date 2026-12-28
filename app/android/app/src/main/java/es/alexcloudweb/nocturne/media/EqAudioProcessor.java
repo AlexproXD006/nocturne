@@ -13,15 +13,20 @@ import java.nio.ByteOrder;
  * {@code DefaultAudioSink}, so it works with the app closed and in Android Auto.
  *
  * <p>Conservative by design (a bad format negotiation breaks playback): it only handles 16-bit PCM and float
- * PCM and outputs <b>the same encoding it receives</b>; anything else makes it inactive (pure passthrough). It is
- * inactive too while the equalizer is disabled or flat, so users who do not use it get the stock audio pipeline.
+ * PCM and outputs <b>the same encoding it receives</b>; anything else makes it inactive (pure passthrough).
  * Math is done in float internally; {@code queueInput} never throws (on any problem the input is copied through).
+ *
+ * <p>It is active with every format it can handle, <b>also while the equalizer is off or flat</b>, when it copies the
+ * bytes as they are. The sink only looks at who is active when it is flushed, and there is no way to ask for that:
+ * ExoPlayer ignores a seek to where it already is, and songs of one format follow each other without a flush. One
+ * that came in only when it was needed would not be heard until the player was created again.
  */
 @OptIn(markerClass = UnstableApi.class)
 public final class EqAudioProcessor extends BaseAudioProcessor {
     private static final int CHUNK_FRAMES = 256;
 
     private final EqDsp dsp = new EqDsp();
+    /** There is something to do; if not, once the last change has faded, the bytes are copied. */
     private volatile boolean wanted = false;
     private int encoding = C.ENCODING_INVALID;
     private int channels = 2;
@@ -40,12 +45,6 @@ public final class EqAudioProcessor extends BaseAudioProcessor {
     }
 
     @Override
-    public boolean isActive() {
-        // Still active while ramping back to flat so a disable does not click; it drops out at the next flush.
-        return super.isActive() && (wanted || !dsp.isPassthrough());
-    }
-
-    @Override
     protected AudioFormat onConfigure(AudioFormat input) {
         int enc = input.encoding;
         if ((enc != C.ENCODING_PCM_16BIT && enc != C.ENCODING_PCM_FLOAT) || input.channelCount < 1 || input.channelCount > 8 || input.sampleRate <= 0) {
@@ -60,15 +59,22 @@ public final class EqAudioProcessor extends BaseAudioProcessor {
 
     @Override
     public void queueInput(ByteBuffer in) {
+        if (!in.hasRemaining()) return; // the pipeline asks with an empty buffer, which may be the very one of the output
+        final int start = in.position();
         try {
-            process(in);
+            if (wanted || !dsp.isPassthrough()) process(in);
+            else copy(in);
         } catch (RuntimeException e) {
             // Never break playback: pass the bytes through untouched.
-            in.rewind();
-            ByteBuffer out = replaceOutputBuffer(in.remaining());
-            out.put(in);
-            out.flip();
+            in.position(start);
+            copy(in);
         }
+    }
+
+    private void copy(ByteBuffer in) {
+        ByteBuffer out = replaceOutputBuffer(in.remaining());
+        out.put(in);
+        out.flip();
     }
 
     private void process(ByteBuffer in) {

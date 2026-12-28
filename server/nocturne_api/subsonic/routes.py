@@ -22,9 +22,10 @@ from fastapi.responses import FileResponse
 import database as nova_db
 
 from .. import (autoplay, avatars, media, playlist_access, playlists as pl, routes_youtube, search_index,
-                smart_playlists as smart, youtube as yt)
+                smart_playlists as smart, uploads, youtube as yt)
 from ..artist_images import get_artist_image
 from ..db import connect
+from ..diagnostics import note_failure
 from ..lyrics_translate import lines_from_payload
 from ..names import fold
 from ..routes_library import record_play, set_liked, _play_time
@@ -741,8 +742,8 @@ def scrobble(call: Call) -> dict:
             # The same song at the same time is one listen, however often it is sent.
             play_id = "sub-" + hashlib.sha256(f"{track_id}|{millis}".encode()).hexdigest()[:40]
         plays.append((track_id, _play_time(played_at), rows[track_id]["duration"] or 0, play_id))
-    for play in plays:
-        record_play(call.account["id"], *play)
+    for play in plays:      # some apps send when it began, others when it ended
+        record_play(call.account["id"], *play, before=play[2])
     return {}
 
 
@@ -784,7 +785,7 @@ def get_play_queue(call: Call) -> dict:
     lib = call.library()
     return {"playQueue": {
         "entry": lib.songs(json.loads(row["track_ids"])),
-        "current": row["current"],
+        "current": row["current"] if row["current"] in lib.rows or online.video_of(row["current"]) else None,
         "position": row["position_ms"],
         "username": call.account["username"],
         "changed": row["changed_at"],
@@ -889,6 +890,7 @@ async def _answer(request: Request, name: str, params: dict[str, list[str]]) -> 
         if not handler:
             raise SubsonicError(0, "Not implemented.", 404)
         account = None if name in _PUBLIC else await run_in_threadpool(authenticate, params, request)
+        uploads.look_as(account)    # here: what `authenticate` sets stays in its thread
         call = Call(request, params, account)
         if inspect.iscoroutinefunction(handler):
             out = await handler(call)
@@ -901,8 +903,9 @@ async def _answer(request: Request, name: str, params: dict[str, list[str]]) -> 
         code = {403: 50, 404: 70}.get(exc.status_code, 0)
         message = exc.detail["message"] if isinstance(exc.detail, dict) else str(exc.detail)
         return render(params, {}, SubsonicError(code, message))
-    except Exception:
+    except Exception as exc:
         logger.exception("Unhandled error in /rest/%s", name if name in HANDLERS else "?")
+        await run_in_threadpool(note_failure, f"/rest/{name if name in HANDLERS else '?'}", exc)
         return render(params, {}, SubsonicError(0, "Internal server error."))
 
 
@@ -918,5 +921,6 @@ async def app(scope, receive, send) -> None:
     scope["query_string"] = b""
     path = scope["path"].removeprefix(scope.get("root_path", ""))
     name = path.removeprefix("/").removesuffix(".view")
-    response = await _answer(Request(scope, receive), name, params)
-    await response(scope, receive, send)
+    with uploads.as_anybody():
+        response = await _answer(Request(scope, receive), name, params)
+        await response(scope, receive, send)

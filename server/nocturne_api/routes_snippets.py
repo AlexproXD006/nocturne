@@ -3,6 +3,8 @@
 POST /v1/tracks/{id}/snippets?format=mp3&start=&seconds=              -> {url, filename, mimeType, sizeBytes}
 POST /v1/tracks/{id}/snippets?format=mp4&start=&seconds=&fps=&codec=  the picture as the body: raw H.264 (Annex B)
                                                                       or, where the device can't make it, VP8 (IVF)
+POST /v1/tracks/{id}/snippets/video  {start, seconds, title, artist, lines}  the same MP4, with the picture drawn here
+                                                                      (clip_render.py; 503 render_unavailable if it can't)
 GET  /v1/media/snippet/{name}?sig=&exp=                               the file as an attachment (signed, CORS)
 
 The files live for an hour in ``<MUSIC_ROOT>/.exports/snippets``.
@@ -10,6 +12,7 @@ The files live for an hour in ``<MUSIC_ROOT>/.exports/snippets``.
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
 import os
@@ -25,7 +28,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from . import config, routes_youtube, youtube as yt
+from pydantic import BaseModel, Field
+
+from . import clip_render, config, pulse, routes_youtube, youtube as yt
 from .registration import require_trusted
 from .routes_download import _err, _track, exports_dir, filename_for
 from .signing import _sign, verify_media_url
@@ -167,12 +172,8 @@ async def create(track_id: str, request: Request, format: Literal["mp3", "mp4"] 
                  fps: int = Query(30, ge=10, le=60), codec: Literal["h264", "vp8"] = "h264",
                  account: dict = Depends(require_trusted)):
     source = await _source(track_id, account)
-    folder = snippets_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    await run_in_threadpool(_prune, folder)
-    key = secrets.token_hex(16)
-    out, tmp = folder / f"{key}.{format}", folder / f".{key}.part.{format}"
-    video = folder / f".{key}.{codec}" if format == "mp4" else None
+    key, out, tmp = await _place(format)
+    video = out.with_name(f".{key}.{codec}") if format == "mp4" else None
     try:
         if video:
             await _receive(request, video)
@@ -188,6 +189,73 @@ async def create(track_id: str, request: Request, format: Literal["mp3", "mp4"] 
         for f in (video, tmp):
             if f:
                 f.unlink(missing_ok=True)
+    return _answer(source, out)
+
+
+class ClipWord(BaseModel):
+    text: str = Field(max_length=100)
+    start: float = Field(allow_inf_nan=False)
+    end: float = Field(allow_inf_nan=False)
+
+
+class ClipLine(BaseModel):
+    text: str = Field(max_length=500)
+    start: float = Field(allow_inf_nan=False)
+    words: Optional[list[ClipWord]] = Field(None, max_length=200)
+    background: Optional[str] = Field(None, max_length=500)
+    right: bool = False
+
+
+class ClipBody(BaseModel):
+    start: float = Field(ge=0, le=36000, allow_inf_nan=False)
+    seconds: float = Field(ge=0.5, le=MAX_SECONDS, allow_inf_nan=False)
+    title: str = Field(max_length=300)
+    artist: str = Field("", max_length=500)
+    lines: list[ClipLine] = Field(min_length=1, max_length=100)
+
+
+def _pulse_of(source: dict) -> Optional[dict]:
+    try:
+        return json.loads(gzip.decompress(pulse.build(source["file_path"]))) if pulse.available() else None
+    except Exception as error:  # the video is as good without the beat
+        logger.info("snippet: no pulse map: %s", type(error).__name__)
+        return None
+
+
+@router.post("/tracks/{track_id}/snippets/video", status_code=201)
+async def create_video(track_id: str, body: ClipBody, account: dict = Depends(require_trusted)):
+    if not clip_render.available():
+        raise _err(503, "This server can't draw videos.", "render_unavailable")
+    source = await _source(track_id, account)
+    key, out, tmp = await _place("mp4")
+    video = out.with_name(f".{key}.raw")
+    try:
+        job = {**body.model_dump(exclude_none=True), "pulse": await run_in_threadpool(_pulse_of, source)}
+        codec, fps = await run_in_threadpool(clip_render.render, job, source.get("cover_path"), video)
+        async with _work:
+            await run_in_threadpool(_make, source, tmp, body.start, body.seconds, video, codec, fps)
+        os.replace(tmp, out)
+    except clip_render.Unavailable as error:
+        logger.warning("snippet: the video was not drawn: %s", error)
+        raise _err(503, "The video could not be drawn here.", "render_unavailable") from None
+    except subprocess.TimeoutExpired:
+        raise _err(504, "The clip took too long to make.", "convert_failed") from None
+    finally:
+        video.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
+    return _answer(source, out)
+
+
+async def _place(format: str) -> tuple[str, Path, Path]:
+    """A new name, where the file will be, and where it is made."""
+    folder = snippets_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    await run_in_threadpool(_prune, folder)
+    key = secrets.token_hex(16)
+    return key, folder / f"{key}.{format}", folder / f".{key}.part.{format}"
+
+
+def _answer(source: dict, out: Path) -> dict:
     path, exp = f"/v1/media/snippet/{out.name}", int(time.time()) + KEEP_S
     name = filename_for(source, out.suffix)
     return {"url": f"{config.PUBLIC_URL}{path}?sig={_sign(config.MEDIA_SECRET, path, exp)}&exp={exp}&name={quote(name)}",

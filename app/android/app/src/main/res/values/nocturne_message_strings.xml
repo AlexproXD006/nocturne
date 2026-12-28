@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text of the notifications of what friends write (MessageNotifier). -->
+<resources>
+    <string name="nocturne_messages_channel_name">Messages from friends</string>
+    <string name="nocturne_messages_channel_description">Tells you when a friend writes to you or sends you a song</string>
+    <string name="nocturne_messages_me">Me</string>
+</resources>

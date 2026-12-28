@@ -33,7 +33,7 @@ const rgba = (c: Rgb, a: number): string => `rgba(${c.r},${c.g},${c.b},${a})`
 
 /**
  * Full-bleed reactive background. Reads the analyser every frame (no React state),
- * so it costs one canvas draw per frame and nothing else.
+ * so it costs one canvas draw per frame and nothing else. Still with reduced motion.
  */
 /** No analyser data in this frame: the spectrum draws from the bands instead. */
 const EMPTY = new Uint8Array(1024) as Uint8Array<ArrayBuffer>
@@ -69,6 +69,9 @@ export function Visualizer({
     state.current.palette = [accent, shiftHue(accent, 40), shiftHue(accent, -50), shiftHue(accent, 160)]
   }, [accent])
 
+  /** With reduced motion there is no loop: one still picture, painted when what it shows changes. */
+  const still = useRef<() => void>(() => undefined)
+
   // Keep the canvas sized to its box at a capped device pixel ratio.
   useEffect(() => {
     const canvas = canvasRef.current
@@ -77,6 +80,8 @@ export function Visualizer({
       const scale = style === 'spectrum' ? Math.min(1.5, devicePixelRatio || 1) : 0.5
       canvas.width = Math.max(1, Math.floor(canvas.clientWidth * scale))
       canvas.height = Math.max(1, Math.floor(canvas.clientHeight * scale))
+      // A new size wipes the canvas.
+      still.current()
     }
     resize()
     const ro = new ResizeObserver(resize)
@@ -84,12 +89,12 @@ export function Visualizer({
     return () => ro.disconnect()
   }, [style])
 
-  useFrame((dt) => {
+  const frame = (dt: number): void => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const s = state.current
-    s.t += dt * (reduced ? 0.25 : 1)
+    s.t += dt
 
     const pulse = readPulse(s.r, dt, { engine: getEngine(), position: readPosition(), playing })
     const next = pulse.bands
@@ -118,10 +123,15 @@ export function Visualizer({
           ring = { cx: (a.left + a.width / 2 - c.left) * k, cy: (a.top + a.height / 2 - c.top) * k, radius: (a.width / 2) * k * 0.98 }
         }
       }
-      drawSpectrum(ctx, w, h, s, ring)
+      drawSpectrum(ctx, w, h, s, ring, dt)
     }
     else drawAurora(ctx, w, h, s, style === 'minimal' || reduced)
-  }, true)
+  }
+  useFrame(frame, !reduced)
+  still.current = () => {
+    if (reduced) frame(0)
+  }
+  useEffect(() => still.current())
 
   return (
     <canvas
@@ -171,7 +181,7 @@ function drawAurora(ctx: CanvasRenderingContext2D, w: number, h: number, s: VisS
   ctx.globalCompositeOperation = 'source-over'
 }
 
-function drawSpectrum(ctx: CanvasRenderingContext2D, w: number, h: number, s: VisState, ring: Ring): void {
+function drawSpectrum(ctx: CanvasRenderingContext2D, w: number, h: number, s: VisState, ring: Ring, dt: number): void {
   const { bands, palette, freq, t } = s
   // Soft glow background
   const { cx, cy } = ring
@@ -211,7 +221,6 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, w: number, h: number, s: Vi
       s.particles.push({ x: cx + Math.cos(a) * radius, y: cy + Math.sin(a) * radius, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, size: 1 + Math.random() * 2.5 })
     }
   }
-  const dt = 1 / 60
   s.particles = s.particles.filter((p) => (p.life -= dt * 0.9) > 0)
   for (const p of s.particles) {
     p.x += p.vx * dt

@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
+import { UserRound } from 'lucide-react'
 import type { Friend, Image, Person } from '../api/types'
 import { rgbString, toField } from '../lib/color'
 import { artistNames } from '../lib/format'
@@ -8,8 +9,15 @@ import { useT } from '../i18n'
 import { Artwork, cx } from './common'
 import { Equalizer } from './TrackList'
 
-/** Somebody's photo, or their initial on their own colour. `className` gives the size and the size of the letter. */
-export function PersonAvatar({ person, size, className }: { person: { id: string; name: string; avatar?: Image[] }; size: number; className: string }): ReactNode {
+/** Somebody's photo, or their initial on their own colour; `gone`, nobody in particular. `className` gives the size and the size of the letter. */
+export function PersonAvatar({ person, size, className }: { person: { id: string; name: string; avatar?: Image[]; gone?: boolean }; size: number; className: string }): ReactNode {
+  if (person.gone) {
+    return (
+      <span aria-hidden className={cx('flex shrink-0 items-center justify-center rounded-full bg-white/[0.11] text-fg-muted', className)}>
+        <UserRound className="h-1/2 w-1/2" />
+      </span>
+    )
+  }
   if (person.avatar?.length) return <Artwork images={person.avatar} size={size} round className={cx('shrink-0', className)} />
   const [ground, ink] = toneOf(person.id)
   return (

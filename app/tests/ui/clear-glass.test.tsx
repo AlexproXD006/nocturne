@@ -25,6 +25,7 @@ import { ClearBackdrop } from '@/components/ClearBackdrop'
 import { ClearGlassPanel, ThemeMock } from '@/pages/ClearGlassSettings'
 import { ThemePicker } from '@/pages/ThemePicker'
 import { useSettings } from '@/store/settings'
+import { useUi } from '@/store/ui'
 import { usePlayer } from '@/services'
 
 const setArtwork = (artwork: { url: string; width: number }[]): void =>
@@ -209,6 +210,19 @@ describe('ClearBackdrop', () => {
     })
     rerender(<ClearBackdrop />)
     expect(screen.queryByTestId('cg-beat-glow')).toBeNull()
+  })
+
+  it('leaves the beat glow still under the fullscreen player, which covers it', () => {
+    useSettings.getState().update({ motion: 'full' })
+    act(() => useUi.getState().setFullscreen(true))
+    const frames = vi.spyOn(window, 'requestAnimationFrame')
+    const { unmount } = render(<ClearBackdrop />)
+    expect(screen.getByTestId('cg-beat-glow')).toBeInTheDocument()
+    expect(frames).not.toHaveBeenCalled()
+    act(() => useUi.getState().setFullscreen(false))
+    expect(frames).toHaveBeenCalled()
+    unmount()
+    frames.mockRestore()
   })
 
   it('keeps the veil light over a dark wallpaper (RustyFiles-thin) and denser over a bright one', () => {

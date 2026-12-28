@@ -11,7 +11,7 @@ import time
 
 import database as nova_db
 
-from . import catalog, ownership
+from . import catalog, ownership, uploads
 from .db import connect
 from .ids import artist_entity, ensure_many
 from .mapping import albums_to_wire, artist_to_wire, tracks_to_wire
@@ -34,7 +34,8 @@ def _likes(account_id: str) -> tuple[str, list[str]]:
             "SELECT track_id, liked_at FROM v1_likes WHERE user_id=? ORDER BY liked_at DESC, track_id",
             (account_id,),
         ).fetchall()
-    ids = [r["track_id"] for r in rows]
+    closed = uploads.closed_to(account_id)
+    ids = [r["track_id"] for r in rows if r["track_id"] not in closed]
     latest = rows[0]["liked_at"] if rows else ""
     return _digest(account_id, len(ids), latest, *sorted(ids)), ids
 
@@ -87,7 +88,7 @@ def answer(account_id: str, have: str) -> dict:
         total = conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
     finally:
         conn.close()
-    if total - len(ownership.hidden_from(account_id)) > MAX_TRACKS:
+    if total - len(ownership.hidden_from(account_id) - uploads.unseen()) > MAX_TRACKS:      # those were not counted
         body["tooBig"] = True
         return body
 

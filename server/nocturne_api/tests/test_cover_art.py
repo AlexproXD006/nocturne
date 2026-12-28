@@ -274,8 +274,9 @@ async def test_serve_art_accepts_version_param(client, tmp_path):
 # admin upload filename sanitizer + title fallback
 # ---------------------------------------------------------------------------
 
-from nocturne_api.admin.routes import (  # noqa: E402
-    _sanitize_upload_stem, _meta_from_filename, _upload_title_artist, _unique_upload_dest,
+from nocturne_api.upload_files import (  # noqa: E402
+    meta_from_filename as _meta_from_filename, sanitize_stem as _sanitize_upload_stem,
+    title_artist as _upload_title_artist, unique_dest as _unique_upload_dest,
 )
 
 

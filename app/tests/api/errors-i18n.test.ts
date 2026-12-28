@@ -38,4 +38,13 @@ describe('localised API errors', () => {
     const bad = fakeFetch(() => jsonResponse({}, { status: 200, headers: { 'Content-Type': 'text/html' } }))
     await expect(client(bad).me()).rejects.toThrow()
   })
+
+  it('words what is refused of an uploaded song in the language of the app, whatever the server says', () => {
+    const refused = ApiError.fromStatus(415, 'The file is not a song that can be read.')
+    refused.serverCode = 'unsupported_media_type'
+    setLanguagePref('es')
+    expect(describeError(refused)).toBe('El archivo no es una canción que se pueda leer.')
+    refused.serverCode = 'constructor'
+    expect(describeError(refused)).toBe('The file is not a song that can be read.')
+  })
 })

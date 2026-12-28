@@ -968,7 +968,7 @@ def auto_apply_cover(track: dict, *, fallback_title: Optional[str] = None,
         path = save_official_cover(track["id"], data)
         import database as db
         with db.connect() as conn:
-            conn.execute("UPDATE tracks SET cover_path = ? WHERE id = ?", (path, track["id"]))
+            conn.execute("UPDATE main.tracks SET cover_path = ? WHERE id = ?", (path, track["id"]))
         logger.info("cover_art: official cover set for %s (%s, was %s)", track["id"], path, track.get("cover_path"))
         return path
     except Exception as exc:

@@ -10,6 +10,7 @@ import { washFor } from '../lib/glass27/look'
 import { cachedPalette, extractPalette } from '../lib/color'
 import { useClearEnv } from '../hooks/useClearGlass'
 import { useSettings } from '../store/settings'
+import { useUi } from '../store/ui'
 import { cx } from './common'
 import { Glass27Stage } from './Glass27Stage'
 
@@ -125,7 +126,8 @@ function useVeil(src: string | undefined, builtin: Exclude<WallpaperId, 'cover'>
 /**
  * A glow in the accent colour (which follows the cover by default) behind the veil, pulsing with the bass.
  * Same analyser reading as the Adaptive theme's pulse; writes opacity / transform straight to the DOM.
- * Off with reduced motion or when the setting is disabled; idles at a faint level while paused.
+ * Off with reduced motion or when the setting is disabled; idles at a faint level while paused,
+ * and holds still under the fullscreen player, which covers it.
  */
 function BeatGlow(): ReactNode {
   const enabled = useSettings((s) => s.clear.beatGlow)
@@ -134,14 +136,15 @@ function BeatGlow(): ReactNode {
   const reduced = prefersReducedMotion(motion)
   const ref = useRef<HTMLDivElement | null>(null)
   const st = useRef({ level: 0, written: -1, r: pulseReader() })
-  const active = enabled && !reduced && playing
+  const covered = useUi((u) => u.fullscreen)
+  const on = enabled && !reduced && playing
   useEffect(() => {
-    if (active || !ref.current) return
+    if (on || !ref.current) return
     st.current.level = 0
     st.current.written = -1
     ref.current.style.opacity = '0.35'
     ref.current.style.transform = 'scale(1)'
-  }, [active])
+  }, [on])
   useFrame((dt) => {
     const s = st.current
     const { bass } = readPulse(s.r, dt, { engine: getEngine(), position: readPosition(), playing: true })
@@ -152,7 +155,7 @@ function BeatGlow(): ReactNode {
     s.written = p
     ref.current.style.opacity = (0.35 + 0.65 * p).toFixed(3)
     ref.current.style.transform = `scale(${(1 + 0.06 * p).toFixed(4)})`
-  }, active)
+  }, on && !covered)
   if (!enabled || reduced) return null
   return <div ref={ref} data-testid="cg-beat-glow" className="cg-beat absolute inset-0" style={{ opacity: 0.35 }} />
 }

@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, AudioLines, CirclePlus, Disc3, Heart, Library as LibraryIcon, ListMusic, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowDownToLine, AudioLines, CirclePlus, Disc3, FileUp, Heart, Library as LibraryIcon, ListMusic, Plus, Search, Sparkles } from 'lucide-react'
 import { api } from '../services'
 import { usePaged } from '../hooks/usePaged'
 import { useSelectedTabInView } from '../hooks/useSelectedTabInView'
+import { useUploadsEnabled } from '../hooks/useUploads'
 import { useNav, type LibraryTab } from '../store/nav'
 import { CardGrid, CardSkeletonGrid, type CardItem } from '../components/cards'
 import { Artwork, EmptyState, ErrorState, IconButton, Spinner, cx } from '../components/common'
@@ -391,6 +392,7 @@ export function LibraryPage({ tab: asked = 'songs' }: { tab?: LibraryTab }): Rea
   const online = useConnectivity((s) => s.online)
   const tabs = useSelectedTabInView(tab)
   const own = useSongScopeEnabled() && online
+  const uploads = useUploadsEnabled() && online
   return (
     <Page>
       <PageTitle
@@ -416,6 +418,11 @@ export function LibraryPage({ tab: asked = 'songs' }: { tab?: LibraryTab }): Rea
         {own && (
           <button type="button" onClick={() => go({ name: 'added' })} className="chip">
             <CirclePlus /> {tr('added.title')}
+          </button>
+        )}
+        {uploads && (
+          <button type="button" onClick={() => go({ name: 'uploads' })} className="chip">
+            <FileUp /> {tr('upl.title')}
           </button>
         )}
         <button type="button" onClick={() => go({ name: 'downloads' })} className="chip">

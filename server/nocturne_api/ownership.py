@@ -8,6 +8,7 @@ nobody's library stays on disk, where an administrator sees it.
 
 This keeps libraries tidy, it is not a lock: playing by id works for every account, because a song also arrives in a
 playlist, from a friend or listening together. Lists, search, mixes, radio and suggestions are what stay apart.
+The lock is for what each account uploads (uploads.py): until it is public it is in no other library, whatever it has here.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Iterable, Iterator, NamedTuple, Optional
 
-from . import catalog, playlists as pl
+from . import catalog, playlists as pl, uploads
 from .db import connect
 
 import database as nova_db  # NOVA's database module (sys.path set by playlists.py)
@@ -80,7 +81,7 @@ def announce(who: Optional[Adder], track: dict) -> None:
     lib = nova_db.connect()
     try:
         # One that was hidden comes back as it was, to whoever had it.
-        known = lib.execute("SELECT 1 FROM tracks WHERE id=? UNION ALL SELECT 1 FROM hidden_tracks WHERE id=?",
+        known = lib.execute("SELECT 1 FROM main.tracks WHERE id=? UNION ALL SELECT 1 FROM main.hidden_tracks WHERE id=?",
                             (track["id"], track["id"])).fetchone()
     finally:
         lib.close()
@@ -99,9 +100,40 @@ def announce(who: Optional[Adder], track: dict) -> None:
         _changed()
 
 
+def announce_upload(user_id: str, track_id: str) -> None:
+    """`announce` for what an account uploads: only its owner's, whatever they do with what they add, and out of the
+    log, which administrators read."""
+    now = _now()
+    with connect() as conn:
+        conn.execute("INSERT OR REPLACE INTO v1_song_scope(track_id, shared, added_by, added_at, source) VALUES (?,0,?,?,'upload')",
+                     (track_id, user_id, now))
+        conn.execute("INSERT OR IGNORE INTO v1_song_holders(user_id, track_id, added_at) VALUES (?,?,?)", (user_id, track_id, now))
+    _changed()
+
+
+def opened(row: dict, owner: str) -> None:
+    """An upload is public now: everybody has it."""
+    with connect() as conn:
+        conn.execute("INSERT INTO v1_song_scope(track_id, shared, added_by, added_at, source) VALUES (?,1,?,?,'upload')"
+                     " ON CONFLICT(track_id) DO UPDATE SET shared=1", (row["id"], owner, _now()))
+        _log(conn, "shared", owner, "upload", [(row["id"], row["title"], row["artist"])])
+    _changed()
+
+
+def closed(conn, track_id: str, owner: str) -> None:
+    """An upload is only its owner's again."""
+    conn.execute("INSERT INTO v1_song_scope(track_id, shared, added_by, added_at, source) VALUES (?,0,?,?,'upload')"
+                 " ON CONFLICT(track_id) DO UPDATE SET shared=0", (track_id, owner, _now()))
+    conn.execute("DELETE FROM v1_song_holders WHERE track_id=? AND user_id!=?", (track_id, owner))
+    conn.execute("INSERT OR IGNORE INTO v1_song_holders(user_id, track_id, added_at) VALUES (?,?,?)", (owner, track_id, _now()))
+    conn.execute("DELETE FROM v1_song_log WHERE track_id=?", (track_id,))
+    _changed()
+
+
 def hold(user_id: str, track_ids: Iterable[str], source: Optional[str] = None) -> None:
     """Puts songs that are already here in this account's library. Those of everybody are left as they are."""
-    ids = list(dict.fromkeys(track_ids))
+    closed_to = uploads.closed_to(user_id)
+    ids = [t for t in dict.fromkeys(track_ids) if t not in closed_to]
     now, joined = _now(), []
     with connect() as conn:
         for i in range(0, len(ids), 500):
@@ -134,7 +166,7 @@ def forget_song(track_id: str) -> None:
 
 _lock = threading.Lock()
 _revision = 0
-_hidden: dict[str, tuple[int, frozenset[str]]] = {}
+_hidden: dict[str, tuple[tuple[int, int], frozenset[str]]] = {}
 _views: dict[tuple[str, bool], tuple[catalog.Catalog, frozenset[str], catalog.Catalog]] = {}
 _MAX_VIEWS = 64
 
@@ -148,13 +180,14 @@ def _changed() -> None:
 def hidden_from(user_id: str) -> frozenset[str]:
     """The songs of others that are not in this account's library."""
     with _lock:
-        revision, kept = _revision, _hidden.get(user_id)
+        revision, kept = (_revision, uploads.revision()), _hidden.get(user_id)
     if kept and kept[0] == revision:
         return kept[1]
     with connect() as conn:
         found = frozenset(r[0] for r in conn.execute(
             "SELECT track_id FROM v1_song_scope s WHERE shared=0 AND NOT EXISTS"
             " (SELECT 1 FROM v1_song_holders h WHERE h.track_id=s.track_id AND h.user_id=?)", (user_id,)))
+    found |= uploads.closed_to(user_id)
     with _lock:
         _hidden[user_id] = (revision, found)
     return found
@@ -167,7 +200,7 @@ def restored() -> None:
 
 def _view(user_id: str, hidden: frozenset[str], wide: bool) -> catalog.Catalog:
     full = catalog.current()
-    if not hidden:
+    if not any(t in full.songs for t in hidden):
         return full
     with _lock:
         kept = _views.get((user_id, wide))
@@ -203,7 +236,7 @@ def reachable(account: dict) -> catalog.Catalog:
     with connect() as conn:
         for sql in ("SELECT track_id FROM v1_song_messages WHERE to_id=?", "SELECT DISTINCT track_id FROM v1_plays WHERE user_id=?"):
             seen.update(r[0] for r in conn.execute(sql, (account["id"],)))
-    return _view(account["id"], hidden - seen, True)
+    return _view(account["id"], (hidden - seen) | uploads.closed_to(account["id"]), True)
 
 
 def album(account: dict, album_id: str) -> Optional[catalog.Album]:
@@ -258,14 +291,16 @@ def scope(account: dict, track_id: str) -> dict:
             first = conn.execute("SELECT user_id, at FROM v1_song_log WHERE track_id=? AND action='added' ORDER BY id LIMIT 1",
                                  (track_id,)).fetchone()
         who, at = (first["user_id"], first["at"]) if first else (None, None)
+    upload = uploads.item(track_id)
     return {
+        **({"upload": upload["status"]} if upload else {}),
         "inLibrary": in_library,
         "scope": "private" if private else "everyone",
         "mine": mine,
         "addedBy": _named(account, who),
         "addedAt": at,
-        "canShare": bool(row) and (mine or pl.is_admin(account)),
-        "canRemove": private and in_library,
+        "canShare": bool(row) and not upload and (mine or pl.is_admin(account)),
+        "canRemove": private and in_library and not upload,
     }
 
 
@@ -277,8 +312,14 @@ def _named(account: dict, user_id: Optional[str]) -> Optional[dict]:
     return social._people([user_id]).get(user_id)
 
 
+def _not_an_upload(account: dict, song: dict) -> None:
+    if uploads.owner_of(song["file_path"]):
+        raise ScopeError(409, "is_upload", uploads.message("is_upload", account))
+
+
 def set_shared(account: dict, track_id: str, shared: bool) -> None:
     song, row = _song(track_id), _scope_row(track_id)
+    _not_an_upload(account, song)
     if not row:
         raise ScopeError(409, "not_yours", "This song has always been in everybody's library.")
     if row["added_by"] != account["id"] and not pl.is_admin(account):
@@ -301,6 +342,7 @@ def remove(account: dict, track_id: str) -> None:
     row = _scope_row(track_id)
     if not row or row["shared"]:
         raise ScopeError(409, "shared", "This song is in everybody's library.")
+    _not_an_upload(account, song)
     with connect() as conn:
         held = conn.execute("DELETE FROM v1_song_holders WHERE user_id=? AND track_id=?", (account["id"], track_id)).rowcount
         conn.execute("DELETE FROM v1_likes WHERE user_id=? AND track_id=?", (account["id"], track_id))
@@ -310,13 +352,14 @@ def remove(account: dict, track_id: str) -> None:
 
 
 def added_by(user_id: str, offset: int, limit: int) -> tuple[list[dict], int]:
-    """What an account added and is still here, newest first: ({row, at, shared, source}, total)."""
+    """What an account added and is still here, newest first: ({row, at, shared, source}, total). Not what it uploaded
+    for itself: that has a page of its own, and is not shared from here."""
     with connect() as conn:
         rows = conn.execute("SELECT track_id, shared, added_at, source FROM v1_song_scope WHERE added_by=?"
                             " ORDER BY added_at DESC, track_id", (user_id,)).fetchall()
     songs = nova_db.get_tracks_by_ids([r["track_id"] for r in rows])
     found = [{"row": songs[r["track_id"]], "at": r["added_at"], "shared": bool(r["shared"]), "source": r["source"]}
-             for r in rows if r["track_id"] in songs]
+             for r in rows if r["track_id"] in songs and uploads.owner_of(songs[r["track_id"]]["file_path"]) is None]
     return found[offset:offset + limit], len(found)
 
 
@@ -396,7 +439,9 @@ def log(offset: int, limit: int, user_id: Optional[str] = None, action: Optional
             now = [r[0] for r in lib.execute("SELECT id FROM tracks WHERE instr(lower(title || ' ' || artist), lower(?)) LIMIT 900", (text,))]
         where.append(f"(instr(lower(title || ' ' || artist), lower(?)) OR track_id IN ({','.join('?' * len(now))}))")
         args += [text, *now]
-    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    where.append("track_id NOT IN (SELECT value FROM json_each(?))")
+    args.append(json.dumps(list(uploads.unseen())))
+    clause = f" WHERE {' AND '.join(where)}"
     with connect() as conn:
         total = conn.execute(f"SELECT COUNT(*) FROM v1_song_log{clause}", args).fetchone()[0]
         rows = [dict(r) for r in conn.execute(f"SELECT * FROM v1_song_log{clause} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?",

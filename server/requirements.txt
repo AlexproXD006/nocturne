@@ -23,6 +23,8 @@ rapidfuzz==3.14.5
 
 # Nocturne API: auth tokens, password hashing, artwork resizing
 PyJWT==2.15.1
+# Web Push: closing each message for its device, and signing (nocturne_api/web_push.py)
+cryptography==51.0.1
 # Beat and bass maps for the apps' animations (nocturne_api/pulse.py)
 numpy>=2
 argon2-cffi==25.1.0

@@ -24,8 +24,8 @@ from pydantic import BaseModel
 
 from .auth import require_user
 from .registration import require_trusted
-from .signing import sign_stream_url, verify_media_url
-from . import config, sound
+from .signing import open_song, sign_stream_url, verify_media_url
+from . import config, sound, uploads
 
 import database as nova_db
 
@@ -78,9 +78,9 @@ async def stream_audio(
     request: Request,
     sig: str = Query(...),
     exp: str = Query(...),
+    u: Optional[str] = Query(None, max_length=64),
 ):
-    path = f"/v1/media/stream/{track_id}"
-    if not verify_media_url(path, sig, exp):
+    if not open_song(f"/v1/media/stream/{track_id}", sig, exp, u):
         raise HTTPException(status_code=403, detail={"message": "Invalid or expired stream URL.", "code": "forbidden"})
 
     row = nova_db.get_track(track_id)
@@ -168,9 +168,9 @@ async def serve_art(
     sig: str = Query(...),
     exp: str = Query(...),
     s: int = Query(None),
+    u: Optional[str] = Query(None, max_length=64),
 ):
-    path = f"/v1/media/art/{track_id}"
-    if not verify_media_url(path, sig, exp):
+    if not open_song(f"/v1/media/art/{track_id}", sig, exp, u):
         raise HTTPException(status_code=403, detail={"message": "Invalid or expired art URL.", "code": "forbidden"})
 
     # Hidden songs keep their artwork: the admin lists them.
@@ -178,7 +178,10 @@ async def serve_art(
     if not row:
         raise HTTPException(status_code=404, detail={"message": "Track not found.", "code": "not_found"})
 
-    return await art_response(row.get("cover_path", ""), s, request)
+    response = await art_response(row.get("cover_path", ""), s, request)
+    if uploads.is_closed(track_id):
+        response.headers["Cache-Control"] = response.headers["Cache-Control"].replace("public", "private")
+    return response
 
 
 async def art_response(cover_path: Optional[str], s: Optional[int], request: Request) -> Response:

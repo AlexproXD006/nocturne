@@ -7,13 +7,12 @@ learnt from Deezer. It can be thrown away and rebuilt; `tracks` is never modifie
 from __future__ import annotations
 
 import json
-import threading
 from collections import Counter
 from typing import Iterable, NamedTuple, Optional
 
 import database as nova_db
 
-from . import mapping, spotify_catalog
+from . import mapping, spotify_catalog, uploads
 from .db import connect
 from .ids import _normalise, album_id, artist_id
 from .names import base_title, fold
@@ -389,8 +388,7 @@ def _aliases(entries: list[_Entry], album_of: dict[str, str], artists: dict[str,
 # The library's catalogue, rebuilt when it changes
 # ---------------------------------------------------------------------------
 
-_lock = threading.Lock()
-_cached: Optional[tuple[str, Catalog]] = None
+_kept: uploads.PerView[Catalog] = uploads.PerView()
 
 
 def spotify_metas(conn) -> dict[str, dict]:
@@ -412,13 +410,8 @@ def _load() -> Catalog:
 
 
 def current() -> Catalog:
-    global _cached
-    with _lock:
-        # Read before the rows: a change that lands while building rebuilds next time.
-        version = nova_db.library_version()
-        if _cached is None or _cached[0] != version:
-            _cached = (version, _load())
-        return _cached[1]
+    """The catalogue of the songs whoever is asking may know of (uploads.py): nearly always, the same one for all."""
+    return _kept.get(_load)
 
 
 def enrich(rows: list[dict]) -> list[dict]:
