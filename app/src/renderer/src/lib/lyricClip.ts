@@ -2,7 +2,7 @@ import type { LyricLine } from '../lyrics/lrc'
 
 /** The seconds of a song that the chosen lines take, with every time counted from the start of the clip. */
 
-export const CLIP_FPS = 30
+export const CLIP_FPS = 60
 export const CLIP_MAX_S = 60
 
 const LEAD_MS = 400
@@ -67,4 +67,38 @@ export function lyricClip(lines: readonly LyricLine[], selected: readonly number
         ...(l.align === 'end' ? { right: true } : {})
       }))
   }
+}
+
+/** How far from the line that was chosen for the user the first one they choose may be for both to stay. */
+const NEAR_LINES = 4
+
+/**
+ * Chooses or leaves line `i`. `given` is the line that was chosen for the user when they started and has not been
+ * confirmed: if they go for lines far from it, it is no longer on the screen and they would not know that it counts.
+ */
+export function pickLine(selected: readonly number[], i: number, given: number | null, max: number): number[] {
+  if (selected.includes(i)) return selected.filter((x) => x !== i)
+  const kept = given !== null && Math.abs(i - given) > NEAR_LINES ? selected.filter((x) => x !== given) : selected
+  return kept.length >= max ? [...kept] : [...kept, i].sort((a, b) => a - b)
+}
+
+/**
+ * The chosen lines that have to go for the rest to fit in a clip: those on the other side of the longest wait, as many
+ * times as needed. Empty when leaving lines out is not the answer: they fit, or they are sung one after another.
+ */
+export function strayLines(lines: readonly LyricLine[], selected: readonly number[], offsetMs: number, durationS: number): number[] {
+  const all = selected.filter((i) => lines[i]?.text).sort((a, b) => a - b)
+  let kept = all
+  while ((lyricClip(lines, kept, offsetMs, durationS)?.seconds ?? 0) > CLIP_MAX_S) {
+    let cut = 0
+    let longest = 0
+    for (let k = 1; k < kept.length; k++) {
+      const [a, b] = [kept[k - 1]!, kept[k]!]
+      const wait = lines[b]!.time - lines[a]!.time
+      if (wait > longest && lines.slice(a + 1, b).some((l) => l.text)) [cut, longest] = [k, wait]
+    }
+    if (cut === 0) return []
+    kept = cut * 2 >= kept.length ? kept.slice(0, cut) : kept.slice(cut)
+  }
+  return all.filter((i) => !kept.includes(i))
 }

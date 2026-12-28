@@ -222,53 +222,56 @@ export function SongShare({ track, onClose }: { track: Track; onClose: () => voi
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-4">
-          <canvas
-            ref={canvasRef}
-            role="img"
-            aria-label={tr('share.preview', { title })}
-            className="h-auto max-h-[44vh] w-auto max-w-full rounded-[14px] shadow-lg shadow-black/50"
-          />
-        </div>
-
-        <p role="status" className="px-5 pb-2 text-center text-xs text-fg-muted">
-          {linking ? (
-            <span className="inline-flex items-center gap-1.5">
-              <Loader2 className="h-3 w-3 animate-spin" /> {tr('share.linkLooking')}
-            </span>
-          ) : url ? (
-            tr('share.linkFound')
-          ) : (
-            tr('share.linkNone')
-          )}
-        </p>
-
-        <div className="flex flex-col gap-2 overflow-y-auto px-5 pb-5">
-          <InstagramStoryButton
-            canvas={stickerCanvas}
-            redrawWithoutImages={() => stickerRef.current && drawSongCard(stickerRef.current, 'square', content, null)}
-            filename={filename}
-            colors={() => storyColorsOf(schemeFor(coverRef.current, `${title}|${artist}`))}
-            meta={meta}
-            disabled={busy}
-          />
-          <div className="flex flex-col gap-2 min-[400px]:flex-row">
-            <button type="button" disabled={busy} onClick={() => void runImage('share')} className="btn btn-main min-[400px]:!flex-1">
-              <Share2 className="h-4 w-4" /> {tr('share.image')}
-            </button>
-            <button type="button" disabled={busy} onClick={() => void runImage('save')} className="btn btn-quiet min-[400px]:!flex-1">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {tr('share.save')}
-            </button>
+        {/* One scroll for all of it: with one for the picture and another for the buttons, neither showed what was left. */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="flex justify-center px-5 py-4">
+            <canvas
+              ref={canvasRef}
+              role="img"
+              aria-label={tr('share.preview', { title })}
+              className="h-auto max-h-[clamp(180px,94dvh-420px,44vh)] w-auto max-w-full rounded-[14px] shadow-lg shadow-black/50"
+            />
           </div>
-          <div className="flex gap-2">
-            <button type="button" disabled={linking} onClick={() => void doCopy()} className="btn btn-quiet !flex-1">
-              <Copy className="h-4 w-4" /> {url ? tr('share.copyLink') : tr('share.copyText')}
-            </button>
-            {nativeText && (
-              <button type="button" disabled={linking} onClick={() => void doShareText()} className="btn btn-quiet !flex-1">
-                <Link2 className="h-4 w-4" /> {url ? tr('share.shareLink') : tr('share.shareText')}
-              </button>
+
+          <p role="status" className="px-5 pb-2 text-center text-xs text-fg-muted">
+            {linking ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 className="h-3 w-3 animate-spin" /> {tr('share.linkLooking')}
+              </span>
+            ) : url ? (
+              tr('share.linkFound')
+            ) : (
+              tr('share.linkNone')
             )}
+          </p>
+
+          <div className="flex flex-col gap-2 px-5 pb-5">
+            <InstagramStoryButton
+              canvas={stickerCanvas}
+              redrawWithoutImages={() => stickerRef.current && drawSongCard(stickerRef.current, 'square', content, null)}
+              filename={filename}
+              colors={() => storyColorsOf(schemeFor(coverRef.current, `${title}|${artist}`))}
+              meta={meta}
+              disabled={busy}
+            />
+            <div className="flex flex-col gap-2 min-[400px]:flex-row">
+              <button type="button" disabled={busy} onClick={() => void runImage('share')} className="btn btn-main min-[400px]:!flex-1">
+                <Share2 className="h-4 w-4" /> {tr('share.image')}
+              </button>
+              <button type="button" disabled={busy} onClick={() => void runImage('save')} className="btn btn-quiet min-[400px]:!flex-1">
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {tr('share.save')}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={linking} onClick={() => void doCopy()} className="btn btn-quiet !flex-1">
+                <Copy className="h-4 w-4" /> {url ? tr('share.copyLink') : tr('share.copyText')}
+              </button>
+              {nativeText && (
+                <button type="button" disabled={linking} onClick={() => void doShareText()} className="btn btn-quiet !flex-1">
+                  <Link2 className="h-4 w-4" /> {url ? tr('share.shareLink') : tr('share.shareText')}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

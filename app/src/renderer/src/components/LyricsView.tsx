@@ -21,7 +21,7 @@ import { prefersReducedMotion, useSettings } from '../store/settings'
 import { pickImage } from '../lib/url'
 import { ExternalLink, Spinner, cx } from './common'
 import { lazyPart } from '../lib/lazyPart'
-import { lyricClip } from '../lib/lyricClip'
+import { lyricClip, pickLine, strayLines } from '../lib/lyricClip'
 import { useLanguage, useT } from '../i18n'
 
 const LyricCard = lazyPart(() => import('./LyricCard').then((m) => m.LyricCard))
@@ -87,6 +87,8 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   // --- "Share lyrics" selection mode ---------------------------------
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<number[]>([])
+  /** The line that was being sung on entering, chosen for the user, until they choose another. */
+  const given = useRef<number | null>(null)
   const [cardOpen, setCardOpen] = useState(false)
   /** Lets the per-frame tick skip auto-scroll while the user is picking lines. */
   const selectingRef = useRef(false)
@@ -244,15 +246,14 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   }
 
   const toggleShareLine = (i: number): void => {
-    setSelected((prev) => {
-      if (prev.includes(i)) return prev.filter((x) => x !== i)
-      if (prev.length >= MAX_SHARE_LINES) return prev
-      return [...prev, i].sort((a, b) => a - b)
-    })
+    const from = given.current
+    given.current = null
+    setSelected((prev) => pickLine(prev, i, from, MAX_SHARE_LINES))
   }
   const startSelecting = (): void => {
     // Pre-select the current line when there is one, so the user starts with 1.
     const start = cur.active >= 0 && lines[cur.active]?.text ? [cur.active] : []
+    given.current = start[0] ?? null
     setSelected(start)
     setSelecting(true)
   }
@@ -266,10 +267,17 @@ export function LyricsView({ track, size = 'md' }: { track: Track | null; size?:
   const shareArtist = track?.artists.map((a) => a.name).join(', ') ?? ''
   const shareCover = pickImage(track?.artwork, 512)
   const shareLines = selected.map((i) => lines[i]?.text ?? '').filter(Boolean)
-  const shareSong = useMemo(
-    () => (snippets && cardOpen && track ? { trackId: track.id, clip: synced ? lyricClip(synced, selected, offsetMs, duration) : null } : undefined),
-    [snippets, cardOpen, track, synced, selected, offsetMs, duration]
-  )
+  const shareSong = useMemo(() => {
+    if (!snippets || !cardOpen || !track) return undefined
+    if (!synced) return { trackId: track.id, clip: null }
+    const stray = strayLines(synced, selected, offsetMs, duration)
+    return {
+      trackId: track.id,
+      clip: lyricClip(synced, selected, offsetMs, duration),
+      stray: stray.map((i) => ({ text: synced[i]!.text, at: (synced[i]!.time + offsetMs) / 1000 })),
+      onDropStray: () => setSelected(selected.filter((i) => !stray.includes(i)))
+    }
+  }, [snippets, cardOpen, track, synced, selected, offsetMs, duration])
 
   if (!enabled) return <LyricsMessage big={big}>{tr('lyr.off')}</LyricsMessage>
   if (!track) return <LyricsMessage big={big}>{tr('lyr.idle')}</LyricsMessage>

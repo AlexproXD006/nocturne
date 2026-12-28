@@ -80,6 +80,24 @@ describe('encodeVideo', () => {
     expect([state.open, state.closed]).toEqual([0, 2])
   })
 
+  it('makes 60 a second with the level that allows it, within what the server takes', async () => {
+    state.supported = ['avc1.64002a', 'avc1.640028']
+    const r = await encodeVideo({ ...opts, fps: 60, draw: () => undefined })
+    expect([r.fps, state.stamps.length]).toEqual([60, 60])
+    expect(state.config).toMatchObject({ codec: 'avc1.64002a', framerate: 60, bitrate: 10_000_000 })
+    await encodeVideo({ ...opts, fps: 60, seconds: 60, draw: () => undefined })
+    expect((state.config!.bitrate! * 60) / 8).toBeLessThanOrEqual(64 * 1024 * 1024)
+  })
+
+  it('makes 30 where 60 is not offered, or breaks half way', async () => {
+    const r = await encodeVideo({ ...opts, fps: 60, draw: () => undefined })
+    expect([r.fps, r.codec, state.stamps.length]).toEqual([30, 'h264', 30])
+    Object.assign(state, { supported: ['avc1.64002a', 'avc1.640028'], stamps: [], fail: true, open: 0, closed: 0 })
+    const again = await encodeVideo({ ...opts, fps: 60, draw: () => undefined })
+    expect([again.fps, again.blob.size]).toEqual([30, 60])
+    expect([state.open, state.closed]).toEqual([0, 2])
+  })
+
   it('knows when the device cannot', () => {
     expect(canEncodeVideo()).toBe(true)
     vi.stubGlobal('VideoEncoder', undefined)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseLrc } from '@/lyrics/lrc'
-import { lyricClip } from '@/lib/lyricClip'
+import { CLIP_FPS, lyricClip, pickLine, strayLines } from '@/lib/lyricClip'
 import { scrollAt } from '@/lib/lyricVideo'
 
 const lines = parseLrc('[00:10.00]one\n[00:14.00]two\n[00:18.00]three\n[00:20.00]\n[01:30.00]last').lines
@@ -37,7 +37,7 @@ describe('lyricClip', () => {
     const c = lyricClip(parseLrc('[00:00.10]a\n[00:00.90]b').lines, [0], 0, 200)!
     expect(c.start).toBe(0)
     expect(c.seconds).toBeGreaterThanOrEqual(1.9)
-    expect(c.seconds * 30).toBeCloseTo(Math.round(c.seconds * 30), 6)
+    expect(c.seconds * CLIP_FPS).toBeCloseTo(Math.round(c.seconds * CLIP_FPS), 6)
   })
 
   it('is null with nothing to show', () => {
@@ -63,5 +63,36 @@ describe('scrollAt', () => {
       expect(y - last).toBeLessThan(45)
       last = y
     }
+  })
+})
+
+describe('pickLine', () => {
+  it('forgets the line it was given when the first choice is far from it', () => {
+    expect(pickLine([48], 5, 48, 10)).toEqual([5])
+    expect(pickLine([5], 6, null, 10)).toEqual([5, 6])
+  })
+  it('keeps it when the choice is close, and always what the user chose', () => {
+    expect(pickLine([5], 7, 5, 10)).toEqual([5, 7])
+    expect(pickLine([48], 5, null, 10)).toEqual([5, 48])
+  })
+  it('leaves a line that is touched again, and stops at the most', () => {
+    expect(pickLine([3, 4], 4, null, 10)).toEqual([3])
+    expect(pickLine([1, 2], 3, null, 2)).toEqual([1, 2])
+    expect(pickLine([48], 5, 48, 1)).toEqual([5])
+  })
+})
+
+describe('strayLines', () => {
+  const song = parseLrc(Array.from({ length: 50 }, (_, i) => `[0${Math.floor((i * 3) / 60)}:${String((i * 3) % 60).padStart(2, '0')}.00]line ${i}`).join('\n')).lines
+  it('says which lines are far from the rest', () => {
+    expect(strayLines(song, [5, 6, 7, 48], 0, 200)).toEqual([48])
+    expect(strayLines(song, [1, 40, 41], 0, 200)).toEqual([1])
+    expect(strayLines(song, [1, 24, 25, 48], 0, 200)).toEqual([1, 48])
+  })
+  it('has nothing to say when they fit, or when they are sung one after another', () => {
+    expect(strayLines(song, [5, 6, 9], 0, 200)).toEqual([])
+    const slow = parseLrc('[00:01.00]a\n[00:41.00]b\n[01:21.00]c').lines
+    expect(strayLines(slow, [0, 1, 2], 0, 200)).toEqual([])
+    expect(strayLines(song, [], 0, 200)).toEqual([])
   })
 })

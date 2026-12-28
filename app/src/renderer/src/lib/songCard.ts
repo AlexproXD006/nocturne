@@ -193,6 +193,6 @@ export function drawSongCard(
   }
 
   // Subtle Nocturne mark.
-  drawBrand(ctx, L.textX, L.markY + L.markSize / 2, L.markSize, 'rgba(255,255,255,0.7)')
+  drawBrand(ctx, L.textX, L.markY + L.markSize / 2, L.markSize, 'rgba(255,255,255,0.7)', true)
 }
 

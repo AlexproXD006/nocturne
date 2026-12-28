@@ -57,6 +57,14 @@ describe('drawSongCard', () => {
     expect([canvas.width, canvas.height]).toEqual([1080, 1920])
     expect(texts).toEqual(expect.arrayContaining(['Song', 'Band', 'LP', 'Nocturne', '♪']))
   })
+  it('has the logo and the name in the middle, together', () => {
+    const { canvas, ctx } = fakeCanvas()
+    const at: number[] = []
+    ctx.fillText = (s: string, x: number) => void (s === 'Nocturne' && at.push(x))
+    drawSongCard(canvas, 'story', { title: 'Song', artist: 'Band' }, null)
+    const logo = songCardLayout('story').markSize * 1.9 * 1.08
+    expect(at[0]! - logo + (logo + 'Nocturne'.length * 8) / 2).toBeCloseTo(540)
+  })
   it('survives a cover that cannot be drawn (falls back to the placeholder)', () => {
     const { canvas, ctx, texts } = fakeCanvas()
     ctx.drawImage = () => {

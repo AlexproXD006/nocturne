@@ -2,6 +2,20 @@
 
 Historial de versiones de Nocturne. Las versiones `-beta` se publican en el canal beta de Android.
 
+## 2.1.3 — 2026-12-28
+
+**Vídeos de letra a 60 fps** · web, android, windows, linux, ios
+
+### Novedades
+
+- Los vídeos con la letra se crean a 60 fotogramas por segundo y con más calidad. Si el móvil no puede con 60, se hacen a 30
+- Si una de las líneas elegidas suena lejos de las demás, la app dice cuál es y la quita con un toque
+
+### Correcciones
+
+- Al compartir la letra ya no se queda marcada, sin que se vea, la línea que estaba sonando: el vídeo dura lo que duran tus líneas
+- Compartir canción: una sola barra de desplazamiento, botones del mismo ancho y el logo centrado en la imagen
+
 ## 2.1.2 — 2026-12-27
 
 **Canciones que suenan bien desde el principio** · servidor

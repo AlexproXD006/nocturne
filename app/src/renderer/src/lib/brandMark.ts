@@ -78,12 +78,13 @@ export function drawMark(
   ctx.drawImage(own, x, y, px, px)
 }
 
-/** The logo and the name, one line of text high: `x` is the left edge and `middle` the centre of the line. */
-export function drawBrand(ctx: CanvasRenderingContext2D, x: number, middle: number, fontPx: number, color: string): void {
+/** The logo and the name, one line of text high: `x` is the left edge (the middle, if `centred`) and `middle` the centre of the line. */
+export function drawBrand(ctx: CanvasRenderingContext2D, x: number, middle: number, fontPx: number, color: string, centred = false): void {
   const px = fontPx * 1.9
   ctx.save()
-  drawMark(ctx, x - px * 0.04, middle - px / 2, px)
   ctx.font = `700 ${fontPx}px ${FONT}`
+  if (centred) x -= (px * 1.08 + ctx.measureText('Nocturne').width) / 2
+  drawMark(ctx, x - px * 0.04, middle - px / 2, px)
   ctx.fillStyle = color
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'

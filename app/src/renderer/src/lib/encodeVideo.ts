@@ -7,6 +7,8 @@ export type VideoCodec = 'h264' | 'vp8'
 export interface EncodedVideo {
   blob: Blob
   codec: VideoCodec
+  /** What it was made at: less than asked for where the device cannot keep up. */
+  fps: number
 }
 
 export interface EncodeOptions {
@@ -19,24 +21,38 @@ export interface EncodeOptions {
   signal?: AbortSignal
 }
 
-const BITRATE = 7_000_000
+const SAFE_FPS = 30
+/** The server takes 80 MB: a long clip gets fewer bits a second, with room for an encoder that goes over. */
+const MAX_BITS = 64 * 1024 * 1024 * 8
 const QUEUE = 6
-const CANDIDATES: Array<{ codec: string; kind: VideoCodec }> = [
-  { codec: 'avc1.640028', kind: 'h264' },
-  { codec: 'avc1.4d0028', kind: 'h264' },
-  { codec: 'avc1.42e028', kind: 'h264' },
-  { codec: 'vp8', kind: 'vp8' }
-]
+/** High, main and baseline H.264. Level 4.0 ends at 30 frames a second in full HD; 4.2 goes over 60. */
+const H264 = ['avc1.6400', 'avc1.4d00', 'avc1.42e0']
+
+interface Plan {
+  config: VideoEncoderConfig
+  kind: VideoCodec
+  fps: number
+}
 
 export const canEncodeVideo = (): boolean => typeof VideoEncoder === 'function' && typeof VideoFrame === 'function'
 
-async function pickConfig(width: number, height: number, framerate: number): Promise<{ config: VideoEncoderConfig; kind: VideoCodec }> {
-  for (const { codec, kind } of CANDIDATES) {
+/** H.264 at the speed asked for, then at a slower one, then VP8, which the server has to convert. */
+async function pickPlan(width: number, height: number, fps: number, seconds: number): Promise<Plan> {
+  const h264 = (rate: number): Array<{ codec: string; kind: VideoCodec; rate: number }> =>
+    H264.map((profile) => ({ codec: profile + (rate > SAFE_FPS ? '2a' : '28'), kind: 'h264', rate }))
+  const candidates = [...h264(fps), ...(fps > SAFE_FPS ? h264(SAFE_FPS) : []), { codec: 'vp8', kind: 'vp8' as const, rate: fps }]
+  for (const { codec, kind, rate } of candidates) {
     const config: VideoEncoderConfig = {
-      codec, width, height, framerate, bitrate: BITRATE, latencyMode: 'quality', ...(kind === 'h264' ? { avc: { format: 'annexb' } } : {})
+      codec,
+      width,
+      height,
+      framerate: rate,
+      bitrate: Math.floor(Math.min(rate > SAFE_FPS ? 10_000_000 : 7_000_000, MAX_BITS / seconds)),
+      latencyMode: 'quality',
+      ...(kind === 'h264' ? { avc: { format: 'annexb' } } : {})
     }
     try {
-      if ((await VideoEncoder.isConfigSupported(config)).supported) return { config, kind }
+      if ((await VideoEncoder.isConfigSupported(config)).supported) return { config, kind, fps: rate }
     } catch {
       /* unknown codec string: the next one */
     }
@@ -77,8 +93,19 @@ function breathe(): Promise<void> {
   })
 }
 
-export async function encodeVideo({ width, height, fps, seconds, draw, onProgress, signal }: EncodeOptions): Promise<EncodedVideo> {
-  const { config, kind } = await pickConfig(width, height, fps)
+/** Some devices accept a speed that their encoder then cannot do: those get the video at the safe one. */
+export async function encodeVideo(options: EncodeOptions): Promise<EncodedVideo> {
+  const { width, height, fps, seconds, signal } = options
+  const plan = await pickPlan(width, height, fps, seconds)
+  try {
+    return await encodeWith(plan, options)
+  } catch (err) {
+    if (signal?.aborted || plan.fps <= SAFE_FPS) throw err
+    return encodeWith(await pickPlan(width, height, SAFE_FPS, seconds), options)
+  }
+}
+
+async function encodeWith({ config, kind, fps }: Plan, { width, height, seconds, draw, onProgress, signal }: EncodeOptions): Promise<EncodedVideo> {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -119,5 +146,5 @@ export async function encodeVideo({ width, height, fps, seconds, draw, onProgres
   } finally {
     if (encoder.state !== 'closed') encoder.close()
   }
-  return { blob: new Blob(kind === 'vp8' ? ivf(frames, width, height, fps) : frames, { type: 'application/octet-stream' }), codec: kind }
+  return { blob: new Blob(kind === 'vp8' ? ivf(frames, width, height, fps) : frames, { type: 'application/octet-stream' }), codec: kind, fps }
 }

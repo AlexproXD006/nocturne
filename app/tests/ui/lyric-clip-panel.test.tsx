@@ -31,7 +31,7 @@ beforeEach(() => {
   Object.assign(h, { can: true })
   h.platform.kind = 'web'
   h.trackSnippet.mockResolvedValue(snippet)
-  h.encodeVideo.mockResolvedValue({ blob: new Blob(['v']), codec: 'h264' })
+  h.encodeVideo.mockResolvedValue({ blob: new Blob(['v']), codec: 'h264', fps: 30 })
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   vi.stubGlobal('fetch', vi.fn(async () => new Response('mp4')))
   URL.createObjectURL = vi.fn(() => 'blob:made')
@@ -45,6 +45,8 @@ describe('lyrics as a video or as audio', () => {
     await pick('Video')
     await user.click(await screen.findByRole('button', { name: 'Create video' }))
     expect(await screen.findByLabelText('Video of B')).toHaveAttribute('src', 'blob:made')
+    expect(h.encodeVideo).toHaveBeenCalledWith(expect.objectContaining({ fps: 60 }))
+    // What the device could do, not what was asked for.
     expect(h.trackSnippet).toHaveBeenCalledWith('t1', { format: 'mp4', start: 12.5, seconds: 8, fps: 30, codec: 'h264' }, expect.any(Blob), expect.any(AbortSignal))
     h.platform.saveOrShareImage.mockResolvedValue('saved')
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -85,6 +87,18 @@ describe('lyrics as a video or as audio', () => {
     expect(screen.getByText(/cannot create videos/)).toBeInTheDocument()
     await pick('Audio')
     expect(screen.getByRole('button', { name: 'Create audio' })).toBeEnabled()
+  })
+
+  it('names the line that is far from the others and leaves it out', async () => {
+    const drop = vi.fn()
+    const song = { trackId: 't1', clip: { ...clip, seconds: 122 }, stray: [{ text: 'far away', at: 141.1 }], onDropStray: drop }
+    render(<LyricCard title="B" artist="A" lines={['x']} song={song} onClose={() => undefined} />)
+    await pick('Video')
+    expect(screen.getByText('far away')).toBeInTheDocument()
+    expect(screen.getByText('2:21')).toBeInTheDocument()
+    expect(screen.queryByText(/122 seconds/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Leave it out' }))
+    expect(drop).toHaveBeenCalledOnce()
   })
 
   it('goes back to the start after a failure, and after cancelling', async () => {

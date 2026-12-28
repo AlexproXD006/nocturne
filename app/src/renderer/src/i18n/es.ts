@@ -323,6 +323,8 @@ export const es: Record<MessageKey, string> = {
   'clip.ready.audio': 'Fragmento de {title}',
   'clip.noTimes': 'La letra de esta canción no tiene tiempos, así que no se sabe qué segundos ocupan estas líneas. Sincronízala desde el menú de la letra y vuelve a probar.',
   'clip.tooLong': 'Estas líneas duran {n} segundos y el máximo es {max}. Elige menos líneas, o que estén más juntas.',
+  'clip.stray': 'Esta línea suena lejos de las demás, y el clip lleva todo lo que hay en medio: pasaría de {max} segundos.|Estas líneas suenan lejos de las demás, y el clip lleva todo lo que hay en medio: pasaría de {max} segundos.',
+  'clip.dropStray': 'Quitarla|Quitarlas',
   'clip.unsupported': 'Este dispositivo no puede crear vídeos. Actualiza el sistema o el navegador, o hazlo desde otro dispositivo.',
   'clip.failed': 'No se ha podido crear. Vuelve a probar.',
   'clip.notReady': 'La canción aún se está preparando. Vuelve a probar en unos segundos.',

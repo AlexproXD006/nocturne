@@ -322,6 +322,8 @@ export const en = {
   'clip.ready.audio': 'Piece of {title}',
   'clip.noTimes': 'The lyrics of this song have no times, so there is no telling which seconds these lines take. Sync them from the lyrics menu and try again.',
   'clip.tooLong': 'These lines take {n} seconds and the most is {max}. Choose fewer lines, or closer ones.',
+  'clip.stray': 'This line is sung far from the others, and the clip has everything in between: it would be longer than {max} seconds.|These lines are sung far from the others, and the clip has everything in between: it would be longer than {max} seconds.',
+  'clip.dropStray': 'Leave it out|Leave them out',
   'clip.unsupported': 'This device cannot create videos. Update the system or the browser, or use another device.',
   'clip.failed': 'It could not be created. Try again.',
   'clip.notReady': 'The song is still being prepared. Try again in a few seconds.',

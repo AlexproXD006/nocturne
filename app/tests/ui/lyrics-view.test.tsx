@@ -311,4 +311,30 @@ describe('LyricsView offset controls', () => {
   })
 })
 
+describe('choosing lines to share', () => {
+  const chosen = (): string[] => screen.getAllByRole('button', { pressed: true }).map((e) => e.textContent ?? '')
+  const start = async (at: number): Promise<void> => {
+    setLyrics({ kind: 'synced', parsed: parseLrc(Array.from({ length: 12 }, (_, i) => `[00:${10 + i * 4}.00]line ${i}.`).join('\n')), source: 'lrclib' })
+    h.pos = at
+    render(<LyricsView track={T} />)
+    await userEvent.click(screen.getByRole('button', { name: /select lyrics/i }))
+  }
+
+  it('starts with the line that is being sung, and forgets it if the first choice is far from it', async () => {
+    await start(51)
+    expect(chosen()).toEqual(['line 10.'])
+    await userEvent.click(screen.getByText('line 1.'))
+    await userEvent.click(screen.getByText('line 2.'))
+    expect(chosen()).toEqual(['line 1.', 'line 2.'])
+    await userEvent.click(screen.getByText('line 11.'))
+    expect(chosen()).toEqual(['line 1.', 'line 2.', 'line 11.'])
+  })
+
+  it('keeps it with the lines around it', async () => {
+    await start(51)
+    await userEvent.click(screen.getByText('line 9.'))
+    expect(chosen()).toEqual(['line 9.', 'line 10.'])
+  })
+})
+
 const parsePlainForTest = () => parsePlain('one\ntwo')

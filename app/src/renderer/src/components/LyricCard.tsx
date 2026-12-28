@@ -12,7 +12,7 @@ import {
   schemeFor
 } from '../lib/lyricCard'
 import type { LyricClip } from '../lib/lyricClip'
-import { LyricClipPanel, type ClipKind } from './LyricClipPanel'
+import { LyricClipPanel, type ClipKind, type StrayLine } from './LyricClipPanel'
 import { useOverlay } from '../hooks/useOverlay'
 import { exportCard } from '../lib/cardExport'
 import { storyColorsOf } from '../lib/cardColors'
@@ -30,7 +30,7 @@ export interface LyricCardProps {
   lines: string[]
   coverUrl?: string
   /** Offers the same lines as a video and as audio too. `clip` is null when the lyrics have no times. */
-  song?: { trackId: string; clip: LyricClip | null }
+  song?: { trackId: string; clip: LyricClip | null; stray?: StrayLine[]; onDropStray?: () => void }
   onClose: () => void
 }
 
@@ -177,7 +177,17 @@ export function LyricCard({ title, artist, lines, coverUrl, song, onClose }: Lyr
         )}
 
         {song && kind !== 'image' ? (
-          <LyricClipPanel key={kind} kind={kind} trackId={song.trackId} title={title} artist={artist} clip={song.clip} coverUrl={coverUrl} />
+          <LyricClipPanel
+            key={kind}
+            kind={kind}
+            trackId={song.trackId}
+            title={title}
+            artist={artist}
+            clip={song.clip}
+            coverUrl={coverUrl}
+            stray={song.stray}
+            onDropStray={song.onDropStray}
+          />
         ) : (
         <>
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-4">

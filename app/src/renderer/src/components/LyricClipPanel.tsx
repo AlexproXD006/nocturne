@@ -5,6 +5,7 @@ import type { TrackSnippet } from '../api/types'
 import { useT, type MessageKey } from '../i18n'
 import { loadMoonLoop } from '../lib/brandMark'
 import { canEncodeVideo, encodeVideo } from '../lib/encodeVideo'
+import { formatTime } from '../lib/format'
 import { ensureCardFonts, loadCardImage } from '../lib/lyricCard'
 import { CLIP_FPS, CLIP_MAX_S, type LyricClip } from '../lib/lyricClip'
 import { VIDEO_SIZE, lyricVideo, type DrawFrame } from '../lib/lyricVideo'
@@ -14,6 +15,12 @@ import { prefersReducedMotion, useSettings } from '../store/settings'
 import { useUi } from '../store/ui'
 
 export type ClipKind = 'video' | 'audio'
+
+/** A chosen line that is sung too far from the others, and the second it starts at. */
+export interface StrayLine {
+  text: string
+  at: number
+}
 
 interface Made {
   snippet: TrackSnippet
@@ -39,7 +46,9 @@ export function LyricClipPanel({
   title,
   artist,
   clip,
-  coverUrl
+  coverUrl,
+  stray = [],
+  onDropStray
 }: {
   kind: ClipKind
   trackId: string
@@ -47,6 +56,9 @@ export function LyricClipPanel({
   artist: string
   clip: LyricClip | null
   coverUrl?: string
+  /** What to leave out when the clip is too long. */
+  stray?: StrayLine[]
+  onDropStray?: () => void
 }): ReactNode {
   const tr = useT()
   const toast = useUi((s) => s.toast)
@@ -116,7 +128,7 @@ export function LyricClipPanel({
       if (kind === 'video') {
         if (!draw) return
         setWork({ step: 'drawing', done: 0 })
-        const { blob, codec } = await encodeVideo({
+        const { blob, codec, fps } = await encodeVideo({
           width: VIDEO_SIZE.w,
           height: VIDEO_SIZE.h,
           fps: CLIP_FPS,
@@ -126,7 +138,7 @@ export function LyricClipPanel({
           onProgress: (done) => setWork((w) => (w.step === 'drawing' && Math.floor(w.done * 100) === Math.floor(done * 100) ? w : { step: 'drawing', done }))
         })
         setWork({ step: 'sending' })
-        snippet = await api.trackSnippet(trackId, { format: 'mp4', ...range, fps: CLIP_FPS, codec }, blob, ctl.signal)
+        snippet = await api.trackSnippet(trackId, { format: 'mp4', ...range, fps, codec }, blob, ctl.signal)
       } else {
         setWork({ step: 'sending' })
         snippet = await api.trackSnippet(trackId, { format: 'mp3', ...range }, undefined, ctl.signal)
@@ -161,6 +173,24 @@ export function LyricClipPanel({
     }
   }
 
+  if (seconds > CLIP_MAX_S && stray.length > 0 && onDropStray) {
+    return (
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pt-6 pb-5">
+        <p className="text-center text-sm text-fg-muted">{tr('clip.stray', { count: stray.length, max: CLIP_MAX_S })}</p>
+        <ul className="flex flex-col gap-2">
+          {stray.map((l) => (
+            <li key={l.at} className="flex items-baseline gap-3 rounded-[14px] bg-white/[0.07] px-4 py-3">
+              <span className="text-sm text-fg-muted tabular-nums">{formatTime(l.at)}</span>
+              <span className="min-w-0 font-semibold">{l.text}</span>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={onDropStray} className="btn btn-main">
+          {tr('clip.dropStray', { count: stray.length })}
+        </button>
+      </div>
+    )
+  }
   if (problem) return <p className="px-6 py-14 text-center text-sm text-fg-muted">{problem}</p>
 
   const working = work.step === 'drawing' || work.step === 'sending'
