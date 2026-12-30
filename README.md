@@ -16,6 +16,10 @@ duration of the song that is playing.
 | --- | --- | --- |
 | ![Home](app/docs/screenshots/home.png) | ![Word-synced lyrics](app/docs/screenshots/lyrics-word-sync.png) | ![Admin overview](app/docs/screenshots/admin-overview.png) |
 
+| Home on the phone | Lyrics on the phone | Player on the phone |
+| --- | --- | --- |
+| ![Home on the phone](app/docs/screenshots/mobile-home.png) | ![Lyrics on the phone](app/docs/screenshots/mobile-lyrics.png) | ![Player on the phone](app/docs/screenshots/mobile.png) |
+
 <!-- More in app/docs/screenshots/. Replace/add screenshots here. -->
 
 ## Features
